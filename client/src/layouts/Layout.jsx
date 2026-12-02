@@ -142,7 +142,7 @@ export default function Layout() {
         />
 
         {/* Page Content */}
-        <div className="relative flex-1 p-6 md:p-8 overflow-auto z-10 bg-[#FFFFFF]">
+        <div className="relative flex-1 p-4 sm:p-5 md:p-6 overflow-auto z-10 bg-[#FFFFFF]">
           <Outlet />
         </div>
       </main>

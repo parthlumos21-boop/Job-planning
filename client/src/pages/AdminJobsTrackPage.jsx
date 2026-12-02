@@ -5,6 +5,8 @@ import { useAuth } from '../context/AuthContext';
 import JobHistoryDrawer from '../components/JobHistoryDrawer';
 import JobProgressModal from '../components/JobProgressModal';
 import DepartmentTimelineViewer from '../components/timeline/DepartmentTimelineViewer';
+import JobNumberPill from '../components/common/JobNumberPill';
+import ScrollableTableTabs from '../components/common/ScrollableTableTabs';
 import { ALL_DEPARTMENT_USER_OPTIONS } from '../jobs/departmentUserOptions';
 import {
   Play, Pause, CheckCircle2, Clock, AlertTriangle, RefreshCw,
@@ -67,21 +69,18 @@ function formatTime(totalSeconds) {
   return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-// Reusable Solid Blue Pill Badge matching reference image (clean alphanumeric, no hash, no brackets)
-function JobNumberPill({ jobNo, onClick }) {
-  const cleanJobNo = String(jobNo || '').replace(/^#/, '').replace(/[\[\]]/g, '').trim();
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="inline-flex items-center justify-center px-3 py-1 rounded-[6px] bg-[#1E88E5] hover:bg-[#1976D2] active:scale-95 text-white text-[11px] font-bold tracking-wide shadow-2xs transition-all cursor-pointer whitespace-nowrap"
-      title={`View details for Job ${cleanJobNo}`}
-    >
-      <span>{cleanJobNo}</span>
-    </button>
-  );
-}
+const TABLE_COLUMNS = [
+  { key: 'jobNo', label: 'Job Number', width: 'w-[130px] min-w-[130px]', hasDropdown: false, filterKey: 'jobNo' },
+  { key: 'panelCustomer', label: 'Panel & Customer', width: 'w-[170px] min-w-[170px]', filterKey: 'panelCustomer' },
+  { key: 'priority', label: 'Priority', width: 'w-[85px] min-w-[85px]', filterKey: 'priority' },
+  { key: 'status', label: 'Status', width: 'w-[95px] min-w-[95px]', filterKey: 'status' },
+  { key: 'worker', label: 'Current Worker & Position', width: 'w-[155px] min-w-[155px]', filterKey: 'worker' },
+  { key: 'assignee', label: 'Prev / Next Assignee', width: 'w-[130px] min-w-[130px]', filterKey: 'assignee' },
+  { key: 'elapsed', label: 'Live Elapsed Time', width: 'w-[115px] min-w-[115px]', filterKey: 'elapsed', isMono: true },
+  { key: 'progress', label: 'Progress / Budget', width: 'w-[115px] min-w-[115px]', filterKey: 'progress' },
+  { key: 'handover', label: 'Handover', width: 'w-[130px] min-w-[130px]', align: 'text-center', filterKey: 'handover' },
+  { key: 'actions', label: 'Execution Controls', width: 'w-[135px] min-w-[135px]', align: 'text-center', filterKey: null }
+];
 
 export default function AdminJobsTrackPage() {
   const { user } = useAuth();
@@ -468,8 +467,23 @@ export default function AdminJobsTrackPage() {
     return filteredJobs.slice(startIndex, startIndex + pageSize);
   }, [filteredJobs, currentPage, pageSize]);
 
+  // Bottom tabs with live dynamic job counts
+  const bottomTabsWithCounts = useMemo(() => {
+    return BOTTOM_TABS.map((tab) => {
+      const count = tab.key === 'all'
+        ? jobs.length
+        : jobs.filter((j) => {
+            const jStage = String(j.currentStage || '').toLowerCase();
+            const jDept = String(j.department || '').toLowerCase();
+            const jDeptKey = String(j.departmentKey || '').toLowerCase();
+            return jStage.includes(tab.key) || jDept.includes(tab.key) || jDeptKey.includes(tab.key);
+          }).length;
+      return { ...tab, count };
+    });
+  }, [jobs]);
+
   return (
-    <div className="space-y-6 pb-20 max-w-7xl mx-auto animate-in fade-in duration-200">
+    <div className="space-y-5 pb-6 w-full max-w-none animate-in fade-in duration-200">
       
       {/* 1. TOP BREADCRUMB & PAGE HEADER */}
       <div className="space-y-2">
@@ -483,129 +497,78 @@ export default function AdminJobsTrackPage() {
           <span className="text-slate-800 font-bold">Active Jobs &amp; Planning</span>
         </div>
 
-        {/* Page Title & Real-Time Sync Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
-          <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-              Active Jobs &amp; Planning
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Full-page production execution table with 1-second live ticking timers, shift handover governance &amp; formula milestones
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              onClick={() => fetchAllData(true)}
-              disabled={refreshing}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-2xs transition-all cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
-              <span>Sync Live</span>
-            </button>
-          </div>
+        {/* Page Title */}
+        <div className="pb-1">
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+            Active Jobs &amp; Planning
+          </h1>
         </div>
       </div>
 
       {/* 2. FULL LIVE ACTIVE JOBS & PLANNING CONTROL CENTER TABLE */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
         {/* Table Header Controls */}
-        <div className="px-6 py-4 border-b border-slate-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-3 bg-gradient-to-r from-slate-50 via-white to-slate-50/60">
-          <div>
-            <div className="flex items-center flex-wrap gap-2.5">
-              <h2 className="text-base font-bold text-slate-900 tracking-tight">Live Active Jobs &amp; Planning Control Center</h2>
-              <span className="px-2.5 py-0.5 rounded-full bg-blue-100/80 text-blue-800 text-xs font-bold border border-blue-200/60">
-                {filteredJobs.length} {filteredJobs.length === 1 ? 'Job' : 'Jobs'}
-              </span>
-              {(filterDept !== 'all' || activeBottomTab !== 'all' || hasActiveColumnFilters) && (
-                <span className="text-[10px] font-bold text-[#0000AA] bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200">
-                  Filters Active
-                </span>
-              )}
-            </div>
-          </div>
+        <div className="px-6 py-3 border-b border-slate-100 flex justify-end items-center gap-2 bg-gradient-to-r from-slate-50 via-white to-slate-50/60">
+          <Link
+            to="/live-monitor"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs border border-slate-200 transition-colors shrink-0 whitespace-nowrap"
+            title="Return to Live Monitor Overview"
+          >
+            <ArrowLeft size={12} />
+            <span>Back to Monitor</span>
+          </Link>
 
-          <div className="flex items-center flex-wrap sm:flex-nowrap gap-2 shrink-0">
-            <Link
-              to="/live-monitor"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs border border-slate-200 transition-colors shrink-0 whitespace-nowrap"
-              title="Return to Live Monitor Overview"
-            >
-              <ArrowLeft size={12} />
-              <span>Back to Monitor</span>
-            </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchTerm('');
+              setFilterDept('all');
+              setActiveBottomTab('all');
+              clearAllColumnFilters();
+            }}
+            className="px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs border border-slate-300 rounded-full cursor-pointer shadow-2xs transition-colors shrink-0 whitespace-nowrap"
+            title="Clear all active filters"
+          >
+            Clear
+          </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setSearchTerm('');
-                setFilterDept('all');
-                setActiveBottomTab('all');
-                clearAllColumnFilters();
-              }}
-              className="px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs border border-slate-300 rounded-full cursor-pointer shadow-2xs transition-colors shrink-0 whitespace-nowrap"
-              title="Clear all active filters"
-            >
-              Clear
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCurrentPage(1)}
-              className="w-8 h-8 flex items-center justify-center bg-[#0000AA] hover:bg-[#000088] text-white rounded-full cursor-pointer shadow-2xs transition-colors shrink-0"
-              title="Apply Filter"
-            >
-              <Filter size={13} />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setCurrentPage(1)}
+            className="w-8 h-8 flex items-center justify-center bg-brand-primary hover:bg-brand-primary-hover text-white rounded-full cursor-pointer shadow-2xs transition-colors shrink-0"
+            title="Apply Filter"
+          >
+            <Filter size={13} />
+          </button>
         </div>
 
         {/* Main Content Area with GAP between Tabs and Table Containers */}
         <div className="p-5 space-y-3.5 bg-slate-50/40">
-          {/* Department Tabs Navigation (Contained Tab Bar as per Reference Image) */}
-          <div className="border border-slate-200 rounded-lg bg-slate-50/70 overflow-hidden shadow-2xs">
-            <div className="overflow-x-auto scrollbar-thin scrollbar-thumb-slate-300">
-              <div className="flex items-stretch min-w-max divide-x divide-slate-200">
-                {BOTTOM_TABS.map((tab) => {
-                  const isActive = activeBottomTab === tab.key;
-                  const count = tab.key === 'all'
-                    ? jobs.length
-                    : jobs.filter(j => {
-                        const jStage = String(j.currentStage || '').toLowerCase();
-                        const jDept = String(j.department || '').toLowerCase();
-                        const jDeptKey = String(j.departmentKey || '').toLowerCase();
-                        return jStage.includes(tab.key) || jDept.includes(tab.key) || jDeptKey.includes(tab.key);
-                      }).length;
+          {/* Department Tabs Navigation (Scrollable Table Tabs with Left/Right chevrons matching Reference Image) */}
+          <ScrollableTableTabs
+            tabs={bottomTabsWithCounts}
+            activeTab={activeBottomTab}
+            onTabChange={(key) => {
+              setActiveBottomTab(key);
+              if (key !== 'all') {
+                setFilterDept('all');
+              }
+            }}
+          />
 
-                  return (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => {
-                        setActiveBottomTab(tab.key);
-                        if (tab.key !== 'all') {
-                          setFilterDept('all');
-                        }
-                      }}
-                      className={`px-4 py-2.5 text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer relative ${
-                        isActive
-                          ? 'bg-white text-[#0000AA] font-bold border-t-2 border-t-[#0000AA] shadow-2xs'
-                          : 'bg-slate-50/70 hover:bg-slate-100 text-slate-600 hover:text-slate-900 border-t-2 border-t-transparent'
-                      }`}
-                    >
-                      <span>{tab.label}</span>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                          isActive ? 'bg-blue-50 text-[#0000AA] border border-blue-200' : 'bg-slate-200/70 text-slate-600'
-                        }`}
-                      >
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+          {/* Total Records Banner (Matching Reference Image) */}
+          <div className="px-4 py-2 bg-slate-100/70 border border-slate-200/80 rounded-lg flex items-center justify-between text-xs">
+            <div className="font-extrabold text-slate-800 text-[13px] tracking-tight">
+              Total Records: <span className="text-brand-primary font-black">{filteredJobs.length}</span>
             </div>
+            {hasActiveColumnFilters && (
+              <button
+                onClick={clearAllColumnFilters}
+                className="text-[11px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-0.5 rounded border border-rose-200 transition-colors cursor-pointer"
+              >
+                Clear Column Filters
+              </button>
+            )}
           </div>
 
           {/* Independent Table Container */}
@@ -613,131 +576,52 @@ export default function AdminJobsTrackPage() {
             <div className="overflow-x-auto scrollbar-thin">
               <table className="w-full text-left border-collapse text-xs min-w-[1100px]">
                 <thead className="border-b border-slate-200 text-[10px]">
-                  {/* Row 1: Column Header Names with /admin/users #0000AA theme */}
-                  <tr className="bg-[#0000AA] text-white font-bold uppercase tracking-wider divide-x divide-white/20">
-                    <th className="py-2.5 px-2.5 w-[110px] whitespace-nowrap">
-                      <div className="flex items-center justify-between gap-1">
-                        <span>Job Number</span>
-                        <ChevronDown size={12} className="text-white/80 shrink-0" />
-                      </div>
-                    </th>
-                    <th className="py-2.5 px-2.5 w-[170px] whitespace-nowrap">Panel &amp; Customer</th>
-                    <th className="py-2.5 px-2 w-[80px] whitespace-nowrap">Priority</th>
-                    <th className="py-2.5 px-2 w-[95px] whitespace-nowrap">Status</th>
-                    <th className="py-2.5 px-2.5 w-[150px] whitespace-nowrap">Current Worker &amp; Position</th>
-                    <th className="py-2.5 px-2 w-[130px] whitespace-nowrap">Prev / Next Assignee</th>
-                    <th className="py-2.5 px-2.5 font-mono w-[110px] whitespace-nowrap">Live Elapsed Time</th>
-                    <th className="py-2.5 px-2.5 w-[110px] whitespace-nowrap">Progress / Budget</th>
-                    <th className="py-2.5 px-2 text-center w-[130px] whitespace-nowrap">Handover</th>
-                    <th className="py-2.5 px-2.5 text-center w-[130px] whitespace-nowrap">Execution Controls</th>
+                  {/* Row 1: Column Header Names with theme #0000AA background */}
+                  <tr className="bg-brand-primary text-white font-bold uppercase tracking-wider divide-x divide-white/20">
+                    {TABLE_COLUMNS.map((col) => (
+                      <th
+                        key={col.key}
+                        className={`py-2.5 px-2.5 ${col.width} whitespace-nowrap ${col.align || 'text-left'} ${col.isMono ? 'font-mono' : ''}`}
+                      >
+                        {col.hasDropdown ? (
+                          <div className="flex items-center justify-between gap-1">
+                            <span>{col.label}</span>
+                            <ChevronDown size={12} className="text-white/80 shrink-0" />
+                          </div>
+                        ) : (
+                          <span>{col.label}</span>
+                        )}
+                      </th>
+                    ))}
                   </tr>
 
                   {/* Row 2: Per-Column Search Bars (Case-insensitive matching Reference Image) */}
                   <tr className="bg-slate-100/70 border-t border-slate-200 divide-x divide-slate-200 normal-case font-normal text-[11px]">
-                    {/* Job Number Search */}
-                    <th className="p-1.5">
-                      <input
-                        type="text"
-                        placeholder="Search here ..."
-                        value={columnFilters.jobNo}
-                        onChange={(e) => handleColumnFilterChange('jobNo', e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
-                      />
-                    </th>
-                    {/* Panel & Customer Search */}
-                    <th className="p-1.5">
-                      <input
-                        type="text"
-                        placeholder="Search here ..."
-                        value={columnFilters.panelCustomer}
-                        onChange={(e) => handleColumnFilterChange('panelCustomer', e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
-                      />
-                    </th>
-                    {/* Priority Search */}
-                    <th className="p-1.5">
-                      <input
-                        type="text"
-                        placeholder="Search here ..."
-                        value={columnFilters.priority}
-                        onChange={(e) => handleColumnFilterChange('priority', e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
-                      />
-                    </th>
-                    {/* Status Search */}
-                    <th className="p-1.5">
-                      <input
-                        type="text"
-                        placeholder="Search here ..."
-                        value={columnFilters.status}
-                        onChange={(e) => handleColumnFilterChange('status', e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
-                      />
-                    </th>
-                    {/* Worker & Position Search */}
-                    <th className="p-1.5">
-                      <input
-                        type="text"
-                        placeholder="Search here ..."
-                        value={columnFilters.worker}
-                        onChange={(e) => handleColumnFilterChange('worker', e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
-                      />
-                    </th>
-                    {/* Prev/Next Assignee Search */}
-                    <th className="p-1.5">
-                      <input
-                        type="text"
-                        placeholder="Search here ..."
-                        value={columnFilters.assignee}
-                        onChange={(e) => handleColumnFilterChange('assignee', e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
-                      />
-                    </th>
-                    {/* Live Elapsed Time Search */}
-                    <th className="p-1.5">
-                      <input
-                        type="text"
-                        placeholder="Search here ..."
-                        value={columnFilters.elapsed}
-                        onChange={(e) => handleColumnFilterChange('elapsed', e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
-                      />
-                    </th>
-                    {/* Progress / Budget Search */}
-                    <th className="p-1.5">
-                      <input
-                        type="text"
-                        placeholder="Search here ..."
-                        value={columnFilters.progress}
-                        onChange={(e) => handleColumnFilterChange('progress', e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
-                      />
-                    </th>
-                    {/* Handover Search */}
-                    <th className="p-1.5">
-                      <input
-                        type="text"
-                        placeholder="Search here ..."
-                        value={columnFilters.handover}
-                        onChange={(e) => handleColumnFilterChange('handover', e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
-                      />
-                    </th>
-                    {/* Clear / Action Column Header */}
-                    <th className="p-1.5 text-center">
-                      {hasActiveColumnFilters ? (
-                        <button
-                          onClick={clearAllColumnFilters}
-                          className="px-2 py-1 rounded text-[10px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
-                          title="Clear all column searches"
-                        >
-                          Clear
-                        </button>
-                      ) : (
-                        <span className="text-[10px] text-slate-400 font-normal">—</span>
-                      )}
-                    </th>
+                    {TABLE_COLUMNS.map((col) => (
+                      <th key={col.key} className={`p-1.5 ${col.width} ${col.align || 'text-left'}`}>
+                        {col.filterKey ? (
+                          <input
+                            type="text"
+                            placeholder={col.placeholder || "Search here ..."}
+                            value={columnFilters[col.filterKey] || ''}
+                            onChange={(e) => handleColumnFilterChange(col.filterKey, e.target.value)}
+                            className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-brand-primary focus:ring-1 focus:ring-brand-primary/20 shadow-2xs"
+                          />
+                        ) : (
+                          hasActiveColumnFilters ? (
+                            <button
+                              onClick={clearAllColumnFilters}
+                              className="px-2 py-1 rounded text-[10px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
+                              title="Clear all column searches"
+                            >
+                              Clear
+                            </button>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 font-normal">—</span>
+                          )
+                        )}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
             <tbody className="divide-y divide-slate-100 font-normal bg-white">
@@ -771,10 +655,11 @@ export default function AdminJobsTrackPage() {
                       }`}
                     >
                       {/* 1. Job Number (Solid Blue Pill matching reference image, without hash or brackets) */}
-                      <td className="py-1.5 px-2.5 align-middle">
+                      <td className="py-1.5 px-2.5 align-middle w-[130px] min-w-[130px]">
                         <JobNumberPill
                           jobNo={j.jobNo || j.id}
                           onClick={() => setSelectedJobId(j.id)}
+                          width="w-[110px]"
                         />
                       </td>
 
@@ -1029,7 +914,7 @@ export default function AdminJobsTrackPage() {
                   onClick={() => setCurrentPage(pageNum)}
                   className={`min-w-[32px] h-[32px] px-2 rounded-[7px] font-semibold text-xs transition-colors cursor-pointer ${
                     currentPage === pageNum
-                      ? 'bg-[#0000AA] text-white shadow-2xs'
+                      ? 'bg-brand-primary text-white shadow-2xs'
                       : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50'
                   }`}
                 >
