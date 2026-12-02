@@ -102,37 +102,6 @@ export default function JobHeaderBar({
 
         {/* Right: Compact Actions */}
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={onSwitchToUserView}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] font-semibold text-xs rounded-lg border border-[#0000AA]/20 transition-colors cursor-pointer"
-            >
-              <Eye size={13} />
-              <span>My Job View</span>
-            </button>
-          )}
-
-          {!job.planningOwnerName ? (
-            <button
-              type="button"
-              onClick={() => onOpenModal('assignOpen')}
-              className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#0000AA] hover:bg-[#000088] text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer"
-            >
-              <UserCheck size={13} />
-              <span>Assign Owner</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onOpenModal('reassignOpen')}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-semibold text-xs rounded-lg transition-colors cursor-pointer"
-            >
-              <RefreshCw size={12} />
-              <span>Reassign</span>
-            </button>
-          )}
-
           {currentStage === 'PLANNING_ASSIGNED' && (
             <button
               type="button"

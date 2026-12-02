@@ -3,8 +3,9 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   Search, Bell, ChevronDown, LogOut,
-  PlusCircle, Layers, ArrowRightLeft, Settings
+  PlusCircle, Layers, ArrowRightLeft, Settings, Menu
 } from 'lucide-react';
+import { DEPARTMENT_DASHBOARD_META, resolveDepartmentKey } from '../dashboard/DepartmentDashboard';
 
 const ROUTE_PAGE_TITLES = {
   '/dashboard': 'Dashboard',
@@ -26,7 +27,8 @@ const ROUTE_PAGE_TITLES = {
 
 export default function TopHeader({
   pendingCount = 0,
-  deptName = 'Administrator'
+  deptName = 'Administrator',
+  onOpenMobileMenu
 }) {
   const { user, logout } = useAuth();
   const location = useLocation();
@@ -51,14 +53,21 @@ export default function TopHeader({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Compute page title based on route
+  // Compute page title based on route and active department query
   const currentTitle = useMemo(() => {
     const path = location.pathname;
+    if (path === '/admin/dashboard' || path === '/dashboard') {
+      const deptParam = new URLSearchParams(location.search).get('department');
+      const deptKey = resolveDepartmentKey(deptParam);
+      if (deptKey && DEPARTMENT_DASHBOARD_META[deptKey]) {
+        return DEPARTMENT_DASHBOARD_META[deptKey].title;
+      }
+    }
     if (ROUTE_PAGE_TITLES[path]) return ROUTE_PAGE_TITLES[path];
     if (path.startsWith('/jobs/edit/')) return 'Edit Job';
     if (path.startsWith('/jobs/')) return 'Job Details';
     return 'Job Planning System';
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
   const handleLogout = () => {
     setDropdownOpen(false);
@@ -84,9 +93,20 @@ export default function TopHeader({
 
   return (
     <header className="relative w-full h-[70px] bg-white border-b border-[#E2E8F0] px-5 sm:px-6 flex items-center justify-between z-30 select-none">
-      {/* LEFT SIDE — Dynamic Route Page Title */}
-      <div className="flex items-center gap-4">
-        <h1 className="text-[17px] font-bold text-slate-800 tracking-tight leading-none">
+      {/* LEFT SIDE — Mobile Menu Button + Dynamic Route Page Title */}
+      <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+        {onOpenMobileMenu && (
+          <button
+            type="button"
+            onClick={onOpenMobileMenu}
+            className="md:hidden p-1.5 -ml-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+            title="Open Navigation Menu"
+            aria-label="Open Navigation Menu"
+          >
+            <Menu size={20} strokeWidth={2} />
+          </button>
+        )}
+        <h1 className="text-[15px] sm:text-[17px] font-bold text-slate-800 tracking-tight leading-none truncate">
           {currentTitle}
         </h1>
       </div>

@@ -1,20 +1,23 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Briefcase, Clock, CheckCircle2, Building,
-  ArrowRightLeft, Layers, X,
-  RefreshCw, PlusCircle, ChevronRight, ChevronDown
+  ArrowRightLeft, X,
+  RefreshCw, PlusCircle, FileSpreadsheet, ArrowRight
 } from 'lucide-react';
 import StatsCard from '../components/StatsCard';
 import DepartmentMetricCard from '../components/DepartmentMetricCard';
 import DepartmentHandoverModal from '../jobs/DepartmentHandoverModal';
 import SearchJobsSection from '../components/SearchJobsSection';
+import LiveActivityWidget from '../components/LiveActivityWidget';
 import { isMarketingUser } from '../config/marketingFormConfig';
+import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
 import MarketingJobDashboard from './MarketingJobDashboard';
+import DepartmentDashboard, { resolveDepartmentKey } from './DepartmentDashboard';
 
-const TRACKED_DEPTS = ['marketing', 'design', 'mechanical', 'purchase', 'production'];
+const TRACKED_DEPTS = TRACKED_DEPARTMENTS.map((d) => d.key);
 
 const DEPT_DISPLAY_NAMES = {
   marketing: 'Marketing',
@@ -26,17 +29,10 @@ const DEPT_DISPLAY_NAMES = {
   qc: 'Production & QC & Dispatch'
 };
 
-const AVAILABLE_DEPTS_OPTIONS = [
-  { key: 'marketing', label: 'Marketing' },
-  { key: 'design', label: 'Design - Electrical' },
-  { key: 'mechanical', label: 'Design - Mechanical' },
-  { key: 'purchase', label: 'Procurement' },
-  { key: 'production', label: 'Production & QC & Dispatch' }
-];
-
 export default function Dashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const isKeval = useMemo(() => {
     const uname = (user?.username || '').trim().toLowerCase();
@@ -50,40 +46,61 @@ export default function Dashboard() {
   const isAdmin = user?.role === 'admin' || user?.role === 'executive' || isKeval;
   const isMkt = isMarketingUser(user);
 
-  // Marketing users (swatisales, swatisales2, etc.) always view the Marketing Dashboard
-  if (isMkt && !isAdmin) {
-    return <MarketingJobDashboard />;
-  }
-
   const primaryDept = user?.departments?.[0] || '';
-  const [selectedDept, setSelectedDept] = useState(isAdmin ? 'all' : primaryDept);
+  const urlDept = searchParams.get('department');
+  const isolatedDeptKey = isAdmin ? resolveDepartmentKey(urlDept) : null;
+  const selectedDept = isAdmin
+    ? (urlDept && TRACKED_DEPTS.includes(urlDept) ? urlDept : 'all')
+    : primaryDept;
+
+  const handleDeptChange = (newDept) => {
+    if (!isAdmin) return;
+    if (!newDept || newDept === 'all') {
+      const next = new URLSearchParams(searchParams);
+      next.delete('department');
+      setSearchParams(next, { replace: true });
+    } else {
+      setSearchParams({ department: newDept }, { replace: true });
+    }
+  };
+
   const [viewMode, setViewMode] = useState('master');
 
   const [jobs, setJobs] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [activeHandoverJob, setActiveHandoverJob] = useState(null);
 
-  if (viewMode === 'marketing') {
-    return (
-      <div className="space-y-4">
-        {isAdmin && (
-          <div className="flex justify-end pt-2">
-            <button
-              onClick={() => setViewMode('master')}
-              className="text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded-lg transition-all"
-            >
-              ← Back to Master Planning Register
-            </button>
-          </div>
-        )}
-        <MarketingJobDashboard />
-      </div>
-    );
-  }
+  const selectedDeptLabel = useMemo(() => {
+    if (selectedDept === 'all') return 'All Departments';
+    const found = TRACKED_DEPARTMENTS.find((d) => d.key === selectedDept);
+    return found?.label || DEPT_DISPLAY_NAMES[selectedDept] || selectedDept;
+  }, [selectedDept]);
+
+  const handleExportExcel = async () => {
+    try {
+      setExporting(true);
+      const query = isAdmin && selectedDept !== 'all' ? `?department=${selectedDept}` : '';
+      const res = await api.get(`/export/xlsx${query}`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `job-planning-${selectedDept || 'all'}.xlsx`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to export report:', err);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const fetchData = async () => {
+    if ((isMkt && !isAdmin) || isolatedDeptKey) return;
     try {
       setRefreshing(true);
       const deptParam = (isAdmin && selectedDept !== 'all')
@@ -107,7 +124,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     fetchData();
-  }, [selectedDept]);
+  }, [selectedDept, isMkt, isAdmin, isolatedDeptKey]);
 
   // Unique clients count
   const uniqueClientsCount = useMemo(() => {
@@ -125,163 +142,214 @@ export default function Dashboard() {
     return jobs.filter(j => j.handoverStatus === 'submitted').length;
   }, [jobs]);
 
+  if (isMkt && !isAdmin) {
+    return <MarketingJobDashboard />;
+  }
+
+  if (isolatedDeptKey) {
+    return <DepartmentDashboard departmentKey={isolatedDeptKey} />;
+  }
+
+  if (viewMode === 'marketing') {
+    return (
+      <div className="space-y-4">
+        {isAdmin && (
+          <div className="flex justify-end pt-2">
+            <button
+              onClick={() => setViewMode('master')}
+              className="text-xs font-bold text-[#0000AA] bg-[#F0F0FF] hover:bg-[#E4E4FF] border border-[#0000AA]/20 px-3 py-1.5 rounded-lg transition-all"
+            >
+              ← Back to Master Planning Register
+            </button>
+          </div>
+        )}
+        <MarketingJobDashboard />
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-8 pb-12">
+    <div className="space-y-5 pb-8">
 
       {/* Handover Attention Banner */}
       {pendingHandoversCount > 0 && (
-        <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+        <div className="bg-amber-50/90 border border-amber-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="p-2 bg-amber-100 text-amber-700 rounded-xl">
-              <ArrowRightLeft size={20} />
+            <span className="p-2 bg-amber-100 text-amber-700 rounded-lg shrink-0">
+              <ArrowRightLeft size={18} />
             </span>
             <div>
-              <p className="text-sm font-bold text-amber-900">
+              <p className="text-xs sm:text-sm font-bold text-amber-900">
                 {pendingHandoversCount} Job{pendingHandoversCount > 1 ? 's' : ''} Awaiting Planning Acceptance
               </p>
-              <p className="text-xs text-amber-700 font-medium">
-                New job handovers have been submitted and are pending review or owner assignment.
+              <p className="text-xs text-amber-700">
+                Pending review or owner assignment.
               </p>
             </div>
           </div>
           {isAdmin && (
             <button
               onClick={() => navigate('/jobs/handover')}
-              className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-colors shrink-0"
+              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-colors shrink-0 cursor-pointer"
             >
-              Open Planning Control Center →
+              Open Planning Center →
             </button>
           )}
         </div>
       )}
 
-      {/* Top Action Bar (Above KPI Cards, Right-Aligned, Responsive) */}
-      <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-2.5 mb-3.5">
-        {/* Pill Button: Refresh Data */}
-        <button
-          onClick={fetchData}
-          disabled={refreshing}
-          className={`h-[34px] px-3 sm:px-3.5 rounded-full flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 shadow-2xs hover:bg-slate-50 hover:text-slate-900 transition-all cursor-pointer shrink-0 ${
-            refreshing ? 'opacity-70' : ''
-          }`}
-          title="Refresh Data"
-        >
-          <RefreshCw
-            size={13}
-            strokeWidth={2}
-            className={`text-slate-500 ${refreshing ? 'animate-spin text-[#0000AA]' : ''}`}
-          />
-          <span className="whitespace-nowrap">Refresh Data</span>
-        </button>
-
-        {/* Pill Button: Create Job */}
-        <button
-          onClick={() => navigate('/jobs/new')}
-          className="h-[34px] px-3 sm:px-3.5 rounded-full flex items-center gap-1.5 text-xs font-bold text-white bg-[#0000AA] hover:bg-[#000088] shadow-xs hover:shadow transition-all cursor-pointer shrink-0"
-          title="Create Job"
-        >
-          <PlusCircle size={15} strokeWidth={2.2} />
-          <span className="whitespace-nowrap">Create Job</span>
-        </button>
-      </div>
-
-      {/* KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <StatsCard
-          title="Total Registered Jobs"
-          value={totalJobsCount}
-          icon={<Briefcase size={18} strokeWidth={2} />}
-          trend="+5.3%"
-          trendPositive={true}
-          subtitle="vs last 30 days"
-        />
-        <StatsCard
-          title="In Progress / Pending"
-          value={inProgressJobsCount}
-          icon={<Clock size={18} strokeWidth={2} />}
-          subtitle="Current active jobs"
-        />
-        <StatsCard
-          title="Completed & Dispatched"
-          value={completedJobsCount}
-          icon={<CheckCircle2 size={18} strokeWidth={2} />}
-          subtitle="Completed jobs"
-        />
-        <StatsCard
-          title="Active Clients"
-          value={uniqueClientsCount || 10}
-          icon={<Building size={18} strokeWidth={2} />}
-          subtitle="Active customers"
-        />
-      </div>
-
-      {/* Connected Node-to-Node Pipeline Container */}
-      <div className="p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/90 shadow-2xs">
-        {/* Internal Header */}
-        <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-bold text-slate-900 tracking-tight">
-              Department Workflow Pipeline
-            </h2>
-          </div>
+      {/* Scope Header & Primary Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
+            {selectedDeptLabel}
+          </h2>
           {isAdmin && selectedDept !== 'all' && (
             <button
-              onClick={() => setSelectedDept('all')}
-              className="text-xs font-semibold text-[#0000AA] hover:text-[#000088] flex items-center gap-1 cursor-pointer bg-[#0000AA]/5 px-2.5 py-1 rounded-[7px] border border-[#0000AA]/20"
+              onClick={() => handleDeptChange('all')}
+              className="text-xs font-semibold text-[#0000AA] hover:text-[#000088] inline-flex items-center gap-1 cursor-pointer bg-[#F0F0FF] px-2.5 py-1 rounded-full border border-[#0000AA]/20 shrink-0"
             >
-              <X size={12} /> Clear Filter
+              <X size={12} /> Clear
             </button>
           )}
         </div>
-          <div className="flex flex-col lg:flex-row items-stretch lg:items-center">
-            {TRACKED_DEPTS.map((deptKey, idx) => (
-              <React.Fragment key={deptKey}>
-                {/* Node Card */}
-                <div className="flex-1 min-w-0 relative">
-                  <DepartmentMetricCard
-                    deptKey={deptKey}
-                    stats={stats?.[deptKey]}
-                    isSelected={selectedDept === deptKey}
-                    onClick={() => {
-                      if (isAdmin) {
-                        setSelectedDept(prev => prev === deptKey ? 'all' : deptKey);
-                      }
-                    }}
-                  />
-                </div>
 
-                {/* Connected Pipeline Edge */}
-                {idx < TRACKED_DEPTS.length - 1 && (
-                  <div className="relative flex items-center justify-center shrink-0 my-1 lg:my-0 lg:w-8 xl:w-10 h-7 lg:h-auto" title="Pipeline Flow">
-                    {/* Horizontal Pipeline Pipe (Desktop) */}
-                    <div className="hidden lg:block absolute inset-x-0 top-1/2 -translate-y-1/2 h-1 bg-gradient-to-r from-slate-300 via-[#0000AA]/50 to-slate-300 rounded-full" />
-                    
-                    {/* Vertical Pipeline Pipe (Mobile) */}
-                    <div className="block lg:hidden absolute inset-y-0 left-1/2 -translate-x-1/2 w-1 bg-gradient-to-b from-slate-300 via-[#0000AA]/50 to-slate-300 rounded-full" />
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <button
+              onClick={handleExportExcel}
+              disabled={exporting}
+              className="h-[34px] px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold text-[#0000AA] bg-[#F0F0FF] border border-[#0000AA]/20 hover:bg-[#E4E4FF] transition-all cursor-pointer shrink-0 disabled:opacity-60"
+              title="Export Excel Report"
+            >
+              <FileSpreadsheet size={14} strokeWidth={2} />
+              <span className="whitespace-nowrap">{exporting ? 'Exporting...' : 'Export Report'}</span>
+            </button>
+          )}
 
-                    {/* Edge Node Badge with Directional Arrow */}
-                    <div className="relative z-10 w-6 h-6 rounded-full bg-white border-2 border-[#0000AA] shadow-xs flex items-center justify-center text-[#0000AA] transition-transform duration-200 hover:scale-110">
-                      <ChevronRight size={13} className="hidden lg:block text-[#0000AA]" strokeWidth={2.5} />
-                      <ChevronDown size={13} className="block lg:hidden text-[#0000AA]" strokeWidth={2.5} />
-                    </div>
-                  </div>
-                )}
-              </React.Fragment>
-            ))}
-          </div>
+          <button
+            onClick={fetchData}
+            disabled={refreshing}
+            className={`h-[34px] px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 shadow-2xs hover:bg-slate-50 transition-all cursor-pointer shrink-0 ${
+              refreshing ? 'opacity-70' : ''
+            }`}
+            title="Refresh Data"
+          >
+            <RefreshCw
+              size={13}
+              strokeWidth={2}
+              className={`text-slate-500 ${refreshing ? 'animate-spin text-[#0000AA]' : ''}`}
+            />
+            <span className="whitespace-nowrap">Refresh</span>
+          </button>
+
+          <button
+            onClick={() => navigate('/jobs/new')}
+            className="h-[34px] px-3.5 rounded-full flex items-center gap-1.5 text-xs font-bold text-white bg-[#0000AA] hover:bg-[#000088] shadow-xs transition-all cursor-pointer shrink-0"
+            title="Create Job"
+          >
+            <PlusCircle size={14} strokeWidth={2.2} />
+            <span className="whitespace-nowrap">Create Job</span>
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <StatsCard
+          title="Total Jobs"
+          value={totalJobsCount}
+          icon={<Briefcase size={16} strokeWidth={2} />}
+        />
+        <StatsCard
+          title="In Progress"
+          value={inProgressJobsCount}
+          icon={<Clock size={16} strokeWidth={2} />}
+        />
+        <StatsCard
+          title="Completed"
+          value={completedJobsCount}
+          icon={<CheckCircle2 size={16} strokeWidth={2} />}
+        />
+        <StatsCard
+          title="Active Clients"
+          value={uniqueClientsCount}
+          icon={<Building size={16} strokeWidth={2} />}
+        />
+      </div>
+
+      {/* Department Progress Summary */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        {TRACKED_DEPTS.map((deptKey) => (
+          <DepartmentMetricCard
+            key={deptKey}
+            deptKey={deptKey}
+            stats={stats?.[deptKey]}
+            isSelected={selectedDept === deptKey}
+            onClick={() => {
+              if (isAdmin) {
+                handleDeptChange(selectedDept === deptKey ? 'all' : deptKey);
+              }
+            }}
+          />
+        ))}
+      </div>
+
+      {/* Main Content Grid: Jobs Register + Live Activity & Quick Reports */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <div className={isAdmin ? 'xl:col-span-8 min-w-0' : 'xl:col-span-12 min-w-0'}>
+          <SearchJobsSection
+            jobs={jobs}
+            loading={loading}
+            onRefresh={fetchData}
+            isAdmin={isAdmin}
+            selectedDept={selectedDept}
+            onDeptChange={handleDeptChange}
+            userDeptName={isAdmin ? '' : (DEPT_DISPLAY_NAMES[primaryDept] || (primaryDept ? primaryDept.toUpperCase() : ''))}
+            onHandoverClick={(job) => setActiveHandoverJob(job)}
+          />
         </div>
 
-      {/* Universal Search Jobs Section (Visual Reference 9 Columns & Blue-and-White Theme) */}
-      <SearchJobsSection
-        jobs={jobs}
-        loading={loading}
-        onRefresh={fetchData}
-        isAdmin={isAdmin}
-        selectedDept={selectedDept}
-        onDeptChange={(newDept) => setSelectedDept(newDept)}
-        userDeptName={isAdmin ? '' : (DEPT_DISPLAY_NAMES[primaryDept] || (primaryDept ? primaryDept.toUpperCase() : ''))}
-        onHandoverClick={(job) => setActiveHandoverJob(job)}
-      />
+        {isAdmin && (
+          <div className="xl:col-span-4 space-y-4 min-w-0">
+            <LiveActivityWidget
+              selectedDept={selectedDept}
+              viewAllPath={isKeval ? '/live-activity' : '/live-monitor'}
+            />
+
+            {/* Quick Reports Card */}
+            <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-7 h-7 rounded-lg bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center shrink-0">
+                    <FileSpreadsheet size={14} strokeWidth={2.2} />
+                  </div>
+                  <h3 className="text-sm font-bold text-slate-900 truncate">Reports &amp; Export</h3>
+                </div>
+                <Link
+                  to="/reports"
+                  className="text-[11px] font-semibold text-[#0000AA] hover:text-[#000088] inline-flex items-center gap-1 shrink-0"
+                >
+                  <span>Full Reports</span>
+                  <ArrowRight size={12} />
+                </Link>
+              </div>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Download an Excel register for <strong className="text-slate-700">{selectedDeptLabel}</strong> or open the full Reports center for PDF and department-wise tables.
+              </p>
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={exporting}
+                className="w-full h-9 rounded-lg bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <FileSpreadsheet size={14} />
+                <span>{exporting ? 'Generating Excel...' : `Download ${selectedDeptLabel} Excel`}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Department Handover Modal */}
       {activeHandoverJob && (

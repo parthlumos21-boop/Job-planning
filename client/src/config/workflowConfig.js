@@ -39,6 +39,14 @@ export const WORKFLOW_CONFIG = {
   }
 };
 
+export const TRACKED_DEPARTMENTS = [
+  { key: 'marketing', label: 'Marketing', pipelineLabel: 'Marketing', iconName: 'Megaphone' },
+  { key: 'design', label: 'Electrical Design', pipelineLabel: 'Design - Electrical', iconName: 'Zap' },
+  { key: 'mechanical', label: 'Mechanical Design', pipelineLabel: 'Design - Mechanical', iconName: 'Cog' },
+  { key: 'purchase', label: 'Procurement', pipelineLabel: 'Procurement', iconName: 'ShoppingCart' },
+  { key: 'production', label: 'Production & QC', pipelineLabel: 'Production & QC & Dispatch', iconName: 'Factory' }
+];
+
 export function getHandoverBadge(status) {
   const map = {
     'submitted': { label: 'Submitted to Planning', color: 'bg-amber-50 text-amber-700 border border-amber-300', dot: 'bg-amber-500' },

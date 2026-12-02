@@ -1903,7 +1903,7 @@ async def get_all_department_activities(
     search: str | None = Query(None),
     limit: int = Query(200, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
-    user: UserPayload = Depends(require_keval)
+    user: UserPayload = Depends(require_admin)
 ):
     stmt = (
         select(DepartmentActivity, Job)

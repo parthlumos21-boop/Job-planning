@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import {
-  Loader2, AlertTriangle, Clock, ShieldCheck, CheckSquare,
-  UserCheck, History, Paperclip, Layers, RefreshCw, ArrowRightLeft
+  Loader2, AlertTriangle, Clock, BarChart3, Zap, History,
+  MessageSquare, ArrowRightLeft, Upload
 } from 'lucide-react';
 import { buildJobProgressData } from './jobProgress';
 import {
@@ -14,20 +14,12 @@ import {
 import SimpleHandoverModal from './SimpleHandoverModal';
 import DocumentPreviewModal from '../components/DocumentPreviewModal';
 import UserJobDetail from './UserJobDetail';
-import DynamicDepartmentTimeline from '../components/DynamicDepartmentTimeline';
 import { isMarketingUser } from '../config/marketingFormConfig';
 import { jsPDF } from 'jspdf';
 import 'jspdf-autotable';
-import { CHECKLIST_ITEMS } from './components/job-detail/jobDetailConfig';
 import JobHeaderBar from './components/job-detail/JobHeaderBar';
 import JobWorkflowTracker from './components/job-detail/JobWorkflowTracker';
-import JobCollapsibleSection from './components/job-detail/JobCollapsibleSection';
 import CoreCommercialSpecs from './components/job-detail/CoreCommercialSpecs';
-import DepartmentRegisterWorkspace from './components/job-detail/DepartmentRegisterWorkspace';
-import JobReadinessSection from './components/job-detail/JobReadinessSection';
-import JobChecklistSection from './components/job-detail/JobChecklistSection';
-import JobResponsibilitySection from './components/job-detail/JobResponsibilitySection';
-import JobDocumentsSection from './components/job-detail/JobDocumentsSection';
 
 const safeFileName = (name) => String(name || '').replace(/[^a-z0-9]/gi, '_').toLowerCase();
 
@@ -38,16 +30,8 @@ export default function JobDetail() {
 
   const [job, setJob] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [openSections, setOpenSections] = useState({
-    overview: true,
-    readiness: false,
-    checklist: false,
-    responsibility: false,
-    timeline: false,
-    documents: false
-  });
+  const [errorState, setErrorState] = useState(null);
   const [timelineData, setTimelineData] = useState({ events: [], stageDurations: {} });
-  const [timelineLoading, setTimelineLoading] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [previewFile, setPreviewFile] = useState(null);
 
@@ -59,30 +43,31 @@ export default function JobDetail() {
     releaseOpen: false
   });
   const [simpleHandoverOpen, setSimpleHandoverOpen] = useState(false);
+  const quickUploadRef = useRef(null);
 
-  const isKeval = user?.username?.toLowerCase() === 'keval v shah';
-  const isAdmin = user?.role === 'admin' || user?.role === 'executive' || isKeval;
+  const role = (user?.role || '').toLowerCase();
+  const username = (user?.username || '').trim().toLowerCase();
+  const isKeval = username === 'keval v shah' || username === 'keval' || username === 'kevalvshah';
+  const isAdmin = role === 'admin' || role === 'executive' || role === 'superadmin' || isKeval;
 
-  const [viewMode, setViewMode] = useState(!isAdmin ? 'user' : 'admin');
+  const [viewMode, setViewMode] = useState('admin');
 
   const isStrictMarketingUser = isMarketingUser(user) && !isAdmin;
-  const hasMarketingAccess = isAdmin || user?.departments?.includes('marketing') || isStrictMarketingUser;
   const canEditMarketing = isAdmin || user?.departments?.includes('marketing') || isStrictMarketingUser;
-  const hasOtherAccess =
-    !isStrictMarketingUser &&
-    (isAdmin || (user?.departments && user.departments.some(d => d !== 'marketing')));
-
-  const toggleSection = (key) => {
-    setOpenSections(prev => ({ ...prev, [key]: !prev[key] }));
-  };
 
   const fetchJob = async () => {
     try {
       setLoading(true);
+      setErrorState(null);
       const res = await api.get(`/jobs/${id}`);
       setJob(res.data);
     } catch (err) {
       console.error('Failed to fetch job:', err);
+      setJob(null);
+      setErrorState({
+        status: err.response?.status || null,
+        message: err.response?.data?.detail || err.message || 'Unable to load this job record.'
+      });
     } finally {
       setLoading(false);
     }
@@ -90,16 +75,13 @@ export default function JobDetail() {
 
   const fetchTimeline = async () => {
     try {
-      setTimelineLoading(true);
       const res = await api.get(`/jobs/${id}/control/timeline`);
       setTimelineData({
-        events: res.data?.events || [],
+        events: Array.isArray(res.data?.events) ? res.data.events : [],
         stageDurations: res.data?.stageDurations || {}
       });
     } catch (err) {
       console.warn('Could not load timeline:', err);
-    } finally {
-      setTimelineLoading(false);
     }
   };
 
@@ -158,21 +140,6 @@ export default function JobDetail() {
 
       return updated;
     });
-  };
-
-  const handleToggleChecklist = async (itemKey, currentVerified) => {
-    try {
-      const res = await api.post(`/jobs/${id}/control/verify-item`, {
-        itemKey,
-        verified: !currentVerified
-      });
-      if (res.data?.job) {
-        setJob(prev => ({ ...prev, ...res.data.job }));
-        fetchTimeline();
-      }
-    } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to update checklist verification');
-    }
   };
 
   const handleStartPlanning = async () => {
@@ -281,44 +248,53 @@ export default function JobDetail() {
   }
 
   if (!job) {
+    const isForbidden = errorState?.status === 403;
+    const isNotFound = !errorState || errorState.status === 404;
+    const title = isForbidden
+      ? 'Access Restricted'
+      : isNotFound
+      ? 'Job Not Found'
+      : 'Unable to Load Job';
+    const description = isForbidden
+      ? errorState.message
+      : isNotFound
+      ? 'This job does not exist or has been permanently removed.'
+      : (errorState?.message || 'An unexpected error occurred while loading this job.');
+
     return (
       <div className="text-center py-14 px-4 bg-white rounded-xl border border-slate-200 shadow-2xs max-w-lg mx-auto my-10">
         <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto mb-3">
           <AlertTriangle size={22} />
         </div>
-        <h3 className="text-base font-bold text-slate-800">Job Not Found</h3>
+        <h3 className="text-base font-bold text-slate-800">{title}</h3>
         <p className="text-xs text-slate-500 mt-1">
-          This job does not exist or has been permanently removed.
+          {description}
         </p>
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className="mt-4 px-4 py-2 bg-[#0000AA] hover:bg-[#000088] text-white rounded-lg text-xs font-semibold cursor-pointer"
-        >
-          Return to Dashboard
-        </button>
+        <div className="mt-4 flex items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              fetchJob();
+              fetchTimeline();
+            }}
+            className="px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="px-4 py-2 bg-[#0000AA] hover:bg-[#000088] text-white rounded-lg text-xs font-semibold cursor-pointer"
+          >
+            Return to Dashboard
+          </button>
+        </div>
       </div>
     );
   }
 
   const currentStage = (job.currentStage || 'INCOMING').toUpperCase();
   const isClarification = currentStage === 'NEEDS_CLARIFICATION';
-
-  const readinessChecks = [
-    { label: 'Job Identifiers & Panel Code', ok: Boolean(job.jobNo && job.panelName) },
-    { label: 'Client & Project Details', ok: Boolean(job.clientName) },
-    { label: 'Commercial PO Date Verified', ok: Boolean(job.poDate) },
-    { label: 'Responsible Engineer Assigned', ok: Boolean(job.responsibleEnggName) },
-    { label: 'Planning Owner Assigned', ok: Boolean(job.planningOwnerName) },
-    {
-      label: 'Checklist Verification',
-      ok: Boolean(job.handoverChecklist && Object.values(job.handoverChecklist).filter(Boolean).length >= 4)
-    }
-  ];
-  const readinessCount = readinessChecks.filter(c => c.ok).length;
-  const checklistVerifiedCount = CHECKLIST_ITEMS.filter(
-    item => Boolean(job.handoverChecklist && job.handoverChecklist[item.key])
-  ).length;
 
   return (
     <div className="space-y-4 pb-10">
@@ -371,233 +347,122 @@ export default function JobDetail() {
         </div>
       )}
 
-      {/* 3. SIX ORGANIZED COLLAPSIBLE SECTIONS */}
+      {/* 2. UPPER 2-COLUMN GRID: CORE SPECS (LEFT) + SUMMARY / QUICK ACTIONS / ACTIVITY (RIGHT) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Left: Core Job & Commercial Specifications */}
+        <section className="lg:col-span-8 bg-white rounded-xl border border-slate-200 shadow-2xs p-4 sm:p-5 min-w-0">
+          <CoreCommercialSpecs
+            job={job}
+            canEdit={canEditMarketing}
+            onJobUpdated={handleJobUpdated}
+          />
+        </section>
 
-      {/* SECTION 1: OVERVIEW & WORK (Expanded by default) */}
-      <JobCollapsibleSection
-        title="1. Overview & Work"
-        subtitle="Core commercial specifications and department-wise planning registers"
-        icon={Layers}
-        isOpen={openSections.overview}
-        onToggle={() => toggleSection('overview')}
-      >
-        <div className="space-y-6">
-          {hasMarketingAccess && (
-            <CoreCommercialSpecs
-              job={job}
-              canEdit={canEditMarketing}
-              onJobUpdated={handleJobUpdated}
-            />
-          )}
-
-          {hasOtherAccess && (
-            <div className={hasMarketingAccess ? 'pt-5 border-t border-slate-200' : ''}>
-              <DepartmentRegisterWorkspace
-                job={job}
-                user={user}
-                isAdmin={isAdmin}
-                onJobUpdated={handleJobUpdated}
-              />
+        {/* Right: Job Summary + Quick Actions + Activity & Updates */}
+        <aside className="lg:col-span-4 space-y-4 min-w-0">
+          {/* Job Summary */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-3">
+            <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+              <BarChart3 size={15} className="text-[#0000AA]" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Job Summary</h3>
             </div>
-          )}
-        </div>
-      </JobCollapsibleSection>
-
-      {/* SECTION 2: PLANNING READINESS */}
-      <JobCollapsibleSection
-        title="2. Planning Readiness"
-        subtitle="Prerequisites check before planning execution"
-        icon={ShieldCheck}
-        badge={`${readinessCount}/${readinessChecks.length}`}
-        isOpen={openSections.readiness}
-        onToggle={() => toggleSection('readiness')}
-      >
-        <JobReadinessSection readinessChecks={readinessChecks} readinessCount={readinessCount} />
-      </JobCollapsibleSection>
-
-      {/* SECTION 3: CHECKLIST VERIFICATION */}
-      <JobCollapsibleSection
-        title="3. Checklist Verification"
-        subtitle="Mandatory and optional verification gates"
-        icon={CheckSquare}
-        badge={`${checklistVerifiedCount}/${CHECKLIST_ITEMS.length}`}
-        isOpen={openSections.checklist}
-        onToggle={() => toggleSection('checklist')}
-      >
-        <JobChecklistSection job={job} onToggleChecklist={handleToggleChecklist} />
-      </JobCollapsibleSection>
-
-      {/* SECTION 4: RESPONSIBILITY CHAIN */}
-      <JobCollapsibleSection
-        title="4. Responsibility Chain"
-        subtitle="Accountability from submitter to target department"
-        icon={UserCheck}
-        isOpen={openSections.responsibility}
-        onToggle={() => toggleSection('responsibility')}
-      >
-        <JobResponsibilitySection
-          job={job}
-          readinessCount={readinessCount}
-          totalChecks={readinessChecks.length}
-        />
-      </JobCollapsibleSection>
-
-      {/* SECTION 5: ACTIVITY TIMELINE & AUDIT */}
-      <JobCollapsibleSection
-        title="5. Activity Timeline & Audit"
-        subtitle="Department timeline, stage duration analysis, and event audit trail"
-        icon={History}
-        badge={timelineData.events.length}
-        isOpen={openSections.timeline}
-        onToggle={() => toggleSection('timeline')}
-      >
-        <div className="space-y-4">
-          <DynamicDepartmentTimeline jobId={job.id} user={user} onTimelineUpdated={fetchJob} />
-
-          {isAdmin && (
-            <div className="bg-slate-900 p-4 rounded-xl border border-slate-800 text-white">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 border-b border-slate-800 pb-2">
-                <div className="flex items-center gap-2">
-                  <Clock size={14} className="text-blue-400" />
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                    Stage Duration Analysis (Admin Oversight)
-                  </h4>
-                </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">
-                  Admin Only
+            <div className="space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Stage</span>
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20">
+                  {currentStage.replace('_', ' ')}
                 </span>
               </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs">
-                <div className="p-3 rounded-lg bg-slate-800/80 border border-slate-700">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Incoming Stage</span>
-                  <span className="text-sm font-bold text-white mt-1 block">
-                    {timelineData.stageDurations?.incoming || '—'}
-                  </span>
-                </div>
-
-                <div className="p-3 rounded-lg bg-slate-800/80 border border-slate-700">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Verification Stage</span>
-                  <span className="text-sm font-bold text-white mt-1 block">
-                    {timelineData.stageDurations?.verification || '—'}
-                  </span>
-                </div>
-
-                <div className="p-3 rounded-lg bg-slate-800/80 border border-slate-700">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Waiting Assignment</span>
-                  <span className="text-sm font-bold text-white mt-1 block">
-                    {timelineData.stageDurations?.waitingAssignment || '—'}
-                  </span>
-                </div>
-
-                <div className="p-3 rounded-lg bg-slate-800/80 border border-slate-700">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Planning Active</span>
-                  <span className="text-sm font-bold text-white mt-1 block">
-                    {timelineData.stageDurations?.planningActive || '—'}
-                  </span>
-                </div>
-
-                <div className="p-3 rounded-lg bg-blue-950/70 border border-blue-800 col-span-2 sm:col-span-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-blue-300 block">Total Elapsed</span>
-                  <span className="text-sm font-bold text-blue-100 mt-1 block">
-                    {timelineData.stageDurations?.total || 'In Progress'}
-                  </span>
-                </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Priority</span>
+                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                  {job.priority || 'Normal'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                <span className="text-slate-500">Planning Owner</span>
+                <span className="font-semibold text-slate-900 truncate">{job.planningOwnerName || 'Unassigned'}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Responsible Engineer</span>
+                <span className="font-semibold text-slate-900 truncate">{job.responsibleEnggName || 'Unassigned'}</span>
               </div>
             </div>
-          )}
+          </div>
 
-          {/* Event Audit Trail */}
-          <div className="border border-slate-200 rounded-xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="text-xs font-bold text-slate-900">Event Audit Trail (WHO → WHAT → WHY → WHEN)</h4>
-                <p className="text-[11px] text-slate-500">
-                  Immutable chronological history of stage transitions and assignments.
-                </p>
-              </div>
+          {/* Quick Actions */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-3">
+            <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+              <Zap size={15} className="text-[#0000AA]" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Quick Actions</h3>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
-                onClick={fetchTimeline}
-                disabled={timelineLoading}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold cursor-pointer"
+                onClick={() => setModalState(prev => ({ ...prev, clarificationOpen: true }))}
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#0000AA]/40 hover:bg-[#F0F0FF] text-slate-700 hover:text-[#0000AA] text-[11px] font-semibold transition-colors cursor-pointer"
               >
-                <RefreshCw size={12} className={timelineLoading ? 'animate-spin' : ''} />
-                <span>Refresh Log</span>
+                <MessageSquare size={13} />
+                <span className="truncate">Clarification</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setSimpleHandoverOpen(true)}
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#0000AA]/40 hover:bg-[#F0F0FF] text-slate-700 hover:text-[#0000AA] text-[11px] font-semibold transition-colors cursor-pointer"
+              >
+                <ArrowRightLeft size={13} />
+                <span className="truncate">Handover</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => quickUploadRef.current?.click()}
+                disabled={uploadingFile}
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#0000AA]/40 hover:bg-[#F0F0FF] text-slate-700 hover:text-[#0000AA] text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <Upload size={13} />
+                <span className="truncate">{uploadingFile ? 'Uploading...' : 'Upload Doc'}</span>
+              </button>
+              <input
+                ref={quickUploadRef}
+                type="file"
+                className="hidden"
+                onChange={handleFileUpload}
+              />
             </div>
+          </div>
 
+          {/* Activity & Updates */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-2.5">
+            <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+              <History size={15} className="text-[#0000AA]" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Activity &amp; Updates</h3>
+            </div>
             {timelineData.events.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-400">
-                No events recorded yet. Transitions and assignments will be logged here.
-              </div>
+              <p className="text-[11px] text-slate-400 py-1">Job created / planning pending.</p>
             ) : (
-              <div className="space-y-2">
-                {timelineData.events.map((evt, idx) => (
-                  <div key={evt.id || idx} className="p-3 rounded-lg bg-slate-50 border border-slate-200/70 flex items-start gap-2.5 text-xs">
-                    <div className="p-1.5 rounded-lg bg-[#F0F0FF] text-[#0000AA] shrink-0 mt-0.5">
-                      <ArrowRightLeft size={13} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="font-bold text-slate-900">
-                          {(evt.action || evt.handover_type || 'EVENT').toUpperCase()}
-                        </span>
-                        <span className="text-[11px] text-slate-400">
-                          {(evt.timestamp || evt.created_at)
-                            ? new Date(evt.timestamp || evt.created_at).toLocaleString()
-                            : '—'}
-                        </span>
-                      </div>
-
-                      <div className="text-slate-600 mt-1 text-[11px]">
-                        <strong>WHO:</strong>{' '}
-                        <span className="font-semibold text-slate-900">
-                          {evt.performedBy || evt.performed_by || evt.updated_by || 'Admin'}
-                        </span>
-                        {evt.to_user_name && (
-                          <span>
-                            {' '}→ Target: <strong className="text-slate-900">{evt.to_user_name}</strong>
-                          </span>
-                        )}
-                      </div>
-
-                      {evt.reason && (
-                        <div className="text-slate-600 mt-0.5 text-[11px]">
-                          <strong>WHY:</strong> {evt.reason}
-                        </div>
-                      )}
-
-                      {evt.notes && (
-                        <div className="bg-white p-2 rounded border border-slate-200 mt-1.5 font-mono text-[11px] text-slate-700 whitespace-pre-wrap">
-                          {evt.notes}
-                        </div>
-                      )}
-                    </div>
-                  </div>
+              <ul className="space-y-2">
+                {timelineData.events.slice(0, 3).map((evt, idx) => (
+                  <li key={evt.id || idx} className="flex items-start justify-between gap-2 text-[11px]">
+                    <span className="text-slate-700 font-medium truncate">
+                      • {(evt.action || evt.handover_type || 'Updated').replace(/_/g, ' ')}
+                    </span>
+                    <span className="text-slate-400 shrink-0 whitespace-nowrap">
+                      {(evt.timestamp || evt.created_at)
+                        ? new Date(evt.timestamp || evt.created_at).toLocaleDateString('en-GB', {
+                            day: 'numeric',
+                            month: 'short'
+                          })
+                        : '—'}
+                    </span>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
           </div>
-        </div>
-      </JobCollapsibleSection>
-
-      {/* SECTION 6: DOCUMENTS & SPECIFICATIONS */}
-      <JobCollapsibleSection
-        title="6. Documents & Specifications"
-        subtitle="Commercial Purchase Orders, SLD drawings, and attached files"
-        icon={Paperclip}
-        badge={job.attachments?.length || 0}
-        isOpen={openSections.documents}
-        onToggle={() => toggleSection('documents')}
-      >
-        <JobDocumentsSection
-          job={job}
-          uploadingFile={uploadingFile}
-          onFileUpload={handleFileUpload}
-          onPreviewFile={setPreviewFile}
-        />
-      </JobCollapsibleSection>
+        </aside>
+      </div>
 
       {/* FORMAL ACTION MODALS */}
       {modalState.assignOpen && (

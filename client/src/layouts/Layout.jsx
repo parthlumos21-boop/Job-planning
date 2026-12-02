@@ -7,10 +7,19 @@ import TopHeader from '../components/TopHeader';
 import {
   LayoutDashboard, PlusCircle,
   FileBarChart, User, LogOut, Activity, FileText,
-  UserCheck, ArrowRightLeft, ShieldCheck, History, Search, CheckSquare,
-  Inbox, Users
+  UserCheck, ArrowRightLeft, ShieldCheck, History, CheckSquare,
+  Inbox, Users, Megaphone, Zap, Cog, ShoppingCart, Factory
 } from 'lucide-react';
 import { isMarketingUser } from '../config/marketingFormConfig';
+import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
+
+const DEPT_ICON_MAP = {
+  Megaphone: <Megaphone size={18} strokeWidth={1.8} />,
+  Zap: <Zap size={18} strokeWidth={1.8} />,
+  Cog: <Cog size={18} strokeWidth={1.8} />,
+  ShoppingCart: <ShoppingCart size={18} strokeWidth={1.8} />,
+  Factory: <Factory size={18} strokeWidth={1.8} />
+};
 
 const DEPT_DISPLAY_NAMES = {
   marketing: 'Marketing',
@@ -32,6 +41,11 @@ export default function Layout() {
   const [isCollapsed, setIsCollapsed] = useState(() => {
     return localStorage.getItem('job_planning_sidebar_collapsed') === 'true';
   });
+  const [isMobileOpen, setIsMobileOpen] = useState(false);
+
+  useEffect(() => {
+    setIsMobileOpen(false);
+  }, [location.pathname, location.search]);
 
   const primaryDept = user?.departments?.[0] || 'admin';
   const deptName = user?.role === 'admin' || user?.role === 'executive'
@@ -90,7 +104,17 @@ export default function Layout() {
     { section: 'CORE' },
     { to: dashboardPath, label: 'Dashboard', icon: <LayoutDashboard size={18} strokeWidth={1.8} /> },
     { to: '/jobs/new', label: 'New Job', icon: <PlusCircle size={18} strokeWidth={1.8} /> },
-    { to: '/search-jobs', label: 'Search Jobs', icon: <Search size={18} strokeWidth={1.8} /> },
+
+    ...(isAdmin
+      ? [
+          { section: 'DEPARTMENTS' },
+          ...TRACKED_DEPARTMENTS.map((dept) => ({
+            to: `${dashboardPath}?department=${dept.key}`,
+            label: dept.label,
+            icon: DEPT_ICON_MAP[dept.iconName]
+          }))
+        ]
+      : []),
 
     { section: 'MY WORKSPACE' },
     { to: '/incoming-jobs', label: 'Incoming Jobs', icon: <Inbox size={18} strokeWidth={1.8} />, badge: incomingJobsCount },
@@ -115,11 +139,26 @@ export default function Layout() {
   }
 
   const isActive = (path) => {
-    if (path === '/dashboard') return location.pathname === '/dashboard' || location.pathname === '/';
-    if (path === '/admin/dashboard') return location.pathname === '/admin/dashboard' || location.pathname === '/';
+    const [targetPathname, targetSearch] = path.split('?');
+    const currentParams = new URLSearchParams(location.search);
+
+    if (targetSearch) {
+      const targetParams = new URLSearchParams(targetSearch);
+      const targetDept = targetParams.get('department');
+      if (targetDept) {
+        return location.pathname === targetPathname && currentParams.get('department') === targetDept;
+      }
+    }
+
+    if (path === '/dashboard') {
+      return (location.pathname === '/dashboard' || location.pathname === '/') && !currentParams.get('department');
+    }
+    if (path === '/admin/dashboard') {
+      return (location.pathname === '/admin/dashboard' || location.pathname === '/') && !currentParams.get('department');
+    }
     if (path === '/admin-oversight') return location.pathname === '/admin-oversight' || location.pathname === '/admin/late-jobs' || location.pathname === '/admin/oversight';
     if (path === '/') return location.pathname === '/';
-    return location.pathname.startsWith(path.split('?')[0]);
+    return location.pathname.startsWith(targetPathname);
   };
 
   return (
@@ -131,14 +170,17 @@ export default function Layout() {
         isActive={isActive}
         isCollapsed={isCollapsed}
         onToggleCollapse={toggleCollapse}
+        isMobileOpen={isMobileOpen}
+        onCloseMobile={() => setIsMobileOpen(false)}
       />
       
-      <main className="relative flex-1 flex flex-col h-screen overflow-hidden bg-[#FFFFFF]">
+      <main className="relative flex-1 min-w-0 flex flex-col h-screen overflow-hidden bg-[#FFFFFF]">
 
         {/* Top Header */}
         <TopHeader
           pendingCount={pendingHandoverCount + incomingJobsCount}
           deptName={deptName}
+          onOpenMobileMenu={() => setIsMobileOpen(true)}
         />
 
         {/* Page Content */}

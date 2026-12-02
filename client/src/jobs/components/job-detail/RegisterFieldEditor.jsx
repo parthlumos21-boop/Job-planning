@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Edit3, Save, X, Lock } from 'lucide-react';
+import { Lock, Pencil, Check, Loader2 } from 'lucide-react';
 import { getAssociatedDateField } from '../../jobProgress';
 import {
   CUSTOMER_NAME_OPTIONS,
@@ -53,94 +53,100 @@ export default function RegisterFieldEditor({
   canEdit,
   onJobUpdated
 }) {
-  const [isEditingAll, setIsEditingAll] = useState(false);
+  const [editingField, setEditingField] = useState(null);
   const [draftValues, setDraftValues] = useState({});
-  const [saving, setSaving] = useState(false);
+  const [savingField, setSavingField] = useState(null);
+  const [savedField, setSavedField] = useState(null);
 
   // Reset edit mode when switching registers or departments
   useEffect(() => {
-    setIsEditingAll(false);
+    setEditingField(null);
     setDraftValues({});
   }, [department, registerName]);
 
-  const handleStartEdit = () => {
-    const initial = {};
-    fields.forEach(f => {
-      initial[f.field] = getDeptFieldValue(job, department, f.field);
-    });
-    setDraftValues(initial);
-    setIsEditingAll(true);
-  };
-
-  const handleCancel = () => {
-    setIsEditingAll(false);
-    setDraftValues({});
-  };
-
-  const handleSaveAll = async () => {
+  const persistFieldChange = async (f, val) => {
     const resolvedId = job.externalId || job.external_id || job.id || job._id;
-    const changed = fields.filter(f => {
-      const prev = String(getDeptFieldValue(job, department, f.field) ?? '');
-      const next = String(draftValues[f.field] ?? '');
-      return prev !== next;
+    if (onJobUpdated) {
+      onJobUpdated(resolvedId, department, f.field, val);
+    }
+    await api.patch(`/jobs/${resolvedId}/field`, {
+      department,
+      field: f.field,
+      value: val
     });
 
-    if (changed.length === 0) {
-      setIsEditingAll(false);
-      return;
-    }
-
-    try {
-      setSaving(true);
-      for (const f of changed) {
-        const val = draftValues[f.field] ?? '';
-        if (onJobUpdated) {
-          onJobUpdated(resolvedId, department, f.field, val);
-        }
-        await api.patch(`/jobs/${resolvedId}/field`, {
-          department,
-          field: f.field,
-          value: val
-        });
-
-        if (val && isDepartmentUserField(f.field, f.label)) {
-          const dateField = getAssociatedDateField(department, f.field);
-          if (dateField) {
-            const deptData =
-              department === 'marketing'
-                ? job
-                : (job.allDepartmentsData?.[department] || job.fields?.[department] || {});
-            if (!deptData[dateField]) {
-              const today = new Date().toISOString().split('T')[0];
-              if (onJobUpdated) onJobUpdated(resolvedId, department, dateField, today);
-              await api.patch(`/jobs/${resolvedId}/field`, {
-                department,
-                field: dateField,
-                value: today
-              });
-            }
-          }
+    if (val && isDepartmentUserField(f.field, f.label)) {
+      const dateField = getAssociatedDateField(department, f.field);
+      if (dateField) {
+        const deptData =
+          department === 'marketing'
+            ? job
+            : (job.allDepartmentsData?.[department] || job.fields?.[department] || {});
+        if (!deptData[dateField]) {
+          const today = new Date().toISOString().split('T')[0];
+          if (onJobUpdated) onJobUpdated(resolvedId, department, dateField, today);
+          await api.patch(`/jobs/${resolvedId}/field`, {
+            department,
+            field: dateField,
+            value: today
+          });
         }
       }
-      setIsEditingAll(false);
+    }
+  };
+
+  const handleStartSingleEdit = (f) => {
+    if (!canEdit || savingField === f.field) return;
+    const currentVal = getDeptFieldValue(job, department, f.field);
+    setDraftValues(prev => ({ ...prev, [f.field]: currentVal }));
+    setEditingField(f.field);
+  };
+
+  const handleCancelSingleEdit = () => {
+    setEditingField(null);
+  };
+
+  const saveSingleField = async (f, nextVal) => {
+    const prev = String(getDeptFieldValue(job, department, f.field) ?? '');
+    const next = String(nextVal ?? '');
+    setEditingField(null);
+    if (prev === next) return;
+
+    try {
+      setSavingField(f.field);
+      await persistFieldChange(f, next);
+      setSavedField(f.field);
+      setTimeout(() => {
+        setSavedField(curr => (curr === f.field ? null : curr));
+      }, 1800);
     } catch (err) {
-      console.error('Failed to save register fields:', err);
-      alert(err.response?.data?.detail || 'Failed to save changes. Please try again.');
+      console.error('Failed to auto-save field:', err);
+      alert(err.response?.data?.detail || 'Failed to save change. Please try again.');
     } finally {
-      setSaving(false);
+      setSavingField(null);
     }
   };
 
   const renderControl = (f) => {
     const val = draftValues[f.field] ?? '';
     const options = optionsForField(f.field, f.label);
+    const isDate = isDateField(f.label);
 
     if (options) {
       return (
         <select
+          autoFocus
           value={val}
-          onChange={(e) => setDraftValues(prev => ({ ...prev, [f.field]: e.target.value }))}
-          className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]"
+          onChange={(e) => {
+            const nextVal = e.target.value;
+            setDraftValues(prev => ({ ...prev, [f.field]: nextVal }));
+            saveSingleField(f, nextVal);
+          }}
+          onBlur={handleCancelSingleEdit}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') handleCancelSingleEdit();
+          }}
+          className="w-full px-2.5 py-1.5 bg-white border border-[#0000AA]/40 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]"
         >
           <option value="">Select...</option>
           {options.map(opt => (
@@ -152,11 +158,34 @@ export default function RegisterFieldEditor({
 
     return (
       <input
-        type={isDateField(f.label) ? 'date' : 'text'}
+        autoFocus
+        type={isDate ? 'date' : 'text'}
         value={val}
-        onChange={(e) => setDraftValues(prev => ({ ...prev, [f.field]: e.target.value }))}
+        onChange={(e) => {
+          const nextVal = e.target.value;
+          setDraftValues(prev => ({ ...prev, [f.field]: nextVal }));
+          if (isDate) {
+            saveSingleField(f, nextVal);
+          }
+        }}
+        onBlur={(e) => {
+          if (!isDate) {
+            saveSingleField(f, e.target.value);
+          } else {
+            handleCancelSingleEdit();
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            saveSingleField(f, e.currentTarget.value);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            handleCancelSingleEdit();
+          }
+        }}
         placeholder={`Enter ${f.label}`}
-        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]"
+        className="w-full px-2.5 py-1.5 bg-white border border-[#0000AA]/40 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]"
       />
     );
   };
@@ -176,36 +205,10 @@ export default function RegisterFieldEditor({
               <Lock size={11} />
               <span>Read-only</span>
             </span>
-          ) : isEditingAll ? (
-            <>
-              <button
-                type="button"
-                onClick={handleCancel}
-                disabled={saving}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold cursor-pointer"
-              >
-                <X size={12} />
-                <span>Cancel</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveAll}
-                disabled={saving}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
-              >
-                <Save size={12} />
-                <span>{saving ? 'Saving...' : 'Save'}</span>
-              </button>
-            </>
           ) : (
-            <button
-              type="button"
-              onClick={handleStartEdit}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#0000AA]/25 bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] text-xs font-semibold cursor-pointer"
-            >
-              <Edit3 size={12} />
-              <span>Edit Register</span>
-            </button>
+            <span className="text-[11px] font-medium text-slate-400">
+              Click any field to edit
+            </span>
           )}
         </div>
       </div>
@@ -223,19 +226,49 @@ export default function RegisterFieldEditor({
             {fields.map(f => {
               const raw = getDeptFieldValue(job, department, f.field);
               const formatted = displayFieldValue(raw, f.label);
+              const isRowEditing = editingField === f.field;
+              const isSavingRow = savingField === f.field;
+              const isSavedRow = savedField === f.field;
 
               return (
-                <tr key={f.field} className="hover:bg-slate-50/60 transition-colors">
+                <tr
+                  key={f.field}
+                  onClick={() => !isRowEditing && handleStartSingleEdit(f)}
+                  className={`group transition-colors ${
+                    canEdit ? 'hover:bg-[#F0F0FF]/40 cursor-pointer' : 'hover:bg-slate-50/60'
+                  }`}
+                >
                   <td className="py-2.5 px-4 font-semibold text-slate-700 bg-slate-50/30 border-r border-slate-100 break-words">
                     {f.label}
                   </td>
                   <td className="py-2 px-4">
-                    {isEditingAll ? (
+                    {isRowEditing ? (
                       renderControl(f)
                     ) : (
-                      <span className={formatted ? 'font-medium text-slate-900 break-words' : 'text-slate-400 italic'}>
-                        {formatted || '—'}
-                      </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={formatted ? 'font-medium text-slate-900 break-words' : 'text-slate-400 italic'}>
+                          {formatted || '—'}
+                        </span>
+                        <span className="shrink-0 flex items-center gap-1">
+                          {isSavingRow && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#0000AA]">
+                              <Loader2 size={11} className="animate-spin" />
+                            </span>
+                          )}
+                          {isSavedRow && !isSavingRow && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-600">
+                              <Check size={11} /> Saved
+                            </span>
+                          )}
+                          {canEdit && !isSavingRow && (
+                            <Pencil
+                              size={12}
+                              className="text-[#0000AA] opacity-0 group-hover:opacity-100 transition-opacity"
+                              title={`Edit ${f.label}`}
+                            />
+                          )}
+                        </span>
+                      </div>
                     )}
                   </td>
                 </tr>
@@ -250,14 +283,32 @@ export default function RegisterFieldEditor({
         {fields.map(f => {
           const raw = getDeptFieldValue(job, department, f.field);
           const formatted = displayFieldValue(raw, f.label);
+          const isRowEditing = editingField === f.field;
+          const isSavingRow = savingField === f.field;
+          const isSavedRow = savedField === f.field;
 
           return (
-            <div key={f.field} className="p-3 space-y-1.5">
-              <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide break-words">
-                {f.label}
+            <div
+              key={f.field}
+              onClick={() => !isRowEditing && handleStartSingleEdit(f)}
+              className={`p-3 space-y-1.5 ${canEdit ? 'cursor-pointer active:bg-[#F0F0FF]/40' : ''}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide break-words">
+                  {f.label}
+                </span>
+                {isSavingRow ? (
+                  <Loader2 size={11} className="animate-spin text-[#0000AA] shrink-0" />
+                ) : isSavedRow ? (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-600 shrink-0">
+                    <Check size={11} /> Saved
+                  </span>
+                ) : canEdit && !isRowEditing ? (
+                  <Pencil size={12} className="text-[#0000AA]/70 shrink-0" />
+                ) : null}
               </div>
               <div>
-                {isEditingAll ? (
+                {isRowEditing ? (
                   renderControl(f)
                 ) : (
                   <div className={`text-xs ${formatted ? 'font-semibold text-slate-900 break-words' : 'text-slate-400 italic'}`}>

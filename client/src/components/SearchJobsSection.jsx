@@ -5,16 +5,13 @@ import {
   ArrowRightLeft, ChevronLeft, ChevronRight, Filter, Building2, Eye
 } from 'lucide-react';
 import { cleanJobNo } from '../config/marketingFormConfig';
+import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
 
 const ITEMS_PER_PAGE = 10;
 
 const DEPARTMENT_OPTIONS = [
   { value: 'all', label: 'All Departments' },
-  { value: 'marketing', label: 'Marketing' },
-  { value: 'design', label: 'Design - Electrical' },
-  { value: 'mechanical', label: 'Design - Mechanical' },
-  { value: 'purchase', label: 'Procurement' },
-  { value: 'production', label: 'Production & QC & Dispatch' }
+  ...TRACKED_DEPARTMENTS.map((d) => ({ value: d.key, label: d.label }))
 ];
 
 export const computeNextAction = (job) => {
@@ -102,28 +99,23 @@ export default function SearchJobsSection({
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 md:p-6 space-y-4">
+    <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 sm:p-5 space-y-3.5">
       
       {/* 1. TOP HEADER & SEARCH BAR */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-black text-slate-900 tracking-tight">
-              Global Job Search
-            </h2>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-[#0000AA]/5 text-[#0000AA] border border-[#0000AA]/20">
-              {jobs.length} Total Jobs
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Search across Job Number, Project, Customer, Panel, or Engineer
-          </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-bold text-slate-900 tracking-tight">
+            Jobs Register
+          </h2>
+          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/15">
+            {jobs.length}
+          </span>
         </div>
 
         {/* Search Input & Compact Department Filter */}
         <div className="flex flex-wrap items-center gap-2">
           {isAdmin ? (
-            <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#0000AA]/5 border border-[#0000AA]/20 rounded-full text-[11.5px] font-medium text-slate-800 shrink-0">
+            <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#F0F0FF] border border-[#0000AA]/20 rounded-full text-[11.5px] font-medium text-slate-800 shrink-0">
               <Filter size={12} className="text-[#0000AA] shrink-0" />
               <select
                 value={selectedDept}
@@ -139,19 +131,19 @@ export default function SearchJobsSection({
             </div>
           ) : (
             userDeptName && (
-              <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#0000AA]/5 text-[#0000AA] rounded-full text-[11.5px] font-semibold border border-[#0000AA]/20 shrink-0">
+              <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#F0F0FF] text-[#0000AA] rounded-full text-[11.5px] font-semibold border border-[#0000AA]/20 shrink-0">
                 <Building2 size={12} />
                 <span>{userDeptName}</span>
               </div>
             )
           )}
 
-          {/* Compact Global Search Input with High Border Radius */}
-          <div className="relative w-56 sm:w-64">
+          {/* Compact Global Search Input */}
+          <div className="relative flex-1 sm:flex-initial w-full sm:w-56">
             <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
-              placeholder="Search jobs..."
+              placeholder="Search jobs, customer..."
               value={inputVal}
               onChange={(e) => setInputVal(e.target.value)}
               className="w-full pl-8 pr-7 h-8 bg-slate-50 border border-slate-200/90 rounded-full text-[11.5px] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] transition-all font-medium text-slate-800 placeholder-slate-400"
@@ -166,15 +158,6 @@ export default function SearchJobsSection({
               </button>
             )}
           </div>
-
-          <button
-            onClick={onRefresh}
-            disabled={loading}
-            className="h-8 w-8 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-full transition-all cursor-pointer shrink-0"
-            title="Refresh jobs"
-          >
-            <RefreshCw size={13} className={loading ? 'animate-spin text-[#0000AA]' : ''} />
-          </button>
         </div>
       </div>
 

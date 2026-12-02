@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import {
   PanelLeftClose,
   PanelLeftOpen,
-  ChevronRight
+  ChevronRight,
+  X
 } from 'lucide-react';
 
 export default function Sidebar({
@@ -12,25 +13,36 @@ export default function Sidebar({
   navItems,
   isActive,
   isCollapsed,
-  onToggleCollapse
+  onToggleCollapse,
+  isMobileOpen = false,
+  onCloseMobile
 }) {
   const [isHovered, setIsHovered] = useState(false);
   const [hoveredItemKey, setHoveredItemKey] = useState(null);
 
-  // Expanded visually if not collapsed, or if currently being hovered in collapsed peek mode
-  const isExpanded = !isCollapsed || isHovered;
+  // Expanded visually if not collapsed, or if currently being hovered in collapsed peek mode, or open on mobile
+  const isExpanded = isMobileOpen || !isCollapsed || isHovered;
 
   return (
     <>
-      {/* Spacer div in flex layout: maintains layout width so main content does not jump on hover peek */}
+      {/* Mobile Backdrop */}
+      {isMobileOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-30 md:hidden"
+          onClick={onCloseMobile}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Spacer div in flex layout (desktop only): maintains layout width so main content does not jump on hover peek */}
       <div
-        className={`shrink-0 transition-all duration-200 ease-in-out ${
+        className={`hidden md:block shrink-0 transition-all duration-200 ease-in-out ${
           isCollapsed ? 'w-[68px]' : 'w-[224px]'
         }`}
         aria-hidden="true"
       />
 
-      {/* Actual Sidebar: fixed position on left */}
+      {/* Actual Sidebar: fixed position on left, drawer on mobile */}
       <aside
         onMouseEnter={() => isCollapsed && setIsHovered(true)}
         onMouseLeave={() => {
@@ -41,6 +53,8 @@ export default function Sidebar({
         }}
         className={`fixed top-0 left-0 h-screen flex flex-col bg-white border-r border-[#E2E8F0] text-[#172B4D] z-40 transition-all duration-200 ease-in-out ${
           isExpanded ? 'w-[224px]' : 'w-[68px]'
+        } ${
+          isMobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'
         } ${
           isCollapsed && isHovered
             ? 'shadow-xl shadow-slate-900/10'
@@ -82,15 +96,26 @@ export default function Sidebar({
             </div>
           )}
 
-          {/* Collapse Toggle Button (When Expanded) */}
+          {/* Collapse Toggle Button (Desktop) / Close Button (Mobile) */}
           {isExpanded && (
-            <button
-              onClick={onToggleCollapse}
-              title={isCollapsed ? 'Pin Sidebar Open' : 'Collapse Sidebar'}
-              className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
-            >
-              <PanelLeftClose size={16} strokeWidth={1.8} />
-            </button>
+            <>
+              <button
+                onClick={onToggleCollapse}
+                title={isCollapsed ? 'Pin Sidebar Open' : 'Collapse Sidebar'}
+                className="hidden md:flex p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
+              >
+                <PanelLeftClose size={16} strokeWidth={1.8} />
+              </button>
+              {isMobileOpen && (
+                <button
+                  onClick={onCloseMobile}
+                  title="Close Menu"
+                  className="md:hidden p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
+                >
+                  <X size={16} strokeWidth={1.8} />
+                </button>
+              )}
+            </>
           )}
         </div>
 
@@ -125,7 +150,7 @@ export default function Sidebar({
                     to={item.to}
                     className={`group relative flex items-center gap-2.5 px-2.5 py-2 rounded-[8px] text-[13px] transition-all min-h-[38px] ${
                       active
-                        ? 'bg-[#EDF2F7] text-[#1E293B] font-semibold'
+                        ? 'bg-[#F0F0FF] text-[#0000AA] font-semibold'
                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50/90 font-medium'
                     } ${!isExpanded ? 'justify-center' : ''}`}
                   >

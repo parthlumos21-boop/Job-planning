@@ -1,80 +1,67 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import {
   Search, X, RefreshCw, Megaphone, Compass, Settings,
   ShoppingBag, Factory, Calendar, User, ArrowRight,
-  Briefcase, CheckCircle2, Clock, AlertCircle, Layers
+  Briefcase, Layers
 } from 'lucide-react';
 import { cleanJobNo } from '../config/marketingFormConfig';
+import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
 
-const DEPARTMENTS = [
-  {
-    key: 'marketing',
-    name: 'Marketing',
-    icon: Megaphone,
-    badgeBg: 'bg-blue-50 text-blue-800 border-blue-200',
-    iconBg: 'bg-blue-100 text-[#0000AA]',
-    accentBorder: 'border-l-4 border-l-[#0000AA]'
-  },
-  {
-    key: 'design',
-    name: 'Design - Electrical',
-    icon: Compass,
-    badgeBg: 'bg-indigo-50 text-indigo-800 border-indigo-200',
-    iconBg: 'bg-indigo-100 text-indigo-700',
-    accentBorder: 'border-l-4 border-l-indigo-600'
-  },
-  {
-    key: 'mechanical',
-    name: 'Design - Mechanical',
-    icon: Settings,
-    badgeBg: 'bg-slate-100 text-slate-800 border-slate-300',
-    iconBg: 'bg-slate-200 text-slate-700',
-    accentBorder: 'border-l-4 border-l-slate-600'
-  },
-  {
-    key: 'purchase',
-    name: 'Procurement',
-    icon: ShoppingBag,
-    badgeBg: 'bg-sky-50 text-sky-800 border-sky-200',
-    iconBg: 'bg-sky-100 text-sky-700',
-    accentBorder: 'border-l-4 border-l-sky-600'
-  },
-  {
-    key: 'production',
-    name: 'Production & QC & Dispatch',
-    icon: Factory,
-    badgeBg: 'bg-blue-50 text-blue-900 border-blue-300',
-    iconBg: 'bg-blue-200 text-blue-800',
-    accentBorder: 'border-l-4 border-l-blue-700'
-  }
-];
+const DEPT_ICON_MAP = {
+  marketing: Megaphone,
+  design: Compass,
+  mechanical: Settings,
+  purchase: ShoppingBag,
+  production: Factory
+};
+
+const DEPARTMENTS = TRACKED_DEPARTMENTS.map((d) => ({
+  key: d.key,
+  name: d.label,
+  icon: DEPT_ICON_MAP[d.key] || Megaphone
+}));
 
 export default function SearchJobsPage() {
-  const { user } = useAuth();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-
-  const role = (user?.role || '').toLowerCase();
-  const username = (user?.username || '').toLowerCase();
-  const isKeval = username === 'keval v shah' || username === 'keval' || username === 'kevalvshah';
-  const isAdmin = role === 'admin' || role === 'executive' || role === 'superadmin' || isKeval;
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const urlQuery = searchParams.get('search') || '';
+  const urlDept = searchParams.get('department') || 'all';
+  const validDeptKeys = useMemo(() => new Set(DEPARTMENTS.map((d) => d.key)), []);
+  const selectedDeptFilter = validDeptKeys.has(urlDept) ? urlDept : 'all';
+
   const [searchQuery, setSearchQuery] = useState(urlQuery);
-  const [selectedDeptFilter, setSelectedDeptFilter] = useState('all');
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   // Sync url param if provided
   useEffect(() => {
-    if (urlQuery && urlQuery !== searchQuery) {
-      setSearchQuery(urlQuery);
-    }
+    setSearchQuery(urlQuery);
   }, [urlQuery]);
+
+  const handleDeptSelect = (deptKey) => {
+    const next = new URLSearchParams(searchParams);
+    if (!deptKey || deptKey === 'all') {
+      next.delete('department');
+    } else {
+      next.set('department', deptKey);
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleSearchInput = (val) => {
+    setSearchQuery(val);
+    const next = new URLSearchParams(searchParams);
+    if (val.trim()) {
+      next.set('search', val);
+    } else {
+      next.delete('search');
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const fetchJobs = useCallback(async () => {
     try {
@@ -163,56 +150,73 @@ export default function SearchJobsPage() {
     return map;
   }, [filteredJobs]);
 
+  const activeDeptMeta = DEPARTMENTS.find((d) => d.key === selectedDeptFilter);
+  const visibleCount = selectedDeptFilter === 'all'
+    ? filteredJobs.length
+    : (jobsByDepartment[selectedDeptFilter] || []).length;
+
   return (
-    <div className="space-y-6 pb-16">
+    <div className="space-y-5 pb-12">
       {/* Top Filter Bar with Department Jump Pills */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3.5">
+      <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200/90 shadow-2xs space-y-3.5">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            {searchQuery ? (
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-900">
-                <Search size={13} className="text-[#0000AA]" />
-                <span>Search results for: <strong>"{searchQuery}"</strong></span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    navigate('/search-jobs');
-                  }}
-                  className="p-0.5 hover:bg-blue-100 rounded-full text-blue-700 cursor-pointer ml-1"
-                  title="Clear global search"
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            ) : (
-              <span className="text-xs font-bold text-slate-800">
-                Master Department Jobs Directory
-              </span>
+          <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+            <h2 className="text-base font-bold text-slate-900 tracking-tight">
+              {activeDeptMeta ? `Search Jobs — ${activeDeptMeta.name}` : 'Search Jobs — All Departments'}
+            </h2>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/15">
+              {visibleCount} Job{visibleCount !== 1 ? 's' : ''}
+            </span>
+            {activeDeptMeta && (
+              <button
+                type="button"
+                onClick={() => handleDeptSelect('all')}
+                className="text-xs font-semibold text-[#0000AA] hover:text-[#000088] inline-flex items-center gap-1 cursor-pointer bg-[#F0F0FF] px-2.5 py-0.5 rounded-full border border-[#0000AA]/20"
+              >
+                <X size={12} /> Show All
+              </button>
             )}
           </div>
 
-          <div className="flex items-center gap-2.5 justify-between sm:justify-end w-full sm:w-auto">
-            <span className="text-xs font-semibold text-slate-500">
-              Found <strong className="text-blue-700">{filteredJobs.length}</strong> total jobs
-            </span>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-64">
+              <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search job no, customer, panel..."
+                value={searchQuery}
+                onChange={(e) => handleSearchInput(e.target.value)}
+                className="w-full h-8 pl-8 pr-7 bg-slate-50 border border-slate-200/90 rounded-full text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] transition-all font-medium text-slate-800 placeholder-slate-400"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => handleSearchInput('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                  title="Clear search"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
             <button
+              type="button"
               onClick={fetchJobs}
               disabled={refreshing}
-              className="h-8 px-3 flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full text-xs font-semibold transition-all cursor-pointer"
+              className="h-8 px-3 flex items-center gap-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-full text-xs font-semibold transition-all cursor-pointer shrink-0"
               title="Refresh Jobs"
             >
               <RefreshCw size={12} className={refreshing ? 'animate-spin text-[#0000AA]' : ''} />
-              <span>Refresh</span>
+              <span className="hidden sm:inline">Refresh</span>
             </button>
           </div>
         </div>
 
-        {/* Department Jump Filter Pills (Full Names: Design - Electrical, Design - Mechanical) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-slate-100">
+        {/* Department Jump Filter Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2.5 border-t border-slate-100">
           <button
             type="button"
-            onClick={() => setSelectedDeptFilter('all')}
+            onClick={() => handleDeptSelect('all')}
             className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
               selectedDeptFilter === 'all'
                 ? 'bg-[#0000AA] text-white shadow-xs'
@@ -232,7 +236,7 @@ export default function SearchJobsPage() {
               <button
                 key={d.key}
                 type="button"
-                onClick={() => setSelectedDeptFilter(isSelected ? 'all' : d.key)}
+                onClick={() => handleDeptSelect(isSelected ? 'all' : d.key)}
                 className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
                   isSelected
                     ? 'bg-[#0000AA] text-white shadow-xs'
@@ -251,12 +255,12 @@ export default function SearchJobsPage() {
 
       {/* DEPARTMENT SECTIONS LIST */}
       {loading ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-16 text-center text-slate-400 text-xs font-medium space-y-2">
+        <div className="bg-white rounded-xl border border-slate-200 p-16 text-center text-slate-400 text-xs font-medium space-y-2">
           <RefreshCw size={26} className="animate-spin text-[#0000AA] mx-auto" />
           <p>Loading jobs across departments...</p>
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-5">
           {DEPARTMENTS.filter(d => selectedDeptFilter === 'all' || selectedDeptFilter === d.key).map(dept => {
             const rawDeptJobs = jobsByDepartment[dept.key] || [];
             // LIFO order (latest jobs first)
@@ -267,117 +271,113 @@ export default function SearchJobsPage() {
               return (Number(b.id) || 0) - (Number(a.id) || 0);
             });
             const DeptIcon = dept.icon;
+            const isIsolated = selectedDeptFilter !== 'all';
 
             return (
               <div
                 key={dept.key}
-                className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden"
+                className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden"
               >
                 {/* Department Section Header */}
-                <div className="px-5 py-4 bg-slate-50/70 border-b border-slate-200/80 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-9 h-9 rounded-xl ${dept.iconBg} flex items-center justify-center font-bold shadow-2xs shrink-0`}>
-                      <DeptIcon size={18} />
+                <div className="px-4 sm:px-5 py-3.5 bg-slate-50/70 border-b border-slate-200/80 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center font-bold shrink-0">
+                      <DeptIcon size={16} />
                     </div>
-                    <div>
-                      <h2 className="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                        {dept.name}
-                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${dept.badgeBg}`}>
-                          {deptJobs.length} Job{deptJobs.length !== 1 ? 's' : ''}
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2 flex-wrap">
+                      <span>{dept.name}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/15">
+                        {deptJobs.length} Job{deptJobs.length !== 1 ? 's' : ''}
+                      </span>
+                      {!isIsolated && deptJobs.length > 6 && (
+                        <span className="text-[11px] font-medium text-slate-400">
+                          (Scroll for more)
                         </span>
-                        {deptJobs.length > 6 && (
-                          <span className="text-[11px] font-medium text-slate-400">
-                            (Scroll for more)
-                          </span>
-                        )}
-                      </h2>
-                    </div>
+                      )}
+                    </h2>
                   </div>
                 </div>
 
-                {/* Section Content: Job Cards Grid (2 rows visible initially in LIFO order, scrollable for more) */}
-                <div className="p-5">
+                {/* Section Content */}
+                <div className="p-4 sm:p-5">
                   {deptJobs.length === 0 ? (
                     <div className="py-8 text-center text-slate-400 text-xs font-medium">
-                      No jobs currently active in {dept.name}.
+                      No jobs found in {dept.name}.
                     </div>
                   ) : (
-                    <div className="max-h-[425px] overflow-y-auto pr-1">
-                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    <div className={isIsolated ? '' : 'max-h-[425px] overflow-y-auto pr-1'}>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
                         {deptJobs.map((job) => {
                           const cleanNo = cleanJobNo(job.jobNo);
                           const expDate = job.stageDueDate || job.plannedEndAt || job.deliveryDate || '—';
 
-                        return (
-                          <div
-                            key={job.id}
-                            onClick={() => navigate(`/jobs/${job.id}`)}
-                            className={`bg-white rounded-xl border border-slate-200 p-4 hover:border-[#0000AA]/60 hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between ${dept.accentBorder}`}
-                          >
-                            <div className="space-y-2">
-                              {/* Card Header: Job No & Status */}
-                              <div className="flex items-start justify-between gap-2">
-                                <div>
-                                  <span className="font-mono text-sm font-black text-blue-700 hover:text-blue-900">
-                                    {cleanNo}
+                          return (
+                            <div
+                              key={job.id}
+                              onClick={() => navigate(`/jobs/${job.id}`)}
+                              className="bg-white rounded-xl border border-slate-200 border-l-4 border-l-[#0000AA] p-4 hover:border-[#0000AA]/60 hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between"
+                            >
+                              <div className="space-y-2">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <span className="font-mono text-sm font-black text-[#0000AA]">
+                                      {cleanNo}
+                                    </span>
+                                    {job.projectName && (
+                                      <p className="text-xs font-bold text-slate-800 line-clamp-1 mt-0.5" title={job.projectName}>
+                                        {job.projectName}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200/80 shrink-0">
+                                    {job.lifecycleStatus || 'Active'}
                                   </span>
-                                  {job.projectName && (
-                                    <p className="text-xs font-bold text-slate-800 line-clamp-1 mt-0.5" title={job.projectName}>
-                                      {job.projectName}
-                                    </p>
+                                </div>
+
+                                <div className="pt-2 border-t border-slate-100 space-y-1 text-xs">
+                                  <div className="flex items-center gap-1.5 text-slate-600 truncate">
+                                    <Briefcase size={12} className="text-slate-400 shrink-0" />
+                                    <span className="font-semibold text-slate-900 truncate">
+                                      {job.clientName || 'General Customer'}
+                                    </span>
+                                  </div>
+
+                                  {job.panelName && (
+                                    <div className="flex items-center gap-1.5 text-slate-600 truncate">
+                                      <Layers size={12} className="text-slate-400 shrink-0" />
+                                      <span className="truncate" title={job.panelName}>
+                                        {job.panelName}
+                                      </span>
+                                    </div>
+                                  )}
+
+                                  {job.responsibleEnggName && (
+                                    <div className="flex items-center gap-1.5 text-slate-600 truncate">
+                                      <User size={12} className="text-[#0000AA] shrink-0" />
+                                      <span className="truncate">
+                                        {job.responsibleEnggName}
+                                      </span>
+                                    </div>
                                   )}
                                 </div>
-                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200/80 shrink-0">
-                                  {job.lifecycleStatus || 'Active'}
-                                </span>
                               </div>
 
-                              {/* Customer & Panel Details */}
-                              <div className="pt-2 border-t border-slate-100 space-y-1 text-xs">
-                                <div className="flex items-center gap-1.5 text-slate-600 truncate">
-                                  <Briefcase size={12} className="text-slate-400 shrink-0" />
-                                  <span className="font-semibold text-slate-900 truncate">
-                                    {job.clientName || 'General Customer'}
-                                  </span>
+                              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+                                <div className="flex items-center gap-1 text-[11px] text-slate-400">
+                                  <Calendar size={11} className="shrink-0" />
+                                  <span>{expDate}</span>
                                 </div>
 
-                                {job.panelName && (
-                                  <div className="flex items-center gap-1.5 text-slate-600 truncate">
-                                    <Layers size={12} className="text-slate-400 shrink-0" />
-                                    <span className="truncate" title={job.panelName}>
-                                      {job.panelName}
-                                    </span>
-                                  </div>
-                                )}
-
-                                {job.responsibleEnggName && (
-                                  <div className="flex items-center gap-1.5 text-slate-600 truncate">
-                                    <User size={12} className="text-blue-600 shrink-0" />
-                                    <span className="truncate">
-                                      {job.responsibleEnggName}
-                                    </span>
-                                  </div>
-                                )}
+                                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0000AA]">
+                                  <span>View</span>
+                                  <ArrowRight size={12} />
+                                </span>
                               </div>
                             </div>
-
-                            {/* Card Footer: Due Date & View Action */}
-                            <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
-                              <div className="flex items-center gap-1 text-[11px] text-slate-400">
-                                <Calendar size={11} className="shrink-0" />
-                                <span>{expDate}</span>
-                              </div>
-
-                              <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 hover:text-blue-900">
-                                <span>View</span>
-                                <ArrowRight size={12} />
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
                   )}
                 </div>
               </div>

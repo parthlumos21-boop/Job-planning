@@ -7,43 +7,45 @@ export default function StatsCard({
   subtitle
 }) {
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs hover:shadow-xs hover:border-slate-300 transition-all flex flex-col justify-between min-h-[135px]">
+    <div className="bg-white rounded-xl border border-slate-200/90 p-3.5 sm:p-4 shadow-2xs hover:border-[#0000AA]/30 transition-all flex flex-col justify-between min-h-[96px]">
       {/* Top Header: Title & Stylized Icon Badge */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-slate-500 tracking-wider uppercase select-none truncate">
+        <span className="text-[11px] font-bold text-slate-500 tracking-wider uppercase select-none truncate">
           {title}
         </span>
         {icon && (
-          <div className="w-9 h-9 rounded-xl bg-blue-50/80 border border-blue-100/90 text-[#0000AA] flex items-center justify-center shrink-0 shadow-2xs">
+          <div className="w-8 h-8 rounded-lg bg-[#F0F0FF] border border-[#0000AA]/15 text-[#0000AA] flex items-center justify-center shrink-0">
             {icon}
           </div>
         )}
       </div>
 
       {/* Main KPI Value */}
-      <div className="mt-2 text-2xl sm:text-3xl font-black tracking-tight text-slate-900 leading-none">
+      <div className="mt-1.5 text-2xl sm:text-[26px] font-black tracking-tight text-slate-900 leading-none">
         {value !== undefined && value !== null ? value : 0}
       </div>
 
       {/* Secondary Supporting Information / Trend */}
-      <div className="mt-3 flex items-center gap-2 text-xs font-medium text-slate-500 flex-wrap">
-        {trend && (
-          <span
-            className={`px-1.5 py-0.5 rounded-md text-[11px] font-bold ${
-              trendPositive
-                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
-                : 'bg-rose-50 text-rose-700 border border-rose-200/60'
-            }`}
-          >
-            {trend}
-          </span>
-        )}
-        {subtitle && (
-          <span className="text-slate-400 text-xs truncate">
-            {subtitle}
-          </span>
-        )}
-      </div>
+      {(trend || subtitle) && (
+        <div className="mt-2 flex items-center gap-2 text-xs font-medium text-slate-500 flex-wrap">
+          {trend && (
+            <span
+              className={`px-1.5 py-0.5 rounded-md text-[11px] font-bold ${
+                trendPositive
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
+                  : 'bg-rose-50 text-rose-700 border border-rose-200/60'
+              }`}
+            >
+              {trend}
+            </span>
+          )}
+          {subtitle && (
+            <span className="text-slate-400 text-[11px] truncate">
+              {subtitle}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

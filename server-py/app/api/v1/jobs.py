@@ -895,7 +895,7 @@ async def get_job(
     db: AsyncSession = Depends(get_db),
     user: UserPayload = Depends(get_current_user)
 ):
-    stmt = select(Job).where(or_(Job.external_id == id, Job.id == id)).order_by(Job.external_id == id)
+    stmt = select(Job).where(or_(Job.external_id == id, Job.id == id)).order_by((Job.external_id == id).desc())
     res = await db.execute(stmt)
     job = res.scalars().first()
     if not job:

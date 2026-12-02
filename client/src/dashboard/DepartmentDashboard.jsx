@@ -1,0 +1,608 @@
+import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import api from '../services/api';
+import {
+  Briefcase, Inbox, Clock, CheckCircle2, AlertTriangle, UserX,
+  RefreshCw, PlusCircle, Search, X, ArrowUpDown, Eye,
+  Activity, FileSpreadsheet, FileText, ChevronLeft, ChevronRight
+} from 'lucide-react';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { cleanJobNo } from '../config/marketingFormConfig';
+import { normalizeDepartment } from './LiveActivityDashboard';
+
+export const DEPARTMENT_DASHBOARD_META = {
+  marketing: {
+    key: 'marketing',
+    name: 'Marketing',
+    title: 'Marketing Dashboard',
+    tableTitle: 'Marketing Jobs',
+    activityTitle: 'Marketing Activity',
+    reportsTitle: 'Marketing Reports & Export',
+    kpiLabels: ['Total Jobs', 'Incoming Jobs', 'In Progress', 'Completed Jobs', 'Overdue Jobs', 'Unassigned Jobs']
+  },
+  design: {
+    key: 'design',
+    name: 'Electrical Design',
+    title: 'Electrical Design Dashboard',
+    tableTitle: 'Electrical Design Jobs',
+    activityTitle: 'Electrical Design Activity',
+    reportsTitle: 'Electrical Design Reports & Export',
+    kpiLabels: ['Total Jobs', 'Pending Planning', 'Drawings In Progress', 'Approved / Completed', 'Overdue Jobs', 'Unassigned Jobs']
+  },
+  mechanical: {
+    key: 'mechanical',
+    name: 'Mechanical Design',
+    title: 'Mechanical Design Dashboard',
+    tableTitle: 'Mechanical Design Jobs',
+    activityTitle: 'Mechanical Design Activity',
+    reportsTitle: 'Mechanical Design Reports & Export',
+    kpiLabels: ['Total Jobs', 'Pending / Incoming', 'In Progress', 'Completed Jobs', 'Overdue Jobs', 'Unassigned Jobs']
+  },
+  purchase: {
+    key: 'purchase',
+    name: 'Procurement',
+    title: 'Procurement Dashboard',
+    tableTitle: 'Procurement Jobs',
+    activityTitle: 'Procurement Activity',
+    reportsTitle: 'Procurement Reports & Export',
+    kpiLabels: ['Total Jobs', 'Pending Procurement', 'In Progress', 'Completed Jobs', 'Overdue Jobs', 'Unassigned Jobs']
+  },
+  production: {
+    key: 'production',
+    name: 'Production & QC',
+    title: 'Production & QC Dashboard',
+    tableTitle: 'Production & QC Jobs',
+    activityTitle: 'Production & QC Activity',
+    reportsTitle: 'Production & QC Reports & Export',
+    kpiLabels: ['Total Jobs', 'Pending Production', 'In Progress', 'Completed / QC Done', 'Overdue Jobs', 'Unassigned Jobs']
+  },
+  dispatch: {
+    key: 'dispatch',
+    name: 'Dispatch',
+    title: 'Dispatch Dashboard',
+    tableTitle: 'Dispatch Jobs',
+    activityTitle: 'Dispatch Activity',
+    reportsTitle: 'Dispatch Reports & Export',
+    kpiLabels: ['Total Jobs', 'Ready for Dispatch', 'In Progress', 'Dispatched', 'Overdue Jobs', 'Unassigned Jobs']
+  }
+};
+
+export function resolveDepartmentKey(rawSlug) {
+  const s = String(rawSlug || '').trim().toLowerCase();
+  if (!s || s === 'all') return null;
+  if (s === 'electrical') return 'design';
+  if (s === 'procurement') return 'purchase';
+  return DEPARTMENT_DASHBOARD_META[s] ? s : null;
+}
+
+const ITEMS_PER_PAGE = 10;
+
+function formatDate(val) {
+  if (!val) return '—';
+  const d = new Date(val);
+  if (isNaN(d.getTime())) return String(val);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function getJobStatusInfo(job, deptKey) {
+  const deptStatus = String(job?.departmentStatus?.[deptKey] || '').toLowerCase();
+  const lifecycle = String(job?.lifecycleStatus || '').toLowerCase();
+  const stage = String(job?.currentStage || '').toUpperCase();
+
+  if (deptStatus === 'completed' || lifecycle === 'completed' || Boolean(job?.actualEndAt)) {
+    return { bucket: 'completed', label: 'Completed', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  }
+  if (stage === 'NEEDS_CLARIFICATION' || String(job?.handoverStatus || '').toLowerCase().includes('returned')) {
+    return { bucket: 'inProgress', label: 'Clarification', badge: 'bg-red-50 text-red-700 border-red-200' };
+  }
+  if (deptStatus === 'in_progress' || stage === 'PLANNING_ACTIVE' || stage === 'PLANNING_ASSIGNED' || stage === 'RELEASED') {
+    return { bucket: 'inProgress', label: 'In Progress', badge: 'bg-amber-50 text-amber-700 border-amber-200' };
+  }
+  return { bucket: 'incoming', label: 'Incoming', badge: 'bg-slate-100 text-slate-700 border-slate-200' };
+}
+
+export default function DepartmentDashboard({ departmentKey }) {
+  const navigate = useNavigate();
+  const meta = DEPARTMENT_DASHBOARD_META[departmentKey] || DEPARTMENT_DASHBOARD_META.marketing;
+
+  const [jobs, setJobs] = useState([]);
+  const [activities, setActivities] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [activitiesLoading, setActivitiesLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortField, setSortField] = useState('createdAt');
+  const [sortDir, setSortDir] = useState('desc');
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const fetchDepartmentData = useCallback(async () => {
+    try {
+      setRefreshing(true);
+      const [jobsRes, actRes] = await Promise.allSettled([
+        api.get(`/jobs?department=${meta.key}`),
+        api.get(`/jobs/activities/all?department=${meta.key}&limit=25`)
+      ]);
+
+      if (jobsRes.status === 'fulfilled') {
+        const raw = jobsRes.value.data?.jobs || (Array.isArray(jobsRes.value.data) ? jobsRes.value.data : []);
+        setJobs(raw);
+      }
+      if (actRes.status === 'fulfilled') {
+        const rawActs = actRes.value.data?.activities || [];
+        setActivities(rawActs.filter((a) => normalizeDepartment(a.department) === meta.key));
+      }
+    } finally {
+      setLoading(false);
+      setActivitiesLoading(false);
+      setRefreshing(false);
+    }
+  }, [meta.key]);
+
+  useEffect(() => {
+    setLoading(true);
+    setActivitiesLoading(true);
+    setCurrentPage(1);
+    setSearchQuery('');
+    fetchDepartmentData();
+
+    let eventSource = null;
+    const token = localStorage.getItem('token');
+    if (token) {
+      try {
+        eventSource = new EventSource(`/api/job-monitoring/stream?token=${encodeURIComponent(token)}`);
+        eventSource.onmessage = () => fetchDepartmentData();
+      } catch {
+        // fallback to manual refresh
+      }
+    }
+    return () => {
+      if (eventSource) eventSource.close();
+    };
+  }, [fetchDepartmentData]);
+
+  // Deduplicated job list by ID
+  const uniqueJobs = useMemo(() => {
+    const seen = new Set();
+    return jobs.filter((j) => {
+      const id = j.id ?? j._id;
+      if (id === undefined || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  }, [jobs]);
+
+  // 6 Department-Specific KPIs (mutually exclusive buckets, zero hardcoding)
+  const kpiValues = useMemo(() => {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+    let incoming = 0;
+    let inProgress = 0;
+    let completed = 0;
+    let overdue = 0;
+    let unassigned = 0;
+
+    uniqueJobs.forEach((job) => {
+      const { bucket } = getJobStatusInfo(job, meta.key);
+      if (bucket === 'completed') completed += 1;
+      else if (bucket === 'inProgress') inProgress += 1;
+      else incoming += 1;
+
+      if (bucket !== 'completed') {
+        const dueRaw = job.stageDueDate || job.plannedEndAt || job.deliveryDate;
+        if (dueRaw) {
+          const d = new Date(dueRaw);
+          if (!isNaN(d.getTime()) && d.getTime() < todayStart) {
+            overdue += 1;
+          }
+        }
+
+        const deptEngs = job.engineers?.[meta.key];
+        const hasDeptEng = Array.isArray(deptEngs) ? deptEngs.filter(Boolean).length > 0 : Boolean(deptEngs);
+        if (!hasDeptEng && !job.planningOwnerName && !job.responsibleEnggName) {
+          unassigned += 1;
+        }
+      }
+    });
+
+    return [uniqueJobs.length, incoming, inProgress, completed, overdue, unassigned];
+  }, [uniqueJobs, meta.key]);
+
+  const kpiCards = useMemo(() => {
+    const icons = [Briefcase, Inbox, Clock, CheckCircle2, AlertTriangle, UserX];
+    return meta.kpiLabels.map((label, idx) => ({
+      label,
+      value: kpiValues[idx] ?? 0,
+      Icon: icons[idx],
+      isAlert: idx === 4 && (kpiValues[idx] ?? 0) > 0
+    }));
+  }, [meta.kpiLabels, kpiValues]);
+
+  // Filter & Sort Jobs
+  const filteredAndSortedJobs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = q
+      ? uniqueJobs.filter((j) =>
+          [j.jobNo, cleanJobNo(j.jobNo), j.clientName, j.projectName, j.panelName, j.responsibleEnggName]
+            .some((v) => String(v || '').toLowerCase().includes(q))
+        )
+      : uniqueJobs;
+
+    return [...filtered].sort((a, b) => {
+      const dir = sortDir === 'asc' ? 1 : -1;
+      if (sortField === 'createdAt') {
+        return ((new Date(a.createdAt || 0).getTime()) - (new Date(b.createdAt || 0).getTime())) * dir;
+      }
+      const valA = String(a[sortField] || '').toLowerCase();
+      const valB = String(b[sortField] || '').toLowerCase();
+      return valA.localeCompare(valB) * dir;
+    });
+  }, [uniqueJobs, searchQuery, sortField, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredAndSortedJobs.length / ITEMS_PER_PAGE));
+  const paginatedJobs = useMemo(() => {
+    const start = (currentPage - 1) * ITEMS_PER_PAGE;
+    return filteredAndSortedJobs.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredAndSortedJobs, currentPage]);
+
+  const handleSort = (field) => {
+    if (sortField === field) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir('asc');
+    }
+  };
+
+  const handleExportExcel = async () => {
+    try {
+      setExportingExcel(true);
+      const res = await api.get(`/export/xlsx?department=${meta.key}`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `${meta.key}-jobs-report.xlsx`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      alert('Failed to export Excel report.');
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
+  const handleExportPDF = () => {
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    doc.setFontSize(16);
+    doc.text(`${meta.name} — Jobs Report`, 14, 16);
+    doc.setFontSize(10);
+    doc.text(`Total Jobs: ${uniqueJobs.length} • Generated: ${new Date().toLocaleDateString('en-GB')}`, 14, 22);
+
+    const rows = filteredAndSortedJobs.map((j) => {
+      const status = getJobStatusInfo(j, meta.key).label;
+      return [
+        cleanJobNo(j.jobNo) || '—',
+        j.clientName || '—',
+        j.projectName || '—',
+        j.panelName || '—',
+        j.responsibleEnggName || 'Unassigned',
+        formatDate(j.stageDueDate || j.plannedEndAt || j.deliveryDate),
+        status
+      ];
+    });
+
+    autoTable(doc, {
+      startY: 28,
+      head: [['Job No.', 'Customer', 'Project Name', 'Panel Name', 'Engineer', 'Expected Delivery', 'Status']],
+      body: rows,
+      styles: { fontSize: 9, cellPadding: 3 },
+      headStyles: { fillColor: [0, 0, 170], textColor: 255 }
+    });
+
+    doc.save(`${meta.key}-jobs-report.pdf`);
+  };
+
+  return (
+    <div className="space-y-5 pb-10">
+      {/* 1. Simplified Department Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-1.5 h-6 rounded-full bg-[#0000AA] shrink-0" />
+          <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+            {meta.title}
+          </h2>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={fetchDepartmentData}
+            disabled={refreshing}
+            className="h-[34px] px-3 rounded-lg flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw size={13} className={refreshing ? 'animate-spin text-[#0000AA]' : 'text-slate-500'} />
+            <span>Refresh</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/jobs/new')}
+            className="h-[34px] px-3.5 rounded-lg flex items-center gap-1.5 text-xs font-bold text-white bg-[#0000AA] hover:bg-[#000088] transition-colors cursor-pointer"
+          >
+            <PlusCircle size={14} />
+            <span>Create Job</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 2. 6 Department-Specific KPI Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        {kpiCards.map(({ label, value, Icon, isAlert }) => (
+          <div
+            key={label}
+            className={`bg-white rounded-xl border p-3.5 shadow-2xs flex flex-col justify-between min-h-[92px] ${
+              isAlert ? 'border-rose-300 bg-rose-50/30' : 'border-slate-200/90'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate" title={label}>
+                {label}
+              </span>
+              <div
+                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                  isAlert ? 'bg-rose-600 text-white' : 'bg-[#F0F0FF] text-[#0000AA]'
+                }`}
+              >
+                <Icon size={14} />
+              </div>
+            </div>
+            <div className={`mt-2 text-2xl font-black leading-none ${isAlert ? 'text-rose-700' : 'text-slate-900'}`}>
+              {loading ? '—' : value}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* 3. Main Content Grid: Department Jobs (8 cols) + Activity & Reports (4 cols) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Left: Department Jobs Table */}
+        <section className="xl:col-span-8 bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 sm:p-5 space-y-4 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900">{meta.tableTitle}</h3>
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20">
+                {filteredAndSortedJobs.length}
+              </span>
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <input
+                type="text"
+                placeholder={`Search ${meta.name.toLowerCase()} jobs...`}
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="w-full h-8 pl-8 pr-7 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setCurrentPage(1);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="border border-slate-200 rounded-xl overflow-hidden">
+            {loading ? (
+              <div className="py-14 text-center text-xs text-slate-400">
+                <RefreshCw size={22} className="animate-spin text-[#0000AA] mx-auto mb-2" />
+                Loading {meta.name} jobs...
+              </div>
+            ) : paginatedJobs.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-400">
+                No jobs found in {meta.name}.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+                      <th className="py-2.5 px-3 whitespace-nowrap">
+                        <button type="button" onClick={() => handleSort('jobNo')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
+                          <span>Job No.</span>
+                          <ArrowUpDown size={11} />
+                        </button>
+                      </th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">
+                        <button type="button" onClick={() => handleSort('clientName')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
+                          <span>Customer</span>
+                          <ArrowUpDown size={11} />
+                        </button>
+                      </th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Project Name</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Panel Name</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Engineer</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Expected Delivery</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {paginatedJobs.map((job) => {
+                      const status = getJobStatusInfo(job, meta.key);
+                      const due = job.stageDueDate || job.plannedEndAt || job.deliveryDate;
+                      return (
+                        <tr key={job.id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="py-2.5 px-3 font-mono font-bold text-[#0000AA] whitespace-nowrap">
+                            {cleanJobNo(job.jobNo) || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 font-medium text-slate-800 max-w-[150px] truncate" title={job.clientName}>
+                            {job.clientName || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-600 max-w-[140px] truncate" title={job.projectName}>
+                            {job.projectName || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-600 max-w-[150px] truncate" title={job.panelName}>
+                            {job.panelName || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                            {job.responsibleEnggName || 'Unassigned'}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                            {formatDate(due)}
+                          </td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${status.badge}`}>
+                              {status.label}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/jobs/${job.id}?department=${meta.key}`)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] font-semibold text-[11px] border border-[#0000AA]/20 transition-colors cursor-pointer"
+                            >
+                              <Eye size={12} />
+                              <span>View</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Pagination */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
+              <span>
+                Page <strong className="text-slate-800">{currentPage}</strong> of <strong className="text-slate-800">{totalPages}</strong>
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={currentPage === 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <button
+                  type="button"
+                  disabled={currentPage === totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Right: Department-Only Activity & Reports */}
+        <aside className="xl:col-span-4 space-y-4 min-w-0">
+          {/* Department Activity */}
+          <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
+            <div className="flex items-center gap-2 pb-2.5 border-b border-slate-100">
+              <div className="w-7 h-7 rounded-lg bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center shrink-0">
+                <Activity size={14} />
+              </div>
+              <h3 className="text-sm font-bold text-slate-900 truncate">{meta.activityTitle}</h3>
+            </div>
+
+            {activitiesLoading ? (
+              <div className="space-y-2 py-2">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="h-10 rounded-lg bg-slate-100 animate-pulse" />
+                ))}
+              </div>
+            ) : activities.length === 0 ? (
+              <p className="text-xs text-slate-400 py-6 text-center">
+                No recent {meta.name.toLowerCase()} activity.
+              </p>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {activities.slice(0, 6).map((act, idx) => (
+                  <li key={act.id || idx} className="py-2.5 first:pt-1 last:pb-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {act.jobNo && (
+                            <span className="text-[11px] font-bold text-[#0000AA] bg-[#F0F0FF] px-1.5 py-0.5 rounded">
+                              {cleanJobNo(act.jobNo)}
+                            </span>
+                          )}
+                          <span className="text-xs font-semibold text-slate-800 truncate">
+                            {String(act.action || 'Updated').replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                          {act.performedBy || act.performed_by || act.updated_by || 'System'}
+                          {act.notes ? ` — ${act.notes}` : ''}
+                        </p>
+                      </div>
+                      <span className="text-[10px] text-slate-400 shrink-0 whitespace-nowrap mt-0.5">
+                        {act.timestamp ? formatDate(act.timestamp) : ''}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {/* Department Reports & Export */}
+          <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
+            <div className="flex items-center gap-2 pb-2.5 border-b border-slate-100">
+              <div className="w-7 h-7 rounded-lg bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center shrink-0">
+                <FileSpreadsheet size={14} />
+              </div>
+              <h3 className="text-sm font-bold text-slate-900 truncate">{meta.reportsTitle}</h3>
+            </div>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Export only <strong className="text-slate-700">{meta.name}</strong> department records in Excel or PDF format.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={exportingExcel}
+                className="h-9 rounded-lg bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <FileSpreadsheet size={14} />
+                <span>{exportingExcel ? 'Exporting...' : 'Excel Export'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportPDF}
+                className="h-9 rounded-lg bg-white hover:bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <FileText size={14} />
+                <span>PDF Report</span>
+              </button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
