@@ -48,6 +48,43 @@ export const computeNextAction = (job) => {
   return { label: 'Handover to Next Department', badge: 'bg-teal-50 text-teal-700 border-teal-200' };
 };
 
+const getJobRowMeta = (job) => {
+  const isCompleted =
+    (job.lifecycleStatus || '').toLowerCase() === 'completed' ||
+    job.actualEndAt !== null ||
+    (job.departmentStatus || {}).dispatch === 'completed';
+
+  const hStatus = (job.handoverStatus || '').toLowerCase();
+  const isHandedOver = hStatus.includes('submitted') || hStatus.includes('pending');
+  const isReturned = hStatus.includes('returned') || Boolean(job.handoverReturnReason);
+
+  const expDate = job.stageDueDate || job.plannedEndAt || job.deliveryDate;
+  let isOverdue = false;
+  if (!isCompleted && expDate) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const d = new Date(expDate);
+    if (!isNaN(d.getTime()) && d < today) isOverdue = true;
+  }
+
+  const formattedExpDate = job.deliveryDate || (job.stageDueDate ? job.stageDueDate.slice(0, 10) : '') || job.plannedEndAt || '—';
+  const statusPill = isCompleted
+    ? { label: 'Completed', cls: 'bg-emerald-100 text-emerald-800', Icon: CheckCircle2 }
+    : isOverdue
+    ? { label: 'Overdue', cls: 'bg-rose-100 text-rose-800', Icon: AlertTriangle }
+    : isReturned
+    ? { label: 'Returned', cls: 'bg-amber-100 text-amber-800', Icon: AlertTriangle }
+    : isHandedOver
+    ? { label: 'In Review', cls: 'bg-indigo-100 text-indigo-800', Icon: ArrowRightLeft }
+    : { label: 'In Progress', cls: 'bg-blue-100 text-blue-800', Icon: Clock };
+
+  return {
+    formattedExpDate,
+    statusPill,
+    nextAction: computeNextAction(job)
+  };
+};
+
 export default function SearchJobsSection({
   jobs = [],
   loading = false,
@@ -197,144 +234,159 @@ export default function SearchJobsSection({
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
-                  <th className="py-3 px-3.5 whitespace-nowrap text-slate-400 font-bold w-12 text-center">No</th>
-                  <th className="py-3 px-3.5 whitespace-nowrap">Job Number</th>
-                  <th className="py-3 px-3.5 whitespace-nowrap">Project Name</th>
-                  <th className="py-3 px-3.5 whitespace-nowrap">Customer</th>
-                  <th className="py-3 px-3.5 whitespace-nowrap">Panel Name</th>
-                  <th className="py-3 px-3.5 whitespace-nowrap">Engineer</th>
-                  <th className="py-3 px-3.5 whitespace-nowrap">Expected Date</th>
-                  <th className="py-3 px-3.5 whitespace-nowrap">Status</th>
-                  <th className="py-3 px-3.5 whitespace-nowrap">Next Action</th>
-                  <th className="py-3 px-3.5 text-right whitespace-nowrap">View</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {paginatedJobs.map((job, idx) => {
-                  const isCompleted =
-                    (job.lifecycleStatus || '').toLowerCase() === 'completed' ||
-                    job.actualEndAt !== null ||
-                    (job.departmentStatus || {}).dispatch === 'completed';
+          <>
+            {/* Phone & Tablet Card View (< lg) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 lg:hidden">
+              {paginatedJobs.map((job) => {
+                const { formattedExpDate, statusPill, nextAction } = getJobRowMeta(job);
+                const StatusIcon = statusPill.Icon;
 
-                  const hStatus = (job.handoverStatus || '').toLowerCase();
-                  const isHandedOver = hStatus.includes('submitted') || hStatus.includes('pending');
-                  const isReturned = hStatus.includes('returned') || Boolean(job.handoverReturnReason);
-
-                  const expDate = job.stageDueDate || job.plannedEndAt || job.deliveryDate;
-                  let isOverdue = false;
-                  if (!isCompleted && expDate) {
-                    const today = new Date();
-                    today.setHours(0, 0, 0, 0);
-                    const d = new Date(expDate);
-                    if (!isNaN(d.getTime()) && d < today) isOverdue = true;
-                  }
-
-                  const nextAction = computeNextAction(job);
-
-                  return (
-                    <tr
-                      key={job.id}
-                      onClick={() => navigate(`/jobs/${job.id}`)}
-                      className="hover:bg-blue-50/40 transition-colors cursor-pointer"
-                    >
-                      {/* 0. Sequential Number (No) */}
-                      <td className="py-3 px-3.5 whitespace-nowrap font-mono text-slate-400 text-xs text-center font-medium">
-                        {(currentPage - 1) * ITEMS_PER_PAGE + idx + 1}
-                      </td>
-
-                      {/* 1. Job Number (Clean database number) */}
-                      <td className="py-3 px-3.5 whitespace-nowrap font-black text-[#0000AA] hover:text-[#000088] text-xs">
-                        {cleanJobNo(job.jobNo)}
-                      </td>
-
-                      {/* 2. Project Name */}
-                      <td className="py-3 px-3.5 text-slate-700 max-w-[170px] truncate" title={job.projectName}>
-                        {job.projectName || '—'}
-                      </td>
-
-                      {/* 3. Customer */}
-                      <td className="py-3 px-3.5 font-bold text-slate-900 max-w-[170px] truncate" title={job.clientName}>
-                        {job.clientName || 'General Client'}
-                      </td>
-
-                      {/* 4. Panel Name */}
-                      <td className="py-3 px-3.5 font-semibold text-slate-800 max-w-[170px] truncate" title={job.panelName}>
-                        {job.panelName || 'Standard Panel'}
-                      </td>
-
-                      {/* 5. Engineer */}
-                      <td className="py-3 px-3.5 whitespace-nowrap text-slate-700 font-medium">
-                        {job.responsibleEnggName ? (
-                          <span className="inline-flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                            {job.responsibleEnggName}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400 italic">Not Assigned</span>
-                        )}
-                      </td>
-
-                      {/* 6. Expected Date */}
-                      <td className="py-3 px-3.5 text-slate-900 font-bold whitespace-nowrap">
-                        {job.deliveryDate || (job.stageDueDate ? job.stageDueDate.slice(0, 10) : '') || job.plannedEndAt || '—'}
-                      </td>
-
-                      {/* 7. Status */}
-                      <td className="py-3 px-3.5 whitespace-nowrap">
-                        {isCompleted ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">
-                            <CheckCircle2 size={11} /> Completed
-                          </span>
-                        ) : isOverdue ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800">
-                            <AlertTriangle size={11} /> Overdue
-                          </span>
-                        ) : isReturned ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
-                            <AlertTriangle size={11} /> Returned
-                          </span>
-                        ) : isHandedOver ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800">
-                            <ArrowRightLeft size={11} /> In Review
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-800">
-                            <Clock size={11} /> In Progress
-                          </span>
-                        )}
-                      </td>
-
-                      {/* 8. Next Action (Clean dynamic badge) */}
-                      <td className="py-3 px-3.5 whitespace-nowrap">
-                        <span className={`px-2.5 py-1 rounded-lg border font-bold text-xs inline-flex items-center gap-1 ${nextAction.badge}`}>
-                          {nextAction.label}
+                return (
+                  <div
+                    key={job.id}
+                    onClick={() => navigate(`/jobs/${job.id}`)}
+                    className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 hover:border-[#0000AA]/50 shadow-2xs transition-all cursor-pointer"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-mono text-sm font-black text-[#0000AA]">
+                          {cleanJobNo(job.jobNo)}
                         </span>
-                      </td>
+                        <p className="text-xs font-bold text-slate-900 truncate mt-0.5" title={job.projectName}>
+                          {job.projectName || '—'}
+                        </p>
+                      </div>
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${statusPill.cls}`}>
+                        <StatusIcon size={10} /> {statusPill.label}
+                      </span>
+                    </div>
 
-                      {/* 9. View Button */}
-                      <td className="py-3 px-3.5 text-right whitespace-nowrap">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigate(`/jobs/${job.id}`);
-                          }}
-                          className="px-3 py-1 rounded-[7px] bg-[#0000AA] hover:bg-[#000088] text-white font-bold transition-all text-xs shadow-2xs hover:shadow-xs inline-flex items-center gap-1 cursor-pointer"
-                          title="View Full Job Detail"
-                        >
-                          <Eye size={12} />
-                          <span>View</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-2 border-t border-slate-100 text-[11px]">
+                      <div className="min-w-0">
+                        <span className="text-slate-400 block">Customer</span>
+                        <span className="font-semibold text-slate-800 truncate block">{job.clientName || 'General Client'}</span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-slate-400 block">Panel</span>
+                        <span className="font-semibold text-slate-800 truncate block">{job.panelName || 'Standard Panel'}</span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-slate-400 block">Engineer</span>
+                        <span className="font-medium text-slate-700 truncate block">{job.responsibleEnggName || 'Not Assigned'}</span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-slate-400 block">Expected Date</span>
+                        <span className="font-semibold text-slate-800 truncate block">{formattedExpDate}</span>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <span className={`px-2 py-0.5 rounded-md border font-bold text-[10px] truncate ${nextAction.badge}`}>
+                        {nextAction.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/jobs/${job.id}`);
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-[#0000AA] hover:bg-[#000088] text-white font-bold text-[11px] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Eye size={11} />
+                        <span>View</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table View (lg+) */}
+            <div className="hidden lg:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+                    <th className="py-3 px-3.5 whitespace-nowrap text-slate-400 font-bold w-12 text-center">No</th>
+                    <th className="py-3 px-3.5 whitespace-nowrap">Job Number</th>
+                    <th className="py-3 px-3.5 whitespace-nowrap">Project Name</th>
+                    <th className="py-3 px-3.5 whitespace-nowrap">Customer</th>
+                    <th className="py-3 px-3.5 whitespace-nowrap">Panel Name</th>
+                    <th className="py-3 px-3.5 whitespace-nowrap">Engineer</th>
+                    <th className="py-3 px-3.5 whitespace-nowrap">Expected Date</th>
+                    <th className="py-3 px-3.5 whitespace-nowrap">Status</th>
+                    <th className="py-3 px-3.5 whitespace-nowrap">Next Action</th>
+                    <th className="py-3 px-3.5 text-right whitespace-nowrap">View</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {paginatedJobs.map((job, idx) => {
+                    const { formattedExpDate, statusPill, nextAction } = getJobRowMeta(job);
+                    const StatusIcon = statusPill.Icon;
+
+                    return (
+                      <tr
+                        key={job.id}
+                        onClick={() => navigate(`/jobs/${job.id}`)}
+                        className="hover:bg-blue-50/40 transition-colors cursor-pointer"
+                      >
+                        <td className="py-3 px-3.5 whitespace-nowrap font-mono text-slate-400 text-xs text-center font-medium">
+                          {(currentPage - 1) * ITEMS_PER_PAGE + idx + 1}
+                        </td>
+                        <td className="py-3 px-3.5 whitespace-nowrap font-black text-[#0000AA] hover:text-[#000088] text-xs">
+                          {cleanJobNo(job.jobNo)}
+                        </td>
+                        <td className="py-3 px-3.5 text-slate-700 max-w-[170px] truncate" title={job.projectName}>
+                          {job.projectName || '—'}
+                        </td>
+                        <td className="py-3 px-3.5 font-bold text-slate-900 max-w-[170px] truncate" title={job.clientName}>
+                          {job.clientName || 'General Client'}
+                        </td>
+                        <td className="py-3 px-3.5 font-semibold text-slate-800 max-w-[170px] truncate" title={job.panelName}>
+                          {job.panelName || 'Standard Panel'}
+                        </td>
+                        <td className="py-3 px-3.5 whitespace-nowrap text-slate-700 font-medium">
+                          {job.responsibleEnggName ? (
+                            <span className="inline-flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                              {job.responsibleEnggName}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 italic">Not Assigned</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3.5 text-slate-900 font-bold whitespace-nowrap">
+                          {formattedExpDate}
+                        </td>
+                        <td className="py-3 px-3.5 whitespace-nowrap">
+                          <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black ${statusPill.cls}`}>
+                            <StatusIcon size={11} /> {statusPill.label}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3.5 whitespace-nowrap">
+                          <span className={`px-2.5 py-1 rounded-lg border font-bold text-xs inline-flex items-center gap-1 ${nextAction.badge}`}>
+                            {nextAction.label}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3.5 text-right whitespace-nowrap">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/jobs/${job.id}`);
+                            }}
+                            className="px-3 py-1 rounded-[7px] bg-[#0000AA] hover:bg-[#000088] text-white font-bold transition-all text-xs shadow-2xs hover:shadow-xs inline-flex items-center gap-1 cursor-pointer"
+                            title="View Full Job Detail"
+                          >
+                            <Eye size={12} />
+                            <span>View</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 

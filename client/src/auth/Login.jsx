@@ -46,7 +46,7 @@ export default function Login() {
                 type="text"
                 required
                 className="appearance-none relative block w-full px-4 py-3 border border-[#DCE5F0] placeholder-[#64748B]/60 text-[#172B4D] bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0000AA]/20 focus:border-[#0000AA] focus:z-10 text-sm font-medium"
-                placeholder="Username"
+                placeholder="Email ID or Username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
               />

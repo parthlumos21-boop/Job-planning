@@ -26,11 +26,15 @@ async def login(req: LoginRequest, db: AsyncSession = Depends(get_db)):
         result = await db.execute(stmt)
         account = result.scalars().first()
 
-    # 2. If not found, match by display name in User table
+    # 2. If not found, match by display name or email in User table
     if not account:
-        u_stmt = select(User).where(func.lower(User.name) == username)
+        u_stmt = select(User).where(func.lower(User.email) == username)
         u_res = await db.execute(u_stmt)
         user_obj = u_res.scalars().first()
+        if not user_obj:
+            u_stmt = select(User).where(func.lower(User.name) == username)
+            u_res = await db.execute(u_stmt)
+            user_obj = u_res.scalars().first()
         if not user_obj and clean_username != username:
             u_stmt = select(User).where(func.lower(User.name) == clean_username)
             u_res = await db.execute(u_stmt)

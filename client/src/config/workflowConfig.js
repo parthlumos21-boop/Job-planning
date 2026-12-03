@@ -44,7 +44,7 @@ export const TRACKED_DEPARTMENTS = [
   { key: 'design', label: 'Electrical Design', pipelineLabel: 'Design - Electrical', iconName: 'Zap' },
   { key: 'mechanical', label: 'Mechanical Design', pipelineLabel: 'Design - Mechanical', iconName: 'Cog' },
   { key: 'purchase', label: 'Procurement', pipelineLabel: 'Procurement', iconName: 'ShoppingCart' },
-  { key: 'production', label: 'Production & QC', pipelineLabel: 'Production & QC & Dispatch', iconName: 'Factory' }
+  { key: 'production', label: 'Production & QC & Dispatch', pipelineLabel: 'Production & QC & Dispatch', iconName: 'Factory' }
 ];
 
 export function getHandoverBadge(status) {

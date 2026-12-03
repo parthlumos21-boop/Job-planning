@@ -31,6 +31,7 @@ export const CORE_SPEC_GROUPS = [
       'projectName',
       'incomerRating',
       'typeOfPanel',
+      'Project Complexity',
       'responsibleEnggName'
     ]
   },
@@ -111,7 +112,13 @@ export function getDeptFieldValue(job, deptKey, field) {
   if (!job) return '';
   let val = '';
   if (deptKey === 'marketing') {
-    val = job[field];
+    val =
+      job[field] ??
+      job.fields?.marketing?.[field] ??
+      job.marketingFields?.[field];
+    if ((val === undefined || val === null || val === '') && (field === 'Project Complexity' || field === 'complexity')) {
+      val = job.fields?.complexity ?? job.complexity ?? '';
+    }
   } else if (job.allDepartmentsData?.[deptKey]?.[field] !== undefined) {
     val = job.allDepartmentsData[deptKey][field];
   } else if (job.fields?.[deptKey]?.[field] !== undefined) {

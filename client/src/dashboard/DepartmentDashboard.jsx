@@ -8,7 +8,12 @@ import {
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { cleanJobNo } from '../config/marketingFormConfig';
+import {
+  cleanJobNo,
+  DEFAULT_MARKETING_REQUIRED_FIELDS,
+  extractMarketingFieldValue,
+  getMissingMarketingFields
+} from '../config/marketingFormConfig';
 import { normalizeDepartment } from './LiveActivityDashboard';
 
 export const DEPARTMENT_DASHBOARD_META = {
@@ -50,11 +55,11 @@ export const DEPARTMENT_DASHBOARD_META = {
   },
   production: {
     key: 'production',
-    name: 'Production & QC',
-    title: 'Production & QC Dashboard',
-    tableTitle: 'Production & QC Jobs',
-    activityTitle: 'Production & QC Activity',
-    reportsTitle: 'Production & QC Reports & Export',
+    name: 'Production & QC & Dispatch',
+    title: 'Production & QC & Dispatch Dashboard',
+    tableTitle: 'Production & QC & Dispatch Jobs',
+    activityTitle: 'Production & QC & Dispatch Activity',
+    reportsTitle: 'Production & QC & Dispatch Reports & Export',
     kpiLabels: ['Total Jobs', 'Pending Production', 'In Progress', 'Completed / QC Done', 'Overdue Jobs', 'Unassigned Jobs']
   },
   dispatch: {
@@ -108,6 +113,7 @@ export default function DepartmentDashboard({ departmentKey }) {
 
   const [jobs, setJobs] = useState([]);
   const [activities, setActivities] = useState([]);
+  const [marketingRequiredFields, setMarketingRequiredFields] = useState(DEFAULT_MARKETING_REQUIRED_FIELDS);
   const [loading, setLoading] = useState(true);
   const [activitiesLoading, setActivitiesLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -121,10 +127,15 @@ export default function DepartmentDashboard({ departmentKey }) {
   const fetchDepartmentData = useCallback(async () => {
     try {
       setRefreshing(true);
-      const [jobsRes, actRes] = await Promise.allSettled([
+      const requests = [
         api.get(`/jobs?department=${meta.key}`),
         api.get(`/jobs/activities/all?department=${meta.key}&limit=25`)
-      ]);
+      ];
+      if (meta.key === 'marketing') {
+        requests.push(api.get('/departments/marketing/required-fields'));
+      }
+
+      const [jobsRes, actRes, reqFieldsRes] = await Promise.allSettled(requests);
 
       if (jobsRes.status === 'fulfilled') {
         const raw = jobsRes.value.data?.jobs || (Array.isArray(jobsRes.value.data) ? jobsRes.value.data : []);
@@ -133,6 +144,12 @@ export default function DepartmentDashboard({ departmentKey }) {
       if (actRes.status === 'fulfilled') {
         const rawActs = actRes.value.data?.activities || [];
         setActivities(rawActs.filter((a) => normalizeDepartment(a.department) === meta.key));
+      }
+      if (reqFieldsRes && reqFieldsRes.status === 'fulfilled') {
+        const dynamicFields = reqFieldsRes.value.data?.fields;
+        if (Array.isArray(dynamicFields) && dynamicFields.length > 0) {
+          setMarketingRequiredFields(dynamicFields);
+        }
       }
     } finally {
       setLoading(false);
@@ -340,33 +357,35 @@ export default function DepartmentDashboard({ departmentKey }) {
         </div>
       </div>
 
-      {/* 2. 6 Department-Specific KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {kpiCards.map(({ label, value, Icon, isAlert }) => (
-          <div
-            key={label}
-            className={`bg-white rounded-xl border p-3.5 shadow-2xs flex flex-col justify-between min-h-[92px] ${
-              isAlert ? 'border-rose-300 bg-rose-50/30' : 'border-slate-200/90'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate" title={label}>
-                {label}
-              </span>
-              <div
-                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                  isAlert ? 'bg-rose-600 text-white' : 'bg-[#F0F0FF] text-[#0000AA]'
-                }`}
-              >
-                <Icon size={14} />
+      {/* 2. 6 Department-Specific KPI Cards (removed for Marketing per department requirement) */}
+      {meta.key !== 'marketing' && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {kpiCards.map(({ label, value, Icon, isAlert }) => (
+            <div
+              key={label}
+              className={`bg-white rounded-xl border p-3.5 shadow-2xs flex flex-col justify-between min-h-[92px] ${
+                isAlert ? 'border-rose-300 bg-rose-50/30' : 'border-slate-200/90'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate" title={label}>
+                  {label}
+                </span>
+                <div
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                    isAlert ? 'bg-rose-600 text-white' : 'bg-[#F0F0FF] text-[#0000AA]'
+                  }`}
+                >
+                  <Icon size={14} />
+                </div>
+              </div>
+              <div className={`mt-2 text-2xl font-black leading-none ${isAlert ? 'text-rose-700' : 'text-slate-900'}`}>
+                {loading ? '—' : value}
               </div>
             </div>
-            <div className={`mt-2 text-2xl font-black leading-none ${isAlert ? 'text-rose-700' : 'text-slate-900'}`}>
-              {loading ? '—' : value}
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
 
       {/* 3. Main Content Grid: Department Jobs (8 cols) + Activity & Reports (4 cols) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
@@ -418,75 +437,326 @@ export default function DepartmentDashboard({ departmentKey }) {
                 No jobs found in {meta.name}.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
-                      <th className="py-2.5 px-3 whitespace-nowrap">
-                        <button type="button" onClick={() => handleSort('jobNo')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                          <span>Job No.</span>
-                          <ArrowUpDown size={11} />
-                        </button>
-                      </th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">
-                        <button type="button" onClick={() => handleSort('clientName')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                          <span>Customer</span>
-                          <ArrowUpDown size={11} />
-                        </button>
-                      </th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">Project Name</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">Panel Name</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">Engineer</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">Expected Delivery</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
-                      <th className="py-2.5 px-3 text-right whitespace-nowrap">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {paginatedJobs.map((job) => {
-                      const status = getJobStatusInfo(job, meta.key);
-                      const due = job.stageDueDate || job.plannedEndAt || job.deliveryDate;
-                      return (
-                        <tr key={job.id} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="py-2.5 px-3 font-mono font-bold text-[#0000AA] whitespace-nowrap">
-                            {cleanJobNo(job.jobNo) || '—'}
-                          </td>
-                          <td className="py-2.5 px-3 font-medium text-slate-800 max-w-[150px] truncate" title={job.clientName}>
-                            {job.clientName || '—'}
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-600 max-w-[140px] truncate" title={job.projectName}>
-                            {job.projectName || '—'}
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-600 max-w-[150px] truncate" title={job.panelName}>
-                            {job.panelName || '—'}
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
-                            {job.responsibleEnggName || 'Unassigned'}
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
-                            {formatDate(due)}
-                          </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
+              <>
+                {/* Phone & Tablet Card View (< lg) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 lg:hidden">
+                  {paginatedJobs.map((job) => {
+                    const status = getJobStatusInfo(job, meta.key);
+                    const due = job.stageDueDate || job.plannedEndAt || job.deliveryDate;
+                    const missingMarketing = meta.key === 'marketing'
+                      ? getMissingMarketingFields(job, marketingRequiredFields)
+                      : [];
+                    return (
+                      <div
+                        key={job.id}
+                        onClick={() => navigate(`/jobs/${job.id}?department=${meta.key}`)}
+                        className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 hover:border-[#0000AA]/50 shadow-2xs transition-all cursor-pointer"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-mono text-sm font-bold text-[#0000AA]">
+                              {cleanJobNo(job.jobNo) || '—'}
+                            </span>
+                            <p className="text-xs font-bold text-slate-900 truncate mt-0.5" title={job.projectName}>
+                              {job.projectName || '—'}
+                            </p>
+                          </div>
+                          <div className="flex flex-col items-end gap-1 shrink-0">
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${status.badge}`}>
                               {status.label}
                             </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            {meta.key === 'marketing' && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  missingMarketing.length === 0
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : 'bg-rose-50 text-rose-700 border-rose-200'
+                                }`}
+                              >
+                                {missingMarketing.length === 0 ? 'All Fields Ready' : `${missingMarketing.length} Missing`}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {meta.key === 'marketing' ? (
+                          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-2 border-t border-slate-100 text-[11px]">
+                            {marketingRequiredFields.map((fieldDef) => {
+                              const val = extractMarketingFieldValue(job, fieldDef);
+                              return (
+                                <div key={fieldDef.key} className="min-w-0">
+                                  <span className="text-slate-400 block truncate">{fieldDef.label}</span>
+                                  <span
+                                    className={`truncate block ${
+                                      val ? 'font-semibold text-slate-800' : 'font-semibold text-rose-600'
+                                    }`}
+                                    title={val || 'Missing'}
+                                  >
+                                    {val || 'Missing'}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-2 border-t border-slate-100 text-[11px]">
+                            <div className="min-w-0">
+                              <span className="text-slate-400 block">Customer</span>
+                              <span className="font-semibold text-slate-800 truncate block">{job.clientName || '—'}</span>
+                            </div>
+                            <div className="min-w-0">
+                              <span className="text-slate-400 block">Panel</span>
+                              <span className="font-semibold text-slate-800 truncate block">{job.panelName || '—'}</span>
+                            </div>
+                            <div className="min-w-0">
+                              <span className="text-slate-400 block">Engineer</span>
+                              <span className="font-medium text-slate-700 truncate block">{job.responsibleEnggName || 'Unassigned'}</span>
+                            </div>
+                            <div className="min-w-0">
+                              <span className="text-slate-400 block">Expected Delivery</span>
+                              <span className="font-semibold text-slate-800 truncate block">{formatDate(due)}</span>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/jobs/${job.id}?department=${meta.key}`);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] font-semibold text-[11px] border border-[#0000AA]/20 transition-colors cursor-pointer"
+                          >
+                            <Eye size={12} />
+                            <span>View</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table View (lg+) */}
+                <div className={`hidden lg:block ${meta.key === 'marketing' ? 'overflow-x-hidden' : 'overflow-x-auto'}`}>
+                  {meta.key === 'marketing' ? (
+                    <table className="w-full table-fixed text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10.5px]">
+                          <th className="py-2.5 px-3 w-[19%]">
                             <button
                               type="button"
-                              onClick={() => navigate(`/jobs/${job.id}?department=${meta.key}`)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] font-semibold text-[11px] border border-[#0000AA]/20 transition-colors cursor-pointer"
+                              onClick={() => handleSort('jobNo')}
+                              className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800"
                             >
-                              <Eye size={12} />
-                              <span>View</span>
+                              <span>Job &amp; Panel</span>
+                              <ArrowUpDown size={11} />
                             </button>
-                          </td>
+                          </th>
+                          <th className="py-2.5 px-3 w-[19%]">
+                            <button
+                              type="button"
+                              onClick={() => handleSort('clientName')}
+                              className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800"
+                            >
+                              <span>Customer &amp; Project</span>
+                              <ArrowUpDown size={11} />
+                            </button>
+                          </th>
+                          <th className="py-2.5 px-3 w-[22%]">Specs &amp; Priority</th>
+                          <th className="py-2.5 px-3 w-[18%]">Engineer &amp; Dates</th>
+                          <th className="py-2.5 px-3 w-[13%]">Readiness &amp; Status</th>
+                          <th className="py-2.5 px-3 w-[9%] text-right">Action</th>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {paginatedJobs.map((job) => {
+                          const status = getJobStatusInfo(job, meta.key);
+                          const missingMarketing = getMissingMarketingFields(job, marketingRequiredFields);
+                          const getVal = (fieldKey) => {
+                            const def = marketingRequiredFields.find((f) => f.key === fieldKey) || { key: fieldKey };
+                            return extractMarketingFieldValue(job, def);
+                          };
+                          const jobNo = getVal('jobNo');
+                          const panelName = getVal('panelName');
+                          const qty = getVal('qty');
+                          const clientName = getVal('clientName');
+                          const projectName = getVal('projectName');
+                          const typeOfPanel = getVal('typeOfPanel');
+                          const industry = getVal('typeOfIndustries');
+                          const complexity = getVal('complexity');
+                          const priority = getVal('priority');
+                          const engineer = getVal('responsibleEnggName');
+                          const poDate = getVal('poDate');
+                          const designDate = getVal('dataGivenToDesign');
+
+                          return (
+                            <tr key={job.id} className="hover:bg-slate-50/80 transition-colors align-top">
+                              {/* 1. Job & Panel */}
+                              <td className="py-2.5 px-3 min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-mono font-bold text-[#0000AA]">
+                                    {jobNo || '—'}
+                                  </span>
+                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${qty ? 'bg-slate-100 text-slate-700' : 'bg-rose-50 text-rose-600'}`}>
+                                    Qty: {qty || 'Missing'}
+                                  </span>
+                                </div>
+                                <p className={`text-[11px] truncate mt-0.5 ${panelName ? 'font-medium text-slate-800' : 'font-semibold text-rose-600'}`} title={panelName || 'Missing Panel Name'}>
+                                  {panelName || 'Missing Panel Name'}
+                                </p>
+                              </td>
+
+                              {/* 2. Customer & Project */}
+                              <td className="py-2.5 px-3 min-w-0">
+                                <p className={`text-[11px] truncate ${clientName ? 'font-semibold text-slate-800' : 'font-semibold text-rose-600'}`} title={clientName || 'Missing Customer'}>
+                                  {clientName || 'Missing Customer'}
+                                </p>
+                                <p className={`text-[11px] truncate mt-0.5 ${projectName ? 'text-slate-600' : 'font-semibold text-rose-600'}`} title={projectName || 'Missing Project'}>
+                                  {projectName || 'Missing Project'}
+                                </p>
+                              </td>
+
+                              {/* 3. Specs & Priority */}
+                              <td className="py-2.5 px-3 min-w-0">
+                                <p className="text-[11px] truncate text-slate-700" title={`${typeOfPanel || 'Missing'} • ${industry || 'Missing'}`}>
+                                  <span className={typeOfPanel ? 'font-medium' : 'font-semibold text-rose-600'}>
+                                    {typeOfPanel || 'No Panel Type'}
+                                  </span>
+                                  <span className="text-slate-400"> · </span>
+                                  <span className={industry ? 'text-slate-600' : 'font-semibold text-rose-600'}>
+                                    {industry || 'No Industry'}
+                                  </span>
+                                </p>
+                                <div className="flex flex-wrap items-center gap-1 mt-1">
+                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold capitalize ${complexity ? 'bg-slate-100 text-slate-700' : 'bg-rose-50 text-rose-600'}`}>
+                                    {complexity || 'No Complexity'}
+                                  </span>
+                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold capitalize ${priority ? 'bg-[#F0F0FF] text-[#0000AA]' : 'bg-rose-50 text-rose-600'}`}>
+                                    {priority || 'No Priority'}
+                                  </span>
+                                </div>
+                              </td>
+
+                              {/* 4. Engineer & Dates */}
+                              <td className="py-2.5 px-3 min-w-0">
+                                <p className={`text-[11px] truncate ${engineer ? 'font-semibold text-slate-800' : 'font-semibold text-rose-600'}`} title={engineer || 'Missing Engineer'}>
+                                  {engineer || 'Missing Engineer'}
+                                </p>
+                                <p className="text-[10px] text-slate-500 truncate mt-0.5" title={`PO: ${poDate || 'Missing'} | Design: ${designDate || 'Missing'}`}>
+                                  PO: <span className={poDate ? 'text-slate-700' : 'text-rose-600 font-semibold'}>{poDate ? formatDate(poDate) : 'Missing'}</span>
+                                </p>
+                                <p className="text-[10px] text-slate-500 truncate">
+                                  Design: <span className={designDate ? 'text-slate-700' : 'text-rose-600 font-semibold'}>{designDate ? formatDate(designDate) : 'Missing'}</span>
+                                </p>
+                              </td>
+
+                              {/* 5. Readiness & Status */}
+                              <td className="py-2.5 px-3 min-w-0">
+                                <div className="flex flex-col items-start gap-1">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                      missingMarketing.length === 0
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : 'bg-rose-50 text-rose-700 border-rose-200'
+                                    }`}
+                                    title={missingMarketing.length > 0 ? `Missing: ${missingMarketing.join(', ')}` : 'All required fields filled'}
+                                  >
+                                    {missingMarketing.length === 0 ? 'Ready' : `${missingMarketing.length} Missing`}
+                                  </span>
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${status.badge}`}>
+                                    {status.label}
+                                  </span>
+                                </div>
+                              </td>
+
+                              {/* 6. Action */}
+                              <td className="py-2.5 px-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(`/jobs/${job.id}?department=${meta.key}`)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] font-semibold text-[11px] border border-[#0000AA]/20 transition-colors cursor-pointer"
+                                >
+                                  <Eye size={12} />
+                                  <span>View</span>
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+                          <th className="py-2.5 px-3 whitespace-nowrap">
+                            <button type="button" onClick={() => handleSort('jobNo')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
+                              <span>Job No.</span>
+                              <ArrowUpDown size={11} />
+                            </button>
+                          </th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">
+                            <button type="button" onClick={() => handleSort('clientName')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
+                              <span>Customer</span>
+                              <ArrowUpDown size={11} />
+                            </button>
+                          </th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Project Name</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Panel Name</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Engineer</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Expected Delivery</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
+                          <th className="py-2.5 px-3 text-right whitespace-nowrap">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {paginatedJobs.map((job) => {
+                          const status = getJobStatusInfo(job, meta.key);
+                          const due = job.stageDueDate || job.plannedEndAt || job.deliveryDate;
+                          return (
+                            <tr key={job.id} className="hover:bg-slate-50/80 transition-colors">
+                              <td className="py-2.5 px-3 font-mono font-bold text-[#0000AA] whitespace-nowrap">
+                                {cleanJobNo(job.jobNo) || '—'}
+                              </td>
+                              <td className="py-2.5 px-3 font-medium text-slate-800 max-w-[150px] truncate" title={job.clientName}>
+                                {job.clientName || '—'}
+                              </td>
+                              <td className="py-2.5 px-3 text-slate-600 max-w-[140px] truncate" title={job.projectName}>
+                                {job.projectName || '—'}
+                              </td>
+                              <td className="py-2.5 px-3 text-slate-600 max-w-[150px] truncate" title={job.panelName}>
+                                {job.panelName || '—'}
+                              </td>
+                              <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                                {job.responsibleEnggName || 'Unassigned'}
+                              </td>
+                              <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                                {formatDate(due)}
+                              </td>
+                              <td className="py-2.5 px-3 whitespace-nowrap">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${status.badge}`}>
+                                  {status.label}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(`/jobs/${job.id}?department=${meta.key}`)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] font-semibold text-[11px] border border-[#0000AA]/20 transition-colors cursor-pointer"
+                                >
+                                  <Eye size={12} />
+                                  <span>View</span>
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </>
             )}
           </div>
 

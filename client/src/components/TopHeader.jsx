@@ -6,23 +6,26 @@ import {
   PlusCircle, Layers, ArrowRightLeft, Settings, Menu
 } from 'lucide-react';
 import { DEPARTMENT_DASHBOARD_META, resolveDepartmentKey } from '../dashboard/DepartmentDashboard';
+import { isAdminUser } from '../config/authUtils';
 
 const ROUTE_PAGE_TITLES = {
   '/dashboard': 'Dashboard',
   '/admin/dashboard': 'Admin Dashboard',
   '/jobs/new': 'New Job Registration',
+  '/admin/jobs/new': 'New Job Registration',
   '/search-jobs': 'Search Jobs',
   '/incoming-jobs': 'Incoming Jobs',
-  '/my-tasks': 'My Department Tasks',
+  '/my-tasks': 'Active Tasks',
   '/my-jobs': 'My Assigned Jobs',
   '/admin/users': 'User Management',
-  '/jobs/handover': 'Planning Control Center',
-  '/jobs/handover/planning': 'Planning Control Center',
+  '/admin/handover': 'Planning Control Center',
   '/admin/late-jobs': 'Job Late for Users',
-  '/live-activity': 'Live Activity Stream',
-  '/live-monitor': 'Live Monitor & Analytics',
-  '/reports': 'Reports & Exports',
-  '/chart': 'Analytics Charts'
+  '/admin/formula-rules': 'Formula Rules',
+  '/admin/jobs-track': 'Admin Jobs Track',
+  '/admin/live-activity': 'Live Activity Stream',
+  '/admin/live-monitor': 'Live Monitor & Analytics',
+  '/admin/reports': 'Reports & Exports',
+  '/admin/chart': 'Analytics Charts'
 };
 
 export default function TopHeader({
@@ -37,10 +40,7 @@ export default function TopHeader({
   const [headerSearch, setHeaderSearch] = useState('');
   const dropdownRef = useRef(null);
 
-  const role = (user?.role || '').toLowerCase();
-  const username = (user?.username || '').toLowerCase();
-  const isKeval = username === 'keval v shah' || username === 'keval' || username === 'kevalvshah';
-  const isAdmin = role === 'admin' || role === 'executive' || role === 'superadmin' || isKeval;
+  const isAdmin = isAdminUser(user);
 
   // Close profile dropdown on outside click
   useEffect(() => {
@@ -129,8 +129,8 @@ export default function TopHeader({
           )}
         </button>
 
-        {/* 2. Search Box on Right Side of Notification Icon (Refined rounded borders, no Cmd K badge) */}
-        <form onSubmit={handleSearchSubmit} className="relative w-[190px] sm:w-[220px] h-[36px]">
+        {/* 2. Search Box on Right Side of Notification Icon */}
+        <form onSubmit={handleSearchSubmit} className="relative w-28 sm:w-[220px] h-[36px]">
           <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
             type="text"
@@ -212,7 +212,7 @@ export default function TopHeader({
                 {/* Create Job */}
                 <button
                   type="button"
-                  onClick={() => handleNavigate('/jobs/new')}
+                  onClick={() => handleNavigate(isAdmin ? '/admin/jobs/new' : '/jobs/new')}
                   className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13.5px] font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer text-left"
                 >
                   <PlusCircle size={17} className="text-slate-500 shrink-0" strokeWidth={1.8} />

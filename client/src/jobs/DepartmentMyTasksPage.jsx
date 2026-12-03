@@ -188,8 +188,8 @@ export default function DepartmentMyTasksPage() {
   };
 
   return (
-    <div className="space-y-5 pb-14">
-      {/* 1. Top Bar & Status Jump Pills (Matched to /search-jobs) */}
+    <div className="max-w-7xl mx-auto space-y-4 pb-12">
+      {/* 1. Top Bar & Status Jump Pills */}
       <MyTasksTopBar
         effectiveDept={effectiveDept}
         isAdmin={isAdmin}
@@ -210,20 +210,23 @@ export default function DepartmentMyTasksPage() {
 
       {/* 3. Card-Wise Task Grid */}
       {loading ? (
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-16 text-center text-slate-400 text-xs font-medium space-y-2">
-          <RefreshCw size={26} className="animate-spin text-[#0000AA] mx-auto" />
-          <p>Loading authorized department tasks...</p>
+        <div className="bg-white rounded-xl border border-slate-200/90 p-12 text-center text-slate-400 text-xs font-medium space-y-2">
+          <RefreshCw size={24} className="animate-spin text-[#0000AA] mx-auto" />
+          <p>Loading department tasks...</p>
         </div>
       ) : filteredTasks.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-14 text-center text-slate-400 text-xs font-medium space-y-1">
-          <p className="font-bold text-slate-700 text-sm">No tasks found</p>
-          <p>
+        <div className="bg-white rounded-xl border border-slate-200/90 p-10 sm:p-12 text-center space-y-2">
+          <div className="w-11 h-11 rounded-xl bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center mx-auto">
+            <RefreshCw size={20} />
+          </div>
+          <p className="font-bold text-slate-900 text-sm">No tasks found</p>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
             No tasks match the active &quot;{activeTab.replace('_', ' ')}&quot; filter for{' '}
             {DEPT_LABELS[effectiveDept] || effectiveDept}.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
           {filteredTasks.map((task) => (
             <MyTaskCard
               key={task.id}

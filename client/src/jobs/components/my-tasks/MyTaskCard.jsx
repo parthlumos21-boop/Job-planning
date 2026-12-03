@@ -4,7 +4,7 @@ import {
   Briefcase, Layers, User, Calendar, ArrowRight, AlertCircle
 } from 'lucide-react';
 import { cleanJobNo } from '../../../config/marketingFormConfig';
-import { DEPT_LABELS, DEPT_ACCENT_BORDERS } from './myTasksConstants';
+import { DEPT_LABELS } from './myTasksConstants';
 
 export default function MyTaskCard({ task, todayStr, onOpenUpdateModal }) {
   const isCompleted =
@@ -15,11 +15,9 @@ export default function MyTaskCard({ task, todayStr, onOpenUpdateModal }) {
     Math.round((Number(task.estimatedEffort || 0) - Number(task.actualEffort || 0)) * 10) / 10
   );
   const progressPct = Math.min(100, Math.max(0, Number(task.progress || 0)));
-  const accentBorder = DEPT_ACCENT_BORDERS[task.department] || 'border-l-[#0000AA]';
-
   return (
     <div
-      className={`bg-white rounded-xl border border-slate-200 p-4 hover:border-[#0000AA]/60 hover:shadow-sm transition-all flex flex-col justify-between border-l-4 ${accentBorder}`}
+      className="bg-white rounded-xl border border-slate-200 p-4 hover:border-[#0000AA]/60 hover:shadow-sm transition-all flex flex-col justify-between border-l-4 border-l-[#0000AA]"
     >
       <div className="space-y-2">
         {/* Card Header: Job No, Task Name & Status */}
@@ -27,7 +25,7 @@ export default function MyTaskCard({ task, todayStr, onOpenUpdateModal }) {
           <div className="min-w-0">
             <Link
               to={`/jobs/${task.jobId}`}
-              className="font-mono text-sm font-black text-blue-700 hover:text-blue-900 hover:underline"
+              className="font-mono text-sm font-black text-[#0000AA] hover:underline"
               title="Open Job Details"
             >
               {cleanJobNo(task.jobNo)}

@@ -10,8 +10,8 @@ import {
   UserCheck, ArrowRightLeft, ShieldCheck, History, CheckSquare,
   Inbox, Users, Megaphone, Zap, Cog, ShoppingCart, Factory
 } from 'lucide-react';
-import { isMarketingUser } from '../config/marketingFormConfig';
 import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
+import { isAdminUser, isKevalUser } from '../config/authUtils';
 
 const DEPT_ICON_MAP = {
   Megaphone: <Megaphone size={18} strokeWidth={1.8} />,
@@ -52,10 +52,8 @@ export default function Layout() {
     ? 'Administrator'
     : DEPT_DISPLAY_NAMES[primaryDept] || primaryDept;
 
-  const userRole = (user?.role || '').toLowerCase();
-  const userName = (user?.username || '').toLowerCase();
-  const isKeval = userName === 'keval v shah' || userName === 'keval' || userName === 'kevalvshah';
-  const isAdmin = userRole === 'admin' || userRole === 'executive' || userRole === 'superadmin' || isKeval;
+  const isKeval = isKevalUser(user);
+  const isAdmin = isAdminUser(user);
 
   const [overdueJobCount, setOverdueJobCount] = useState(0);
 
@@ -103,7 +101,7 @@ export default function Layout() {
   const navItems = [
     { section: 'CORE' },
     { to: dashboardPath, label: 'Dashboard', icon: <LayoutDashboard size={18} strokeWidth={1.8} /> },
-    { to: '/jobs/new', label: 'New Job', icon: <PlusCircle size={18} strokeWidth={1.8} /> },
+    { to: isAdmin ? '/admin/jobs/new' : '/jobs/new', label: 'New Job', icon: <PlusCircle size={18} strokeWidth={1.8} /> },
 
     ...(isAdmin
       ? [
@@ -117,25 +115,25 @@ export default function Layout() {
       : []),
 
     { section: 'MY WORKSPACE' },
-    { to: '/incoming-jobs', label: 'Incoming Jobs', icon: <Inbox size={18} strokeWidth={1.8} />, badge: incomingJobsCount },
-    { to: '/my-tasks', label: 'My Tasks', icon: <CheckSquare size={18} strokeWidth={1.8} /> },
+    { to: '/incoming-jobs', label: 'Incoming Jobs', icon: <Inbox size={18} strokeWidth={1.8} /> },
+    { to: '/my-tasks', label: 'Active Tasks', icon: <CheckSquare size={18} strokeWidth={1.8} /> },
     { to: '/my-jobs', label: 'My Jobs', icon: <UserCheck size={18} strokeWidth={1.8} /> },
   ];
 
   if (isAdmin) {
     navItems.push({ section: 'MANAGEMENT & AUDIT' });
     navItems.push({ to: '/admin/users', label: 'User Management', icon: <Users size={18} strokeWidth={1.8} /> });
-    navItems.push({ to: '/jobs/handover', label: 'Planning Control Center', icon: <ArrowRightLeft size={18} strokeWidth={1.8} />, badge: pendingHandoverCount });
+    navItems.push({ to: '/admin/handover', label: 'Planning Control Center', icon: <ArrowRightLeft size={18} strokeWidth={1.8} />, badge: pendingHandoverCount });
     navItems.push({ 
-      to: '/admin-oversight', 
+      to: '/admin/late-jobs', 
       label: 'Job Late for Users', 
       icon: <ShieldCheck size={18} strokeWidth={1.8} />
     });
     if (isKeval) {
-      navItems.push({ to: '/live-activity', label: 'Live Activity', icon: <History size={18} strokeWidth={1.8} /> });
+      navItems.push({ to: '/admin/live-activity', label: 'Live Activity', icon: <History size={18} strokeWidth={1.8} /> });
     }
-    navItems.push({ to: '/live-monitor', label: 'Live Monitor & Analytics', icon: <Activity size={18} strokeWidth={1.8} /> });
-    navItems.push({ to: '/reports', label: 'Reports', icon: <FileText size={18} strokeWidth={1.8} /> });
+    navItems.push({ to: '/admin/live-monitor', label: 'Live Monitor & Analytics', icon: <Activity size={18} strokeWidth={1.8} /> });
+    navItems.push({ to: '/admin/reports', label: 'Reports', icon: <FileText size={18} strokeWidth={1.8} /> });
   }
 
   const isActive = (path) => {
@@ -156,7 +154,7 @@ export default function Layout() {
     if (path === '/admin/dashboard') {
       return (location.pathname === '/admin/dashboard' || location.pathname === '/') && !currentParams.get('department');
     }
-    if (path === '/admin-oversight') return location.pathname === '/admin-oversight' || location.pathname === '/admin/late-jobs' || location.pathname === '/admin/oversight';
+    if (path === '/admin/late-jobs') return location.pathname === '/admin/late-jobs' || location.pathname === '/admin-oversight' || location.pathname === '/admin/oversight';
     if (path === '/') return location.pathname === '/';
     return location.pathname.startsWith(targetPathname);
   };

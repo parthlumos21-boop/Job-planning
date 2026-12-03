@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, func, delete, or_
+from sqlalchemy import select, update, func, delete, or_, desc
 from sqlalchemy.orm.attributes import flag_modified
 from typing import Any
 from app.db.session import get_db
 from app.api.deps import get_current_user
-from app.models import Job, Client, DepartmentAssignment, DepartmentActivity, DepartmentTask
+from app.models import Job, Client, DepartmentAssignment, DepartmentActivity, DepartmentTask, JobHandover
 from app.schemas import (
     UserPayload, FieldUpdateRequest, StatusUpdateRequest,
     BulkSelectRequest, SingleSelectRequest
@@ -112,6 +112,7 @@ def format_job_row(j: Job, department: str | None = None) -> dict:
         "contactPerson": j.contact_person or "",
         "ttl": j.ttl or "",
         "date": j.date or "",
+        "currentDepartment": getattr(j, "current_department", "") or "",
         "targetDepartment": j.target_department or "",
         "targetPosition": j.target_position or "",
         "visibleToDepartments": j.visible_to_departments or visible_departments_for_job(j),
@@ -698,7 +699,7 @@ async def create_job(
         },
         engineers=body.get("engineers", {}),
         department_status=body.get("departmentStatus", {
-            "marketing": "completed",
+            "marketing": "pending",
             "design": "pending",
             "mechanical": "pending",
             "purchase": "pending",
@@ -907,7 +908,43 @@ async def get_job(
             detail="You are not authorized to view this job record."
         )
 
-    return format_job_row(job)
+    row = format_job_row(job)
+    h_stmt = (
+        select(JobHandover)
+        .where(JobHandover.job_id.in_([job.id, job.external_id]))
+        .order_by(desc(JobHandover.handover_at), desc(JobHandover.id))
+    )
+    h_res = await db.execute(h_stmt)
+    handover_rows = h_res.scalars().all()
+    confirmed_depts: dict[str, bool] = {}
+    for h in handover_rows:
+        if h.from_department:
+            confirmed_depts[str(h.from_department).strip().lower()] = True
+    fields_dict = getattr(job, "fields", None) or {}
+    if isinstance(fields_dict, dict):
+        for dept_k, dept_vals in fields_dict.items():
+            if isinstance(dept_vals, dict) and dept_vals.get("handoverConfirmed") is True:
+                confirmed_depts[str(dept_k).strip().lower()] = True
+    row["handoverConfirmedDepartments"] = confirmed_depts
+    history = [serialize_handover_row(h) for h in handover_rows]
+    row["handoverHistory"] = history
+    row["latestHandover"] = history[0] if history else None
+    return row
+
+
+def serialize_handover_row(h: JobHandover) -> dict[str, Any]:
+    return {
+        "id": h.id,
+        "senderId": h.from_worker_id,
+        "senderName": h.performed_by or "",
+        "senderDepartment": (h.from_department or "").strip().lower(),
+        "receiverId": h.target_assigned_user_id,
+        "receiverName": h.target_assigned_user_name or h.responsible_engg_name or "",
+        "toDepartment": (h.to_department or "").strip().lower(),
+        "handoverDate": h.handover_at.isoformat() if h.handover_at else None,
+        "remarks": h.notes or "",
+        "status": h.status_at_handover or "Pending Acceptance",
+    }
 
 # PATCH /api/jobs/{id}/select
 @router.patch("/{id}/select")
@@ -969,6 +1006,7 @@ async def patch_job_field(
     dept_target = current_fields.get(target_dept)
     dept_source = dept_raw if isinstance(dept_raw, dict) else (dept_target if isinstance(dept_target, dict) else {})
     dept_fields: dict[str, Any] = dict(dept_source)
+    prev_field_val = dept_fields.get(req.field)
     dept_fields[req.field] = req.value
     current_fields[raw_dept] = dept_fields
     if raw_dept != target_dept:
@@ -1012,6 +1050,25 @@ async def patch_job_field(
         if target_attr:
             final_val = (val_str or "1") if target_attr == "qty" else val_str
             setattr(job, target_attr, final_val)
+        elif f_key in ("projectcomplexity", "complexity"):
+            if prev_field_val is None:
+                prev_field_val = current_fields.get("complexity")
+            current_fields["complexity"] = val_str
+            mkt_fields = dict(current_fields.get("marketing") or {})
+            mkt_fields["Project Complexity"] = val_str
+            current_fields["marketing"] = mkt_fields
+            setattr(job, "fields", current_fields)
+            flag_modified(job, "fields")
+
+    if str(prev_field_val or "").strip() != str(req.value or "").strip():
+        db.add(DepartmentActivity(
+            job_id=job.id,
+            department=target_dept,
+            action="FIELD_UPDATED",
+            old_value={"field": req.field, "value": prev_field_val},
+            new_value={"field": req.field, "value": req.value, "note": f"{req.field}: {req.value or '—'}"},
+            updated_by=user.name or user.username,
+        ))
 
     await db.commit()
     await db.refresh(job)

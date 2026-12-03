@@ -1,5 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { isAdminUser, isKevalUser } from './config/authUtils';
 import Login from './auth/Login';
 import Layout from './layouts/Layout';
 import Dashboard from './dashboard/Dashboard';
@@ -10,7 +11,6 @@ import MyJobs from './jobs/MyJobs';
 import PlanningHandoverInbox from './jobs/PlanningHandoverInbox';
 import ChartPage from './reports/ChartPage';
 import Reports from './reports/Reports';
-
 import KevalDashboard from './dashboard/KevalDashboard';
 import AdminOversightDashboard from './dashboard/AdminOversightDashboard';
 import LiveActivityDashboard from './dashboard/LiveActivityDashboard';
@@ -23,30 +23,22 @@ import AdminJobsTrackPage from './pages/AdminJobsTrackPage';
 
 function PrivateRoute({ children }) {
   const { user } = useAuth();
-  return user ? children : <Navigate to="/login" />;
+  return user ? children : <Navigate to="/login" replace />;
 }
 
 function AdminOnlyRoute({ children }) {
   const { user } = useAuth();
-  const role = (user?.role || '').toLowerCase();
-  const username = (user?.username || '').toLowerCase();
-  const isAdmin = role === 'admin' || role === 'executive' || role === 'superadmin' || username === 'keval v shah' || username === 'keval' || username === 'kevalvshah';
-  return isAdmin ? children : <Navigate to="/" replace />;
+  return isAdminUser(user) ? children : <Navigate to="/" replace />;
 }
 
 function KevalOnlyRoute({ children }) {
   const { user } = useAuth();
-  const username = (user?.username || '').trim().toLowerCase();
-  const isKeval = username === 'keval v shah' || username === 'keval' || username === 'kevalvshah';
-  return isKeval ? children : <Navigate to="/" replace />;
+  return isKevalUser(user) ? children : <Navigate to="/" replace />;
 }
 
 function RootRedirect() {
   const { user } = useAuth();
-  const role = (user?.role || '').toLowerCase();
-  const username = (user?.username || '').toLowerCase();
-  const isAdmin = role === 'admin' || role === 'executive' || role === 'superadmin' || username === 'keval v shah' || username === 'keval' || username === 'kevalvshah';
-  return <Navigate to={isAdmin ? "/admin/dashboard" : "/dashboard"} replace />;
+  return <Navigate to={isAdminUser(user) ? '/admin/dashboard' : '/dashboard'} replace />;
 }
 
 function JobsRoute() {
@@ -58,31 +50,51 @@ function App() {
     <AuthProvider>
       <Router>
         <Routes>
+          {/* Public */}
           <Route path="/login" element={<Login />} />
+
+          {/* Protected Application Layout */}
           <Route path="/" element={<PrivateRoute><Layout /></PrivateRoute>}>
             <Route index element={<RootRedirect />} />
+
+            {/* User & Shared Routes */}
             <Route path="dashboard" element={<Dashboard />} />
-            <Route path="admin/dashboard" element={<AdminOnlyRoute><Dashboard /></AdminOnlyRoute>} />
-            <Route path="admin/users" element={<AdminOnlyRoute><UserManagementPage /></AdminOnlyRoute>} />
-            <Route path="admin/late-jobs" element={<AdminOnlyRoute><AdminOversightDashboard /></AdminOnlyRoute>} />
-            <Route path="admin-oversight" element={<AdminOnlyRoute><AdminOversightDashboard /></AdminOnlyRoute>} />
-            <Route path="admin-oversight/formula-rules" element={<AdminOnlyRoute><FormulaRulesPage /></AdminOnlyRoute>} />
-            <Route path="admin/oversight" element={<AdminOnlyRoute><AdminOversightDashboard /></AdminOnlyRoute>} />
             <Route path="incoming-jobs" element={<IncomingJobsPage />} />
-            <Route path="search-jobs" element={<SearchJobsPage />} />
             <Route path="my-tasks" element={<DepartmentMyTasksPage />} />
             <Route path="my-jobs" element={<MyJobs />} />
             <Route path="jobs" element={<JobsRoute />} />
-            <Route path="jobs/handover" element={<AdminOnlyRoute><PlanningHandoverInbox /></AdminOnlyRoute>} />
-            <Route path="jobs/handover/planning" element={<AdminOnlyRoute><PlanningHandoverInbox /></AdminOnlyRoute>} />
             <Route path="jobs/new" element={<NewJobForm />} />
             <Route path="jobs/edit/:id" element={<NewJobForm />} />
             <Route path="jobs/:id" element={<JobDetail />} />
-            <Route path="chart" element={<AdminOnlyRoute><ChartPage /></AdminOnlyRoute>} />
-            <Route path="live-activity" element={<KevalOnlyRoute><LiveActivityDashboard /></KevalOnlyRoute>} />
-            <Route path="live-monitor" element={<AdminOnlyRoute><KevalDashboard /></AdminOnlyRoute>} />
+            <Route path="search-jobs" element={<SearchJobsPage />} />
+
+            {/* Canonical Admin Routes (/admin/*) */}
+            <Route path="admin/dashboard" element={<AdminOnlyRoute><Dashboard /></AdminOnlyRoute>} />
+            <Route path="admin/jobs/new" element={<AdminOnlyRoute><NewJobForm /></AdminOnlyRoute>} />
+            <Route path="admin/jobs/edit/:id" element={<AdminOnlyRoute><NewJobForm /></AdminOnlyRoute>} />
+            <Route path="admin/users" element={<AdminOnlyRoute><UserManagementPage /></AdminOnlyRoute>} />
+            <Route path="admin/handover" element={<AdminOnlyRoute><PlanningHandoverInbox /></AdminOnlyRoute>} />
+            <Route path="admin/late-jobs" element={<AdminOnlyRoute><AdminOversightDashboard /></AdminOnlyRoute>} />
+            <Route path="admin/formula-rules" element={<AdminOnlyRoute><FormulaRulesPage /></AdminOnlyRoute>} />
             <Route path="admin/jobs-track" element={<AdminOnlyRoute><AdminJobsTrackPage /></AdminOnlyRoute>} />
-            <Route path="reports" element={<AdminOnlyRoute><Reports /></AdminOnlyRoute>} />
+            <Route path="admin/live-monitor" element={<AdminOnlyRoute><KevalDashboard /></AdminOnlyRoute>} />
+            <Route path="admin/reports" element={<AdminOnlyRoute><Reports /></AdminOnlyRoute>} />
+            <Route path="admin/chart" element={<AdminOnlyRoute><ChartPage /></AdminOnlyRoute>} />
+            <Route path="admin/live-activity" element={<KevalOnlyRoute><LiveActivityDashboard /></KevalOnlyRoute>} />
+
+            {/* Legacy Redirects for Backward Compatibility */}
+            <Route path="jobs/handover" element={<Navigate to="/admin/handover" replace />} />
+            <Route path="jobs/handover/planning" element={<Navigate to="/admin/handover" replace />} />
+            <Route path="admin-oversight" element={<Navigate to="/admin/late-jobs" replace />} />
+            <Route path="admin/oversight" element={<Navigate to="/admin/late-jobs" replace />} />
+            <Route path="admin-oversight/formula-rules" element={<Navigate to="/admin/formula-rules" replace />} />
+            <Route path="live-monitor" element={<Navigate to="/admin/live-monitor" replace />} />
+            <Route path="live-activity" element={<Navigate to="/admin/live-activity" replace />} />
+            <Route path="reports" element={<Navigate to="/admin/reports" replace />} />
+            <Route path="chart" element={<Navigate to="/admin/chart" replace />} />
+
+            {/* Fallback */}
+            <Route path="*" element={<RootRedirect />} />
           </Route>
         </Routes>
       </Router>

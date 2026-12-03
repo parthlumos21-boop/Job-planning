@@ -26,31 +26,31 @@ export default function MyTasksTopBar({
   ];
 
   return (
-    <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3.5">
+    <div className="bg-white p-4 rounded-xl border border-slate-200/90 border-t-2 border-t-[#0000AA] shadow-2xs space-y-3">
       {/* Top Row: Title + Search + Dept Filter + Count + Refresh */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="w-8 h-8 rounded-xl bg-blue-100 text-[#0000AA] flex items-center justify-center shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-[#0000AA] text-white flex items-center justify-center shrink-0">
             <CheckSquare size={16} />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-base font-bold text-slate-900 tracking-tight">
-                My Tasks
+                Active Tasks
               </h1>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#0000AA] border border-blue-200">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20">
                 {DEPT_LABELS[effectiveDept] || effectiveDept}
               </span>
             </div>
-            <p className="text-xs text-slate-500">
-              Manage daily tasks, log work hours, and track delivery dates
+            <p className="text-xs text-slate-500 truncate">
+              Manage daily tasks, log hours, and track delivery dates
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 justify-between sm:justify-end">
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
           {isAdmin && (
-            <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#0000AA]/5 border border-[#0000AA]/20 rounded-full text-[11.5px] font-medium text-slate-800 shrink-0">
+            <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#F0F0FF] border border-[#0000AA]/20 rounded-lg text-[11.5px] font-medium text-slate-800 shrink-0">
               <Filter size={12} className="text-[#0000AA] shrink-0" />
               <select
                 value={selectedDept}
@@ -67,21 +67,21 @@ export default function MyTasksTopBar({
             </div>
           )}
 
-          {/* Search Pill */}
-          <div className="relative w-52 sm:w-60">
+          {/* Search Input */}
+          <div className="relative w-full sm:w-56">
             <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search tasks..."
-              className="w-full pl-8 pr-7 h-8 bg-slate-50 border border-slate-200/90 rounded-full text-[11.5px] font-medium text-slate-800 placeholder-slate-400 outline-none focus:bg-white focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] transition-all"
+              className="w-full pl-8 pr-7 h-8 bg-slate-50 border border-slate-200 rounded-lg text-[11.5px] font-medium text-slate-800 placeholder-slate-400 outline-none focus:bg-white focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] transition-colors"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
                 title="Clear search"
               >
                 <X size={12} />
@@ -90,24 +90,24 @@ export default function MyTasksTopBar({
           </div>
 
           <span className="text-xs font-semibold text-slate-500">
-            Found <strong className="text-blue-700">{filteredCount}</strong> tasks
+            Found <strong className="text-[#0000AA]">{filteredCount}</strong>
           </span>
 
           <button
             type="button"
             onClick={onRefresh}
             disabled={refreshing}
-            className="h-8 px-3 flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full text-xs font-semibold transition-all cursor-pointer shrink-0"
+            className="h-8 px-3 inline-flex items-center gap-1.5 bg-[#F0F0FF] hover:bg-[#E2E2FF] text-[#0000AA] border border-[#0000AA]/20 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0"
             title="Refresh Tasks"
           >
-            <RefreshCw size={12} className={refreshing ? 'animate-spin text-[#0000AA]' : ''} />
+            <RefreshCw size={12} className={refreshing ? 'animate-spin' : ''} />
             <span>Refresh</span>
           </button>
         </div>
       </div>
 
-      {/* Status Jump Filter Pills (Matched to /search-jobs) */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-slate-100">
+      {/* Status Jump Filter Pills */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pt-2.5 border-t border-slate-100">
         {tabs.map((tab) => {
           const isSelected = activeTab === tab.id;
           return (
@@ -115,10 +115,10 @@ export default function MyTasksTopBar({
               key={tab.id}
               type="button"
               onClick={() => onTabChange(tab.id)}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
                 isSelected
                   ? 'bg-[#0000AA] text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+                  : 'bg-slate-50 text-slate-600 hover:bg-[#F0F0FF] hover:text-[#0000AA] border border-slate-200/70'
               }`}
             >
               <span>{tab.label}</span>

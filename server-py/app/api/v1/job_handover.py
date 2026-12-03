@@ -13,7 +13,8 @@ from app.api.deps import get_current_user, is_admin_or_keval, require_admin, req
 from app.models import Job, JobHandover, DepartmentActivity, User, Account, JobAssignmentHistory, JobExecutionSession, DepartmentTask, JobDocument
 from app.schemas import UserPayload
 from app.core.events import broadcaster
-from app.api.v1.jobs import format_job_row
+from app.core.department_fields import get_department_required_fields, get_missing_required_fields
+from app.api.v1.jobs import format_job_row, serialize_handover_row
 
 router = APIRouter(prefix="/jobs", tags=["Job Handover"])
 
@@ -1822,12 +1823,16 @@ async def get_control_center_timeline(
 
     events = []
     seen_keys = set()
+    handover_minutes = set()
 
     for r in records:
         ts = r.handover_at.isoformat() if r.handover_at else None
         p_by = r.performed_by or "Admin"
+        receiver_name = getattr(r, "target_assigned_user_name", "") or getattr(r, "responsible_engg_name", "") or ""
         ts_minute = ts[:16] if ts else ""
-        dedup_key = f"{r.reason}-{ts_minute}"
+        if ts_minute:
+            handover_minutes.add(ts_minute)
+        dedup_key = f"handover-{r.id}"
         if dedup_key in seen_keys:
             continue
         seen_keys.add(dedup_key)
@@ -1835,15 +1840,19 @@ async def get_control_center_timeline(
         events.append({
             "id": r.id,
             "type": "HANDOVER",
-            "action": r.reason or "HANDOVER",
+            "action": "JOB_HANDED_OVER" if (r.handover_type or "").upper() == "DEPARTMENT" else (r.reason or "HANDOVER"),
             "performedBy": p_by,
             "performed_by": p_by,
             "updated_by": p_by,
-            "fromDepartment": r.from_department or "planning",
+            "senderName": p_by,
+            "senderDepartment": r.from_department or "marketing",
+            "receiverName": receiver_name,
+            "fromDepartment": r.from_department or "marketing",
             "toDepartment": r.to_department or "planning",
+            "status": getattr(r, "status_at_handover", "") or "Pending Acceptance",
             "reason": r.reason,
-            "notes": r.notes,
-            "responsibleEnggName": getattr(r, "responsible_engg_name", "") or job.responsible_engg_name or "",
+            "notes": r.notes or "Job successfully handed over to the responsible engineer.",
+            "responsibleEnggName": receiver_name or job.responsible_engg_name or "",
             "previousResponsibleEnggName": getattr(r, "previous_responsible_engg_name", "") or getattr(job, "previous_responsible_engg_name", "") or "",
             "reassignmentReason": getattr(r, "reassignment_reason", "") or "",
             "timestamp": ts,
@@ -1852,13 +1861,16 @@ async def get_control_center_timeline(
 
     for a in activities:
         ts = a.created_at.isoformat() if a.created_at else None
-        p_by = a.updated_by or (a.new_value or {}).get("started_by") or (a.new_value or {}).get("assigned_by") or "Admin"
-        notes = (a.new_value or {}).get("note") or (a.new_value or {}).get("explanation") or (a.new_value or {}).get("reason") or ""
-        reason = (a.new_value or {}).get("category") or (a.new_value or {}).get("return_reason") or ""
-        resp_engg = (a.new_value or {}).get("responsible_engg_name") or job.responsible_engg_name or ""
-        prev_engg = (a.new_value or {}).get("previous_responsible_engg_name") or (a.old_value or {}).get("responsible_engg_name") or ""
         ts_minute = ts[:16] if ts else ""
-        dedup_key = f"{a.action}-{ts_minute}"
+        if a.action in ("HANDOVER_SUBMITTED", "JOB_HANDED_OVER") and ts_minute in handover_minutes:
+            continue
+        new_val = a.new_value or {}
+        p_by = a.updated_by or new_val.get("senderName") or new_val.get("started_by") or new_val.get("assigned_by") or "Admin"
+        notes = new_val.get("note") or new_val.get("remarks") or new_val.get("explanation") or new_val.get("reason") or ""
+        reason = new_val.get("category") or new_val.get("return_reason") or ""
+        resp_engg = new_val.get("receiverName") or new_val.get("responsible_engg") or new_val.get("responsible_engg_name") or job.responsible_engg_name or ""
+        prev_engg = new_val.get("previous_responsible_engg_name") or (a.old_value or {}).get("responsible_engg_name") or ""
+        dedup_key = f"act-{a.id}"
         if dedup_key in seen_keys:
             continue
         seen_keys.add(dedup_key)
@@ -1870,6 +1882,11 @@ async def get_control_center_timeline(
             "performedBy": p_by,
             "performed_by": p_by,
             "updated_by": p_by,
+            "senderName": new_val.get("senderName") or p_by,
+            "senderDepartment": new_val.get("senderDepartment") or a.department or "",
+            "receiverName": resp_engg,
+            "toDepartment": new_val.get("toDepartment") or new_val.get("to_department") or "",
+            "status": new_val.get("status") or "",
             "department": a.department,
             "oldValue": a.old_value,
             "newValue": a.new_value,
@@ -2935,11 +2952,11 @@ async def get_department_my_tasks(
         s_pat = f"%{search.strip().lower()}%"
         stmt = stmt.where(
             or_(
-                func.lower(Job.job_no).like(s_pat),
-                func.lower(Job.client_name).like(s_pat),
-                func.lower(Job.panel_name).like(s_pat),
-                func.lower(DepartmentTask.task_name).like(s_pat),
-                func.lower(DepartmentTask.assigned_user_name).like(s_pat)
+                func.lower(func.coalesce(Job.job_no, "")).like(s_pat),
+                func.lower(func.coalesce(Job.client_name, "")).like(s_pat),
+                func.lower(func.coalesce(Job.panel_name, "")).like(s_pat),
+                func.lower(func.coalesce(DepartmentTask.task_name, "")).like(s_pat),
+                func.lower(func.coalesce(DepartmentTask.assigned_user_name, "")).like(s_pat)
             )
         )
 
@@ -2998,16 +3015,37 @@ async def handover_to_next_department(
     if not tasks_payload and body.get("task"):
         tasks_payload = [body.get("task")]
 
-    from_dept = (job.current_department or "marketing").lower()
+    from_dept = normalize_dept_key(body.get("fromDepartment") or job.current_department or "marketing")
 
-    # Rule 9: Never allow duplicate handovers while a handover is already Pending Acceptance
+    if from_dept == "marketing":
+        req_fields = await get_department_required_fields(db, "marketing")
+        missing_fields = get_missing_required_fields(job, req_fields, dept_key="marketing")
+        if missing_fields:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Request Clarification is required before handover. Missing Marketing fields: {', '.join(missing_fields)}"
+            )
+
+    # Rule 9: Prevent exact duplicate pending handover; auto-clear prior stage's pending flag on forward handover
     existing_h_stmt = select(JobHandover).where(
         JobHandover.job_id.in_([job.id, job.external_id]),
         JobHandover.is_current_pending.is_(True)
     )
     ex_h_res = await db.execute(existing_h_stmt)
-    if ex_h_res.scalars().first():
-        raise HTTPException(status_code=400, detail="A handover is already pending acceptance for this job")
+    for pending_h in ex_h_res.scalars().all():
+        if (
+            normalize_dept_key(pending_h.from_department) == from_dept
+            and normalize_dept_key(pending_h.to_department) == normalize_dept_key(target_dept)
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail=f"A handover from {from_dept.capitalize()} to {target_dept.capitalize()} is already pending acceptance for this job"
+            )
+        pending_h.is_current_pending = False
+        if normalize_dept_key(pending_h.to_department) == from_dept:
+            pending_h.status_at_handover = "Accepted"
+        elif (pending_h.status_at_handover or "") == "Pending Acceptance":
+            pending_h.status_at_handover = "Forwarded"
 
     # Mark current active task as Completed
     t_stmt = select(DepartmentTask).where(
@@ -3023,13 +3061,21 @@ async def handover_to_next_department(
         curr_task.completed_at = now
         curr_task.progress_percentage = 100
 
+    sender_id = user.id
+    sender_name = user.name or user.username
+    from_worker_id = await _resolve_valid_user_id(db, None, sender_name)
+    receiver_id = await _resolve_valid_user_id(db, None, resp_engg)
+
     # Rule 1: Handover creates an incoming record for the next department (status = 'Pending Acceptance')
     handover_record = JobHandover(
         job_id=job.id,
         handover_type="DEPARTMENT",
         from_department=from_dept,
         to_department=target_dept,
-        performed_by=user.name or user.username,
+        from_worker_id=from_worker_id,
+        target_assigned_user_id=receiver_id,
+        target_assigned_user_name=resp_engg,
+        performed_by=sender_name,
         responsible_engg_name=resp_engg,
         reason=f"Handover from {from_dept.capitalize()} to {target_dept.capitalize()}",
         notes=notes,
@@ -3106,44 +3152,109 @@ async def handover_to_next_department(
         for doc_item in docs_res.scalars().all():
             doc_item.handover_id = handover_record.id
 
-    # Update job stage & ownership
+    # Mark only the handing-over department as completed; keep receiving/other departments pending
+    dept_status_map: dict[str, Any] = dict(getattr(job, "department_status", None) or {})
+    dept_status_map[from_dept] = "completed"
+    setattr(job, "department_status", dept_status_map)
+    flag_modified(job, "department_status")
+
+    fields_map: dict[str, Any] = dict(getattr(job, "fields", None) or {})
+    from_fields = dict(fields_map.get(from_dept) or {})
+    from_fields["pipelineStage"] = "completed"
+    from_fields["handoverConfirmed"] = True
+    fields_map[from_dept] = from_fields
+    setattr(job, "fields", fields_map)
+    flag_modified(job, "fields")
+
+    # Update job stage & ownership (preserve Marketing's original responsible_engg_name; assign receiver to target_dept)
     job.current_department = target_dept
     job.current_workflow_status = "Pending Acceptance"
     job.assigned_user_id = None
     job.assigned_user_name = ""
     if resp_engg:
-        job.responsible_engg_name = resp_engg
+        engineers_map: dict[str, Any] = dict(getattr(job, "engineers", None) or {})
+        engineers_map[target_dept_norm] = [resp_engg]
+        setattr(job, "engineers", engineers_map)
+        flag_modified(job, "engineers")
     job.handover_status = f"Submitted to {target_dept.capitalize()}"
     job.current_action = f"Waiting for {target_dept.capitalize()} acceptance"
 
-    # Audit log
+    # Audit log (created alongside successful handover transfer)
+    handover_ts = datetime.now(timezone.utc).isoformat()
     activity = DepartmentActivity(
         job_id=job.id,
         department=from_dept,
-        action="HANDOVER_SUBMITTED",
+        action="JOB_HANDED_OVER",
         old_value={"department": from_dept, "status": "In Progress"},
-        new_value={"to_department": target_dept, "responsible_engg": resp_engg, "notes": notes},
-        updated_by=user.name or user.username
+        new_value={
+            "jobId": job.external_id or job.id,
+            "jobNumber": job.job_no,
+            "senderId": sender_id,
+            "senderName": sender_name,
+            "senderDepartment": from_dept,
+            "receiverId": receiver_id,
+            "receiverName": resp_engg,
+            "toDepartment": target_dept,
+            "to_department": target_dept,
+            "responsible_engg": resp_engg,
+            "handoverDate": handover_ts,
+            "remarks": notes,
+            "note": notes or "Job successfully handed over to the responsible engineer.",
+            "activityType": "JOB_HANDED_OVER",
+            "status": "Pending Acceptance",
+        },
+        updated_by=sender_name
     )
     db.add(activity)
 
     await db.commit()
     await db.refresh(job)
+    await db.refresh(handover_record)
 
     await broadcaster.broadcast("JOB_STATUS_CHANGED", {
-        "event": "HANDOVER_SUBMITTED",
+        "event": "JOB_HANDED_OVER",
         "jobId": job.external_id,
         "jobNo": job.job_no,
         "fromDepartment": from_dept,
         "toDepartment": target_dept,
+        "senderName": sender_name,
         "responsibleEngineer": resp_engg
     })
+
+    formatted_job = format_job_row(job)
+    confirmed_depts = {
+        str(k).strip().lower(): True
+        for k, v in (getattr(job, "fields", None) or {}).items()
+        if isinstance(v, dict) and v.get("handoverConfirmed") is True
+    }
+    confirmed_depts[from_dept] = True
+    formatted_job["handoverConfirmedDepartments"] = confirmed_depts
+    all_h_res = await db.execute(
+        select(JobHandover)
+        .where(JobHandover.job_id.in_([job.id, job.external_id]))
+        .order_by(desc(JobHandover.handover_at), desc(JobHandover.id))
+    )
+    history = [serialize_handover_row(h) for h in all_h_res.scalars().all()]
+    formatted_job["handoverHistory"] = history
+    formatted_job["latestHandover"] = history[0] if history else {
+        "id": handover_record.id,
+        "senderId": sender_id,
+        "senderName": sender_name,
+        "senderDepartment": from_dept,
+        "receiverId": receiver_id,
+        "receiverName": resp_engg,
+        "toDepartment": target_dept,
+        "handoverDate": handover_record.handover_at.isoformat() if handover_record.handover_at else handover_ts,
+        "remarks": notes,
+        "status": handover_record.status_at_handover or "Pending Acceptance",
+    }
 
     return {
         "success": True,
         "message": f"Job successfully handed over to {target_dept.capitalize()}",
         "currentDepartment": target_dept,
-        "status": "Pending Acceptance"
+        "status": "Pending Acceptance",
+        "job": formatted_job
     }
 
 # =========================================================================
@@ -3156,6 +3267,7 @@ async def upload_job_document(
     id: int,
     file: UploadFile = File(...),
     document_type: str = Form("GENERAL"),
+    department: str | None = Form(None),
     db: AsyncSession = Depends(get_db),
     user: UserPayload = Depends(get_current_user)
 ):
@@ -3180,19 +3292,19 @@ async def upload_job_document(
     file_size_kb = round(file_size / 1024.0, 2)
     file_url = f"/uploads/{job.id}/{safe_filename}"
 
-    user_dept = user.departments[0] if user.departments else "marketing"
+    user_dept = department or (user.departments[0] if user.departments else "marketing")
     doc = JobDocument(
         job_id=job.id,
-        job_no=job.job_no,
-        document_type=document_type.upper(),
-        file_name=safe_filename,
-        original_name=orig_filename,
+        job_no=job.job_no or str(job.id),
+        document_type=(document_type or "GENERAL")[:50].upper(),
+        file_name=safe_filename[:255],
+        original_name=orig_filename[:255],
         file_path=file_path,
-        file_url=file_url,
+        file_url=file_url[:255],
         file_size_kb=file_size_kb,
-        mime_type=file.content_type or "application/pdf",
-        uploaded_by=user.name or user.username,
-        department=user_dept
+        mime_type=(file.content_type or "application/pdf")[:100],
+        uploaded_by=(user.name or user.username or "User")[:255],
+        department=str(user_dept)[:50]
     )
     db.add(doc)
     await db.commit()
@@ -3235,6 +3347,7 @@ async def get_job_documents(
             "jobId": d.job_id,
             "jobNo": d.job_no,
             "documentType": d.document_type,
+            "fileName": d.file_name,
             "originalName": d.original_name,
             "fileUrl": f"/api/jobs/{job.id}/documents/{d.id}/download",
             "staticUrl": d.file_url or f"/uploads/{job.id}/{d.file_name}",

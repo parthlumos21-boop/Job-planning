@@ -1,9 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import { ArrowLeft, Save, Loader2, Plus, Minus, CheckSquare, X } from 'lucide-react';
-import { DEPARTMENT_USER_OPTIONS } from './departmentUserOptions';
+import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
+import { isAdminUser } from '../config/authUtils';
+import {
+  DEPARTMENT_USER_OPTIONS,
+  FABRICATOR_VENDOR_OPTIONS,
+  mergeCanonicalOptions
+} from './departmentUserOptions';
 import SearchableUserSelect from './SearchableUserSelect';
 import SearchableJobSelect from './SearchableJobSelect';
 import {
@@ -25,16 +31,16 @@ const FIELD_DEPARTMENT_MAP = {
     'Rev R1 PDF', 'Rev R1 PDF Name of Person',
     'Rev R2 PDF', 'Rev R2 PDF Name of Person',
     'Final Approved Drawings Received Date', 'BOM Released To Purchase',
-    'SO No. of ERP System', 'BOM Prepare Engnieer Name'
-  ],
-  purchase: ['Switchgear PO Number', 'Switchgear Date', 'Misc PO Number', 'Misc Date'],
-  mechanical: [
+    'SO No. of ERP System', 'BOM Prepare Engnieer Name',
     'Fabrication Release Date', 'Swati / Oursource Fabricator Name',
     'Fabrication Prepare Engnieer Name', 'Door Details Sent Date',
     'Door Details Prepare Engineer Name', 'EXECUTION FILE DATE',
     'EXECUTION (PDF) PREPARED ENGINEER', 'AS BUILT SUBMISSION DATE',
     'AS BUILT PREPARED BY ENGINEER (PRODUCTION)',
-    'AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN)',
+    'AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN)'
+  ],
+  purchase: ['Switchgear PO Number', 'Switchgear Date', 'Misc PO Number', 'Misc Date'],
+  mechanical: [
     'Drawing start Date', 'Drawing Complete Date', 'Drawign Prepare',
     'Door and Service Plate', 'Door and Service Plate Prepare Engineer Name',
     'Drafting File Handover Date',
@@ -238,10 +244,18 @@ const REQUIRED_DEPARTMENT_FIELDS = {
 export default function NewJobForm() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const submittingRef = useRef(false);
+
+  const validDeptKeys = TRACKED_DEPARTMENTS.map((d) => d.key);
+  const initialDeptParam = String(searchParams.get('department') || '').toLowerCase().trim();
+  const [activeFormDept, setActiveFormDept] = useState(() =>
+    validDeptKeys.includes(initialDeptParam) ? initialDeptParam : 'marketing'
+  );
   
   const [jobs, setJobs] = useState([]);
   const [currentJob, setCurrentJob] = useState(null);
@@ -254,14 +268,17 @@ export default function NewJobForm() {
   const primaryDept = user?.departments?.[0] || 'marketing';
   const userDepts = (user?.departments || []).map(d => String(d).toLowerCase().trim());
   const userRole = (user?.role || '').toLowerCase().trim();
-  const userName = (user?.username || '').toLowerCase().trim();
-  const isKeval = userName === 'keval v shah' || userName === 'keval' || userName === 'kevalvshah';
-  const isAdmin = userRole === 'admin' || userRole === 'executive' || userRole === 'superadmin' || isKeval;
+  const isAdmin = isAdminUser(user);
   const isMarketing = userDepts.includes('marketing') || userRole === 'marketing_lead' || userRole === 'mktadmin';
   const isMarketingOrAdmin = isAdmin || isMarketing;
   const canEditCore = isMarketingOrAdmin;
   const showAllForms = isAdmin;
-  const deptName = isAdmin ? 'Administrator' : primaryDept;
+
+  useEffect(() => {
+    if (isAdmin && (location.pathname === '/jobs/new' || location.pathname.startsWith('/jobs/edit/'))) {
+      navigate(`/admin${location.pathname}${location.search}`, { replace: true });
+    }
+  }, [isAdmin, location.pathname, location.search, navigate]);
 
   useEffect(() => {
     fetchJobs();
@@ -678,16 +695,58 @@ export default function NewJobForm() {
         </div>
       </div>
 
+      {/* Department-Wise Form Switcher (Admin Only) */}
+      {isAdmin && (
+        <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 px-3 py-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {TRACKED_DEPARTMENTS.map((dept) => {
+              const isSelected = activeFormDept === dept.key;
+              return (
+                <button
+                  key={dept.key}
+                  type="button"
+                  onClick={() => setActiveFormDept(dept.key)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 ${
+                    isSelected
+                      ? 'bg-[#0000AA] text-white shadow-xs'
+                      : 'bg-slate-50 text-slate-600 hover:bg-[#F0F0FF] hover:text-[#0000AA] border border-slate-200/80'
+                  }`}
+                >
+                  {dept.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <form onSubmit={handleSubmit} className="space-y-4">
 
-        {/* Core Job Details */}
+        {/* Compact Selected-Job Bar for Non-Marketing Views */}
+        {!(isMarketing || (isAdmin && activeFormDept === 'marketing')) && currentJob && (
+          <div className="bg-[#F0F0FF] border border-[#0000AA]/20 rounded-[9px] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="font-mono font-black text-[#0000AA]">Job {core.jobNo || '—'}</span>
+              <span className="text-slate-300">•</span>
+              <span className="font-bold text-slate-900 truncate">{core.panelName || 'Standard Panel'}</span>
+              <span className="text-slate-300">•</span>
+              <span className="font-semibold text-slate-600 truncate">{core.clientName || 'General Client'}</span>
+            </div>
+            <span className="text-[11px] font-semibold text-[#0000AA] shrink-0">
+              Existing Job Loaded
+            </span>
+          </div>
+        )}
+
+        {/* Marketing Tab / User: Two Separate Cards (1. Core Job Details, 2. Marketing Department Details) */}
+        {(isMarketing || (isAdmin && activeFormDept === 'marketing')) && (
+          <>
+        {/* 1. Core Job Details */}
         <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
           <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">Core Job Details</h3>
-            <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-              canEditCore ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
-            }`}>
-              {canEditCore ? 'Editable (Marketing / Admin)' : 'Read-Only (Managed by Marketing)'}
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+              Editable (Marketing / Admin)
             </span>
           </div>
           <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3.5">
@@ -817,92 +876,88 @@ export default function NewJobForm() {
                 </div>
               )}
             </div>
-            {isMarketingOrAdmin && (
-              <div>
-                <label className={labelClass}>Purchase Order Number</label>
-                <input value={core.poNo} onChange={e => handleCoreChange('poNo', e.target.value)} className={inputClass} />
-              </div>
-            )}
             <div>
               <label className={labelClass}>Purchase Order Date</label>
-              {isMarketingOrAdmin ? (
-                <input type="date" value={core.poDate} onChange={e => handleCoreChange('poDate', e.target.value)} className={inputClass} />
-              ) : (
-                <input type="text" readOnly value={core.poDate} className={`${inputClass} bg-gray-100 outline-none`} />
-              )}
+              <input type="date" value={core.poDate} onChange={e => handleCoreChange('poDate', e.target.value)} className={inputClass} />
             </div>
-            {isMarketingOrAdmin && (
-              <>
-                <div>
-                  <label className={labelClass}>Delivery Period</label>
-                  <input value={core.deliveryPeriod} onChange={e => handleCoreChange('deliveryPeriod', e.target.value)} className={inputClass} />
-                </div>
-                <div>
-                  <label className={labelClass}>Delivery Date</label>
-                  <input type="date" value={core.deliveryDate} onChange={e => handleCoreChange('deliveryDate', e.target.value)} className={inputClass} />
-                </div>
-              </>
-            )}
             <div>
               <label className={labelClass}>Data Given to Design</label>
-              {isMarketingOrAdmin ? (
-                <input type="date" value={core.dataGivenToDesign} onChange={e => handleCoreChange('dataGivenToDesign', e.target.value)} className={inputClass} />
-              ) : (
-                <input type="text" readOnly value={core.dataGivenToDesign} className={`${inputClass} bg-gray-100 outline-none`} />
-              )}
+              <input type="date" value={core.dataGivenToDesign} onChange={e => handleCoreChange('dataGivenToDesign', e.target.value)} className={inputClass} />
             </div>
-            {isMarketingOrAdmin && (
-              <>
-                <div className="md:col-span-2">
-                  <label className={labelClass}>Delivery Address</label>
-                  <textarea
-                    rows={2}
-                    value={core.deliveryAddress}
-                    onChange={e => handleCoreChange('deliveryAddress', e.target.value)}
-                    className={textareaClass}
-                    placeholder="Enter delivery address..."
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Contact Person</label>
-                  <input value={core.contactPerson} onChange={e => handleCoreChange('contactPerson', e.target.value)} className={inputClass} />
-                </div>
-                <div>
-                  <label className={labelClass}>Contact Number</label>
-                  <input value={deptFields['Contact Number'] || ''} onChange={e => handleDeptChange('Contact Number', e.target.value)} className={inputClass} />
-                </div>
-                <div>
-                  <label className={labelClass}>Transportation Details</label>
-                  <select value={deptFields['Transportation'] || ''} onChange={e => handleDeptChange('Transportation', e.target.value)} className={selectClass}>
-                    <option value="">Select...</option>
-                    {TRANSPORT_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className={labelClass}>Packing Requirements</label>
-                  <select value={deptFields['Packing'] || ''} onChange={e => handleDeptChange('Packing', e.target.value)} className={selectClass}>
-                    <option value="">Select...</option>
-                    {PACKING_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className={labelClass}>Inspection Call Date</label>
-                  <input type="date" value={deptFields['Inspection Call date'] || ''} onChange={e => handleDeptChange('Inspection Call date', e.target.value)} className={inputClass} />
-                </div>
-                <div className="md:col-span-2">
-                  <label className={labelClass}>Marketing Remarks</label>
-                  <textarea
-                    rows={2}
-                    value={deptFields['Marketing Remarks'] || ''}
-                    onChange={e => handleDeptChange('Marketing Remarks', e.target.value)}
-                    className={textareaClass}
-                    placeholder="Enter marketing remarks..."
-                  />
-                </div>
-              </>
-            )}
           </div>
         </div>
+
+        {/* 2. Marketing Department Details */}
+        <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-slate-200 bg-blue-50/70 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900">Marketing Department Details</h3>
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white text-[#0000AA] border border-[#0000AA]/20">
+              Commercial &amp; Delivery
+            </span>
+          </div>
+          <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3.5">
+            <div>
+              <label className={labelClass}>Purchase Order Number</label>
+              <input value={core.poNo} onChange={e => handleCoreChange('poNo', e.target.value)} className={inputClass} />
+            </div>
+            <div>
+              <label className={labelClass}>Delivery Period</label>
+              <input value={core.deliveryPeriod} onChange={e => handleCoreChange('deliveryPeriod', e.target.value)} className={inputClass} />
+            </div>
+            <div>
+              <label className={labelClass}>Delivery Date</label>
+              <input type="date" value={core.deliveryDate} onChange={e => handleCoreChange('deliveryDate', e.target.value)} className={inputClass} />
+            </div>
+            <div>
+              <label className={labelClass}>Contact Person</label>
+              <input value={core.contactPerson} onChange={e => handleCoreChange('contactPerson', e.target.value)} className={inputClass} />
+            </div>
+            <div>
+              <label className={labelClass}>Contact Number</label>
+              <input value={deptFields['Contact Number'] || ''} onChange={e => handleDeptChange('Contact Number', e.target.value)} className={inputClass} />
+            </div>
+            <div>
+              <label className={labelClass}>Transportation Details</label>
+              <select value={deptFields['Transportation'] || ''} onChange={e => handleDeptChange('Transportation', e.target.value)} className={selectClass}>
+                <option value="">Select...</option>
+                {TRANSPORT_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className={labelClass}>Packing Requirements</label>
+              <select value={deptFields['Packing'] || ''} onChange={e => handleDeptChange('Packing', e.target.value)} className={selectClass}>
+                <option value="">Select...</option>
+                {PACKING_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className={labelClass}>Inspection Call Date</label>
+              <input type="date" value={deptFields['Inspection Call date'] || ''} onChange={e => handleDeptChange('Inspection Call date', e.target.value)} className={inputClass} />
+            </div>
+            <div className="md:col-span-2">
+              <label className={labelClass}>Delivery Address</label>
+              <textarea
+                rows={2}
+                value={core.deliveryAddress}
+                onChange={e => handleCoreChange('deliveryAddress', e.target.value)}
+                className={textareaClass}
+                placeholder="Enter delivery address..."
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className={labelClass}>Marketing Remarks</label>
+              <textarea
+                rows={2}
+                value={deptFields['Marketing Remarks'] || ''}
+                onChange={e => handleDeptChange('Marketing Remarks', e.target.value)}
+                className={textareaClass}
+                placeholder="Enter marketing remarks..."
+              />
+            </div>
+          </div>
+        </div>
+          </>
+        )}
 
         {/* Planning / Task Section (Inline & Compact) */}
         <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
@@ -958,7 +1013,7 @@ export default function NewJobForm() {
           </div>
         </div>
 
-        {(primaryDept === 'design' || showAllForms) && (
+        {(primaryDept === 'design' || (showAllForms && activeFormDept === 'design')) && (
           <div className="space-y-4">
             <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
               <div className="px-4 py-2.5 border-b border-slate-200 bg-emerald-50">
@@ -1211,10 +1266,80 @@ export default function NewJobForm() {
               </div>
             </div>
           </div>
+
+          <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-slate-200 bg-emerald-50">
+              <h3 className="text-sm font-bold text-emerald-900">Fabrication Release, Door Details, Execution &amp; As-Built</h3>
+            </div>
+            <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3.5">
+              <div>
+                <label className={labelClass}>Fabrication Release Date</label>
+                <input type="date" value={deptFields['Fabrication Release Date'] || ''} onChange={e => handleDeptChange('Fabrication Release Date', e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label className={labelClass}>Swati / Oursource Fabricator Name</label>
+                <select value={deptFields['Swati / Oursource Fabricator Name'] || deptFields['Swati / Outsource'] || ''} onChange={e => handleDeptChange('Swati / Oursource Fabricator Name', e.target.value)} className={selectClass}>
+                  <option value="">-- Select --</option>
+                  {mergeCanonicalOptions(
+                    FABRICATOR_VENDOR_OPTIONS,
+                    [deptFields['Swati / Oursource Fabricator Name'] || deptFields['Swati / Outsource']],
+                    { filterCombos: false }
+                  ).map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={requiredDeptLabelClass('Fabrication Prepare Engnieer Name')}>Fabrication Prepare Engnieer Name {requiredMark}</label>
+                <select value={deptFields['Fabrication Prepare Engnieer Name'] || ''} onChange={e => handleDeptChange('Fabrication Prepare Engnieer Name', e.target.value)} className={requiredDeptSelectClass('Fabrication Prepare Engnieer Name')}>
+                  <option value="">-- Select --</option>
+                  {DEPARTMENT_USER_OPTIONS.design.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={labelClass}>Door Details Sent Date</label>
+                <input type="date" value={deptFields['Door Details Sent Date'] || ''} onChange={e => handleDeptChange('Door Details Sent Date', e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label className={requiredDeptLabelClass('Door Details Prepare Engineer Name')}>Door Details Prepare Engineer {requiredMark}</label>
+                <select value={deptFields['Door Details Prepare Engineer Name'] || ''} onChange={e => handleDeptChange('Door Details Prepare Engineer Name', e.target.value)} className={requiredDeptSelectClass('Door Details Prepare Engineer Name')}>
+                  <option value="">-- Select --</option>
+                  {DEPARTMENT_USER_OPTIONS.design.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={labelClass}>EXECUTION FILE DATE</label>
+                <input type="date" value={deptFields['EXECUTION FILE DATE'] || deptFields['Execution File Date'] || ''} onChange={e => handleDeptChange('EXECUTION FILE DATE', e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label className={requiredDeptLabelClass('EXECUTION (PDF) PREPARED ENGINEER', ['Execution (PDF)'])}>EXECUTION (PDF) PREPARED ENGINEER {requiredMark}</label>
+                <select value={deptFields['EXECUTION (PDF) PREPARED ENGINEER'] || deptFields['Execution (PDF)'] || ''} onChange={e => handleDeptChange('EXECUTION (PDF) PREPARED ENGINEER', e.target.value)} className={requiredDeptSelectClass('EXECUTION (PDF) PREPARED ENGINEER', ['Execution (PDF)'])}>
+                  <option value="">-- Select --</option>
+                  {DEPARTMENT_USER_OPTIONS.design.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={labelClass}>AS BUILT SUBMISSION DATE</label>
+                <input type="date" value={deptFields['AS BUILT SUBMISSION DATE'] || deptFields['As Built Submission'] || ''} onChange={e => handleDeptChange('AS BUILT SUBMISSION DATE', e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label className={requiredDeptLabelClass('AS BUILT PREPARED BY ENGINEER (PRODUCTION)', ['As Built Prepared By'])}>AS BUILT PREPARED BY ENGINEER (PRODUCTION) {requiredMark}</label>
+                <select value={deptFields['AS BUILT PREPARED BY ENGINEER (PRODUCTION)'] || deptFields['As Built Prepared By'] || ''} onChange={e => handleDeptChange('AS BUILT PREPARED BY ENGINEER (PRODUCTION)', e.target.value)} className={requiredDeptSelectClass('AS BUILT PREPARED BY ENGINEER (PRODUCTION)', ['As Built Prepared By'])}>
+                  <option value="">-- Select --</option>
+                  {mergeCanonicalOptions(DEPARTMENT_USER_OPTIONS.production, ['MEET']).map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={requiredDeptLabelClass('AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN)', ['As Built (PDF) Prepared By'])}>AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN) {requiredMark}</label>
+                <select value={deptFields['AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN)'] || deptFields['As Built (PDF) Prepared By'] || ''} onChange={e => handleDeptChange('AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN)', e.target.value)} className={requiredDeptSelectClass('AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN)', ['As Built (PDF) Prepared By'])}>
+                  <option value="">-- Select --</option>
+                  {DEPARTMENT_USER_OPTIONS.design.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                </select>
+              </div>
+            </div>
+          </div>
         </div>
         )}
 
-        {(primaryDept === 'purchase' || showAllForms) && (
+        {(primaryDept === 'purchase' || (showAllForms && activeFormDept === 'purchase')) && (
           <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
             <div className="px-4 py-2.5 border-b border-slate-200 bg-purple-50">
               <h3 className="text-sm font-bold text-purple-900">Procurement Details</h3>
@@ -1240,7 +1365,7 @@ export default function NewJobForm() {
           </div>
         )}
 
-        {(primaryDept === 'mechanical' || showAllForms) && (
+        {(primaryDept === 'mechanical' || (showAllForms && activeFormDept === 'mechanical')) && (
           <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
             <div className="px-4 py-2.5 border-b border-slate-200 bg-amber-50">
               <h3 className="text-sm font-bold text-amber-900">Design - Mechanical</h3>
@@ -1294,70 +1419,6 @@ export default function NewJobForm() {
               <div><label className={labelClass}>Puchnig & Laser End</label><input type="date" value={deptFields['Puching & Laser End'] || ''} onChange={e => handleDeptChange('Puching & Laser End', e.target.value)} className={inputClass} /></div>
 
               <div className="col-span-full border-t border-orange-100 pt-4 mt-2">
-                <h4 className="text-sm font-bold text-orange-900 uppercase tracking-wide">Fabrication Details</h4>
-              </div>
-              
-              <div>
-                <label className={labelClass}>Fabrication Release Date</label>
-                <input type="date" value={deptFields['Fabrication Release Date'] || ''} onChange={e => handleDeptChange('Fabrication Release Date', e.target.value)} className={inputClass} />
-              </div>
-              <div>
-                <label className={labelClass}>Swati / Oursource Fabricator Name</label>
-                <select value={deptFields['Swati / Oursource Fabricator Name'] || deptFields['Swati / Outsource'] || ''} onChange={e => handleDeptChange('Swati / Oursource Fabricator Name', e.target.value)} className={selectClass}>
-                  <option value="">-- Select --</option>
-                  <option value="Swati">Swati</option>
-                  <option value="Outsource">Outsource</option>
-                </select>
-              </div>
-              <div>
-                <label className={requiredDeptLabelClass('Fabrication Prepare Engnieer Name')}>Fabrication Prepare Engnieer Name {requiredMark}</label>
-                <select value={deptFields['Fabrication Prepare Engnieer Name'] || ''} onChange={e => handleDeptChange('Fabrication Prepare Engnieer Name', e.target.value)} className={requiredDeptSelectClass('Fabrication Prepare Engnieer Name')}>
-                  <option value="">-- Select --</option>
-                  {DEPARTMENT_USER_OPTIONS.mechanical.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className={labelClass}>Door Details Sent Date</label>
-                <input type="date" value={deptFields['Door Details Sent Date'] || ''} onChange={e => handleDeptChange('Door Details Sent Date', e.target.value)} className={inputClass} />
-              </div>
-              <div>
-                <label className={requiredDeptLabelClass('Door Details Prepare Engineer Name')}>Door Details Prepare Engineer {requiredMark}</label>
-                <select value={deptFields['Door Details Prepare Engineer Name'] || ''} onChange={e => handleDeptChange('Door Details Prepare Engineer Name', e.target.value)} className={requiredDeptSelectClass('Door Details Prepare Engineer Name')}>
-                  <option value="">-- Select --</option>
-                  {DEPARTMENT_USER_OPTIONS.mechanical.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className={labelClass}>EXECUTION FILE DATE</label>
-                <input type="date" value={deptFields['EXECUTION FILE DATE'] || deptFields['Execution File Date'] || ''} onChange={e => handleDeptChange('EXECUTION FILE DATE', e.target.value)} className={inputClass} />
-              </div>
-              <div>
-                <label className={requiredDeptLabelClass('EXECUTION (PDF) PREPARED ENGINEER', ['Execution (PDF)'])}>EXECUTION (PDF) PREPARED ENGINEER {requiredMark}</label>
-                <select value={deptFields['EXECUTION (PDF) PREPARED ENGINEER'] || deptFields['Execution (PDF)'] || ''} onChange={e => handleDeptChange('EXECUTION (PDF) PREPARED ENGINEER', e.target.value)} className={requiredDeptSelectClass('EXECUTION (PDF) PREPARED ENGINEER', ['Execution (PDF)'])}>
-                  <option value="">-- Select --</option>
-                  {DEPARTMENT_USER_OPTIONS.mechanical.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className={labelClass}>AS BUILT SUBMISSION DATE</label>
-                <input type="date" value={deptFields['AS BUILT SUBMISSION DATE'] || deptFields['As Built Submission'] || ''} onChange={e => handleDeptChange('AS BUILT SUBMISSION DATE', e.target.value)} className={inputClass} />
-              </div>
-              <div>
-                <label className={requiredDeptLabelClass('AS BUILT PREPARED BY ENGINEER (PRODUCTION)', ['As Built Prepared By'])}>AS BUILT PREPARED BY ENGINEER (PRODUCTION) {requiredMark}</label>
-                <select value={deptFields['AS BUILT PREPARED BY ENGINEER (PRODUCTION)'] || deptFields['As Built Prepared By'] || ''} onChange={e => handleDeptChange('AS BUILT PREPARED BY ENGINEER (PRODUCTION)', e.target.value)} className={requiredDeptSelectClass('AS BUILT PREPARED BY ENGINEER (PRODUCTION)', ['As Built Prepared By'])}>
-                  <option value="">-- Select --</option>
-                  {DEPARTMENT_USER_OPTIONS.production.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className={requiredDeptLabelClass('AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN)', ['As Built (PDF) Prepared By'])}>AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN) {requiredMark}</label>
-                <select value={deptFields['AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN)'] || deptFields['As Built (PDF) Prepared By'] || ''} onChange={e => handleDeptChange('AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN)', e.target.value)} className={requiredDeptSelectClass('AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN)', ['As Built (PDF) Prepared By'])}>
-                  <option value="">-- Select --</option>
-                  {DEPARTMENT_USER_OPTIONS.mechanical.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                </select>
-              </div>
-
-              <div className="col-span-full border-t border-orange-100 pt-4 mt-2">
                 <h4 className="text-sm font-bold text-orange-900 uppercase tracking-wide">Fabrication</h4>
               </div>
 
@@ -1380,10 +1441,6 @@ export default function NewJobForm() {
                 </select>
               </div>
               <div><label className={labelClass}>Release to Painting</label><input type="date" value={deptFields['Release to Painting'] || ''} onChange={e => handleDeptChange('Release to Painting', e.target.value)} className={inputClass} /></div>
-
-              <div className="col-span-full border-t border-orange-100 pt-4 mt-2">
-                <h4 className="text-sm font-bold text-orange-900 uppercase tracking-wide">Painting & Assembly</h4>
-              </div>
 
               <div><label className={labelClass}>Recived to painting</label><input type="date" value={deptFields['Recived to painting'] || ''} onChange={e => handleDeptChange('Recived to painting', e.target.value)} className={inputClass} /></div>
               <div>
@@ -1413,7 +1470,7 @@ export default function NewJobForm() {
           </div>
         )}
 
-        {(primaryDept === 'production' || primaryDept === 'dispatch' || primaryDept === 'qc' || showAllForms) && (
+        {(primaryDept === 'production' || primaryDept === 'dispatch' || primaryDept === 'qc' || (showAllForms && activeFormDept === 'production')) && (
           <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden space-y-4">
             <div className="px-4 py-2.5 border-b border-slate-200 bg-emerald-50">
               <h3 className="text-sm font-bold text-emerald-900">Production, QC & Dispatch Details</h3>

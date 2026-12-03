@@ -1,0 +1,138 @@
+import { History, X } from 'lucide-react';
+
+export function ActivityEventItem({ evt }) {
+  const isHandover =
+    evt.type === 'HANDOVER' ||
+    evt.action === 'JOB_HANDED_OVER' ||
+    evt.action === 'HANDOVER_SUBMITTED';
+  const actionLabel = isHandover
+    ? 'Job Handed Over'
+    : (evt.action || evt.handover_type || 'Updated').replace(/_/g, ' ');
+  const senderName = evt.senderName || evt.updated_by || evt.performed_by || evt.performedBy || '';
+  const senderDeptRaw = evt.senderDepartment || evt.fromDepartment || evt.department || '';
+  const senderDept = senderDeptRaw
+    ? senderDeptRaw.charAt(0).toUpperCase() + senderDeptRaw.slice(1)
+    : '';
+  const receiverName = evt.receiverName || evt.responsibleEnggName || '';
+  const toDeptRaw = evt.toDepartment || '';
+  const toDept = toDeptRaw
+    ? toDeptRaw.charAt(0).toUpperCase() + toDeptRaw.slice(1)
+    : '';
+  const transferLine = isHandover && senderName
+    ? `${senderName}${senderDept ? ` (${senderDept})` : ''}${
+        receiverName || toDept
+          ? ` → ${receiverName || 'Team'}${toDept ? ` (${toDept})` : ''}`
+          : ''
+      }`
+    : '';
+  const detailText =
+    evt.notes ||
+    (evt.newValue?.field ? `${evt.newValue.field}: ${evt.newValue.value || '—'}` : '') ||
+    (evt.toDepartment ? `To ${evt.toDepartment}` : '') ||
+    evt.reason ||
+    '';
+  const ts = evt.timestamp || evt.created_at;
+
+  return (
+    <li className="pb-2.5 border-b border-slate-100 last:border-b-0 last:pb-0 space-y-1 text-[11px]">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+          <span className="text-slate-900 font-bold truncate" title={actionLabel}>
+            • {actionLabel}
+          </span>
+          {isHandover && evt.status && (
+            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20 shrink-0">
+              {evt.status}
+            </span>
+          )}
+        </div>
+        <span className="text-slate-400 shrink-0 whitespace-nowrap text-[10px]">
+          {ts
+            ? new Date(ts).toLocaleString('en-GB', {
+                day: 'numeric',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit'
+              })
+            : '—'}
+        </span>
+      </div>
+      {transferLine && (
+        <p className="text-[11px] font-semibold text-slate-800 pl-2.5 break-words">
+          {transferLine}
+        </p>
+      )}
+      {detailText && (
+        <p className="text-slate-600 pl-2.5 break-words">{detailText}</p>
+      )}
+      {!isHandover && senderName && (
+        <p className="text-[10px] text-slate-400 pl-2.5">By {senderName}</p>
+      )}
+    </li>
+  );
+}
+
+export default function ActivityHistoryModal({ isOpen, onClose, events = [], jobNo }) {
+  if (!isOpen) return null;
+
+  const displayJobNo = String(jobNo || '').replace(/^#+/, '').trim();
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[85vh] overflow-hidden flex flex-col">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-slate-200 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center shrink-0">
+              <History size={16} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                  Activity &amp; Updates History
+                </h3>
+                {displayJobNo && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20">
+                    Job #{displayJobNo}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                {events.length} chronological record{events.length === 1 ? '' : 's'} (newest first)
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer shrink-0"
+            aria-label="Close activity history"
+          >
+            <X size={17} />
+          </button>
+        </div>
+
+        <div className="p-4 sm:p-5 overflow-y-auto flex-1">
+          {events.length === 0 ? (
+            <p className="text-xs text-slate-400 text-center py-8">No activity recorded yet.</p>
+          ) : (
+            <ul className="space-y-3">
+              {events.map((evt, idx) => (
+                <ActivityEventItem key={`${evt.type || 'evt'}-${evt.id || idx}`} evt={evt} />
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

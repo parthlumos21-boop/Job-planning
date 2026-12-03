@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState, useRef, useMemo } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import {
@@ -14,12 +14,21 @@ import {
 import SimpleHandoverModal from './SimpleHandoverModal';
 import DocumentPreviewModal from '../components/DocumentPreviewModal';
 import UserJobDetail from './UserJobDetail';
-import { isMarketingUser } from '../config/marketingFormConfig';
+import {
+  isMarketingUser,
+  DEFAULT_MARKETING_REQUIRED_FIELDS,
+  getMissingMarketingFields
+} from '../config/marketingFormConfig';
 import { jsPDF } from 'jspdf';
 import 'jspdf-autotable';
 import JobHeaderBar from './components/job-detail/JobHeaderBar';
 import JobWorkflowTracker from './components/job-detail/JobWorkflowTracker';
 import CoreCommercialSpecs from './components/job-detail/CoreCommercialSpecs';
+import RegisterFieldEditor from './components/job-detail/RegisterFieldEditor';
+import ElectricalDesignPanel from './components/job-detail/ElectricalDesignPanel';
+import { getDepartmentRegisters } from './components/job-detail/jobDetailConfig';
+import HandoverInfoBar from './components/job-detail/HandoverInfoBar';
+import ActivityHistoryModal, { ActivityEventItem } from './components/job-detail/ActivityHistoryModal';
 
 const safeFileName = (name) => String(name || '').replace(/[^a-z0-9]/gi, '_').toLowerCase();
 
@@ -27,8 +36,10 @@ export default function JobDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const [job, setJob] = useState(null);
+  const [marketingRequiredFields, setMarketingRequiredFields] = useState(DEFAULT_MARKETING_REQUIRED_FIELDS);
   const [loading, setLoading] = useState(true);
   const [errorState, setErrorState] = useState(null);
   const [timelineData, setTimelineData] = useState({ events: [], stageDurations: {} });
@@ -43,6 +54,7 @@ export default function JobDetail() {
     releaseOpen: false
   });
   const [simpleHandoverOpen, setSimpleHandoverOpen] = useState(false);
+  const [activityModalOpen, setActivityModalOpen] = useState(false);
   const quickUploadRef = useRef(null);
 
   const role = (user?.role || '').toLowerCase();
@@ -50,10 +62,68 @@ export default function JobDetail() {
   const isKeval = username === 'keval v shah' || username === 'keval' || username === 'kevalvshah';
   const isAdmin = role === 'admin' || role === 'executive' || role === 'superadmin' || isKeval;
 
+  const activeDeptKey = useMemo(() => {
+    const paramDept = (searchParams.get('department') || '').trim();
+    const userDept = !isAdmin && Array.isArray(user?.departments) && user.departments.length > 0
+      ? String(user.departments[0] || '').trim()
+      : '';
+    const raw = (paramDept || userDept || job?.currentDepartment || '').trim().toLowerCase();
+    if (!raw) return 'marketing';
+    if (raw.includes('market')) return 'marketing';
+    if (raw.includes('mech')) return 'mechanical';
+    if (raw.includes('elect') || raw.includes('design')) return 'design';
+    if (raw.includes('purch') || raw.includes('proc')) return 'purchase';
+    if (raw.includes('prod') || raw.includes('qc')) return 'production';
+    if (raw.includes('disp')) return 'dispatch';
+    return raw;
+  }, [searchParams, isAdmin, user?.departments, job?.currentDepartment]);
+
+  useEffect(() => {
+    if (activeDeptKey !== 'marketing') return;
+    let cancelled = false;
+    api.get('/departments/marketing/required-fields')
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.data?.fields) && res.data.fields.length > 0) {
+          setMarketingRequiredFields(res.data.fields);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeDeptKey]);
+
+  const missingMarketingFields = useMemo(() => {
+    if (activeDeptKey !== 'marketing' || !job) return [];
+    return getMissingMarketingFields(job, marketingRequiredFields);
+  }, [activeDeptKey, job, marketingRequiredFields]);
+
+  const handleOpenHandover = () => {
+    if (activeDeptKey === 'marketing' && missingMarketingFields.length > 0) {
+      setModalState(prev => ({ ...prev, clarificationOpen: true }));
+      return;
+    }
+    setSimpleHandoverOpen(true);
+  };
+
   const [viewMode, setViewMode] = useState('admin');
 
   const isStrictMarketingUser = isMarketingUser(user) && !isAdmin;
   const canEditMarketing = isAdmin || user?.departments?.includes('marketing') || isStrictMarketingUser;
+  const canEditMechanical = isAdmin || (user?.departments || []).some(d => String(d).toLowerCase().includes('mech'));
+  const canEditDesign = isAdmin || (user?.departments || []).some(d => {
+    const s = String(d).toLowerCase();
+    return s.includes('elect') || (s.includes('design') && !s.includes('mech'));
+  });
+  const canEditProduction = isAdmin || (user?.departments || []).some(d => {
+    const s = String(d).toLowerCase();
+    return s.includes('prod') || s.includes('qc') || s.includes('disp');
+  });
+  const canEditPurchase = isAdmin || (user?.departments || []).some(d => {
+    const s = String(d).toLowerCase();
+    return s.includes('purch') || s.includes('proc');
+  });
+  const mechanicalRegisters = useMemo(() => getDepartmentRegisters('mechanical'), []);
+  const productionRegisters = useMemo(() => getDepartmentRegisters('production'), []);
+  const purchaseRegisters = useMemo(() => getDepartmentRegisters('purchase'), []);
 
   const fetchJob = async () => {
     try {
@@ -140,6 +210,9 @@ export default function JobDetail() {
 
       return updated;
     });
+    setTimeout(() => {
+      fetchTimeline();
+    }, 450);
   };
 
   const handleStartPlanning = async () => {
@@ -312,8 +385,19 @@ export default function JobDetail() {
         onDownloadPDF={downloadProgressPDF}
       />
 
-      {/* 2. 6-STAGE WORKFLOW PROGRESS TRACKER */}
-      <JobWorkflowTracker currentStage={currentStage} />
+      {/* 2. 4-STEP CONNECTED DEPARTMENT WORKFLOW TRACKER */}
+      <JobWorkflowTracker
+        currentStage={currentStage}
+        job={job}
+        isAdmin={isAdmin}
+        user={user}
+        onJobUpdated={handleJobUpdated}
+        onOpenHandover={handleOpenHandover}
+        missingMarketingFields={missingMarketingFields}
+      />
+
+      {/* 2B. HANDOVER INFORMATION (3-COLUMN SUMMARY) */}
+      <HandoverInfoBar job={job} activeDepartment={activeDeptKey} />
 
       {/* CONTEXT BANNERS */}
       {job.currentWaitingReason && (
@@ -347,15 +431,101 @@ export default function JobDetail() {
         </div>
       )}
 
-      {/* 2. UPPER 2-COLUMN GRID: CORE SPECS (LEFT) + SUMMARY / QUICK ACTIONS / ACTIVITY (RIGHT) */}
+      {/* 2. UPPER 2-COLUMN GRID: PRIMARY SPECS / MECHANICAL REGISTERS (LEFT) + SUMMARY / QUICK ACTIONS / ACTIVITY (RIGHT) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Left: Core Job & Commercial Specifications */}
+        {/* Left: Design - Mechanical when viewing Mechanical, else Core Job & Commercial Specifications */}
         <section className="lg:col-span-8 bg-white rounded-xl border border-slate-200 shadow-2xs p-4 sm:p-5 min-w-0">
-          <CoreCommercialSpecs
-            job={job}
-            canEdit={canEditMarketing}
-            onJobUpdated={handleJobUpdated}
-          />
+          {activeDeptKey === 'mechanical' ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Design - Mechanical
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Auto-saves on edit • Press Enter to move to next field
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {mechanicalRegisters.map((reg) => (
+                  <RegisterFieldEditor
+                    key={reg.key}
+                    job={job}
+                    department="mechanical"
+                    registerName={reg.name}
+                    fields={reg.fields}
+                    canEdit={canEditMechanical}
+                    onJobUpdated={handleJobUpdated}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : activeDeptKey === 'design' ? (
+            <ElectricalDesignPanel
+              job={job}
+              canEdit={canEditDesign}
+              onJobUpdated={handleJobUpdated}
+            />
+          ) : activeDeptKey === 'production' ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Production &amp; QC &amp; Dispatch
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Hover to edit • Auto-saves on change • Press Enter to move to next field
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {productionRegisters.map((reg) => (
+                  <RegisterFieldEditor
+                    key={reg.key}
+                    job={job}
+                    department="production"
+                    registerName={reg.name}
+                    fields={reg.fields}
+                    canEdit={canEditProduction}
+                    onJobUpdated={handleJobUpdated}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : activeDeptKey === 'purchase' ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Procurement Details
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Hover to edit • Auto-saves on change • Press Enter to move to next field
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-4">
+                {purchaseRegisters.map((reg) => (
+                  <RegisterFieldEditor
+                    key={reg.key}
+                    job={job}
+                    department="purchase"
+                    registerName={reg.name}
+                    fields={reg.fields}
+                    canEdit={canEditPurchase}
+                    onJobUpdated={handleJobUpdated}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : (
+            <CoreCommercialSpecs
+              job={job}
+              canEdit={canEditMarketing}
+              onJobUpdated={handleJobUpdated}
+            />
+          )}
         </section>
 
         {/* Right: Job Summary + Quick Actions + Activity & Updates */}
@@ -408,7 +578,7 @@ export default function JobDetail() {
 
               <button
                 type="button"
-                onClick={() => setSimpleHandoverOpen(true)}
+                onClick={handleOpenHandover}
                 className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#0000AA]/40 hover:bg-[#F0F0FF] text-slate-700 hover:text-[#0000AA] text-[11px] font-semibold transition-colors cursor-pointer"
               >
                 <ArrowRightLeft size={13} />
@@ -435,28 +605,34 @@ export default function JobDetail() {
 
           {/* Activity & Updates */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-2.5">
-            <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-              <History size={15} className="text-[#0000AA]" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Activity &amp; Updates</h3>
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+              <div className="flex items-center gap-2 min-w-0">
+                <History size={15} className="text-[#0000AA] shrink-0" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 truncate">
+                  Activity &amp; Updates
+                </h3>
+                {timelineData.events.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20 shrink-0">
+                    {timelineData.events.length}
+                  </span>
+                )}
+              </div>
+              {timelineData.events.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActivityModalOpen(true)}
+                  className="text-[11px] font-bold text-[#0000AA] hover:underline shrink-0 cursor-pointer"
+                >
+                  View All
+                </button>
+              )}
             </div>
             {timelineData.events.length === 0 ? (
               <p className="text-[11px] text-slate-400 py-1">Job created / planning pending.</p>
             ) : (
-              <ul className="space-y-2">
-                {timelineData.events.slice(0, 3).map((evt, idx) => (
-                  <li key={evt.id || idx} className="flex items-start justify-between gap-2 text-[11px]">
-                    <span className="text-slate-700 font-medium truncate">
-                      • {(evt.action || evt.handover_type || 'Updated').replace(/_/g, ' ')}
-                    </span>
-                    <span className="text-slate-400 shrink-0 whitespace-nowrap">
-                      {(evt.timestamp || evt.created_at)
-                        ? new Date(evt.timestamp || evt.created_at).toLocaleDateString('en-GB', {
-                            day: 'numeric',
-                            month: 'short'
-                          })
-                        : '—'}
-                    </span>
-                  </li>
+              <ul className="space-y-2.5">
+                {timelineData.events.slice(0, 5).map((evt, idx) => (
+                  <ActivityEventItem key={`${evt.type || 'evt'}-${evt.id || idx}`} evt={evt} />
                 ))}
               </ul>
             )}
@@ -489,6 +665,7 @@ export default function JobDetail() {
           isOpen={modalState.clarificationOpen}
           onClose={() => setModalState(prev => ({ ...prev, clarificationOpen: false }))}
           onSuccess={handleModalSuccess}
+          missingFields={activeDeptKey === 'marketing' ? missingMarketingFields : []}
         />
       )}
 
@@ -516,7 +693,10 @@ export default function JobDetail() {
           isOpen={simpleHandoverOpen}
           onClose={() => setSimpleHandoverOpen(false)}
           onSuccess={(updated) => {
-            setJob(prev => ({ ...prev, ...updated }));
+            const nextJob = updated?.job || updated;
+            if (nextJob && typeof nextJob === 'object') {
+              setJob(prev => ({ ...prev, ...nextJob }));
+            }
             fetchJob();
             fetchTimeline();
           }}
@@ -529,6 +709,13 @@ export default function JobDetail() {
           onClose={() => setPreviewFile(null)}
         />
       )}
+
+      <ActivityHistoryModal
+        isOpen={activityModalOpen}
+        onClose={() => setActivityModalOpen(false)}
+        events={timelineData.events}
+        jobNo={job?.jobNo || id}
+      />
     </div>
   );
 }

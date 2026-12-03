@@ -7,29 +7,53 @@ import {
   PANEL_NAME_OPTIONS,
   PANEL_TYPE_OPTIONS
 } from '../../jobDropdownOptions';
-import { ALL_DEPARTMENT_USER_OPTIONS, DEPARTMENT_USER_OPTIONS } from '../../departmentUserOptions';
+import {
+  ALL_DEPARTMENT_USER_OPTIONS,
+  DEPARTMENT_USER_OPTIONS,
+  mergeCanonicalOptions
+} from '../../departmentUserOptions';
 import api from '../../../services/api';
 import { getDeptFieldValue } from './jobDetailConfig';
 
 const isDateField = (fieldLabel) =>
-  /date|submission|received|release|complete|start|end|inspection|dispatch|packing/i.test(fieldLabel) ||
+  /date|submission|received|recived|release|complete|start|end|inspection|dispatch|packing/i.test(fieldLabel) ||
   /^Rev R\d+ PDF$/i.test(fieldLabel);
 
 const isDepartmentUserField = (field, label = '') => {
   const key = `${field} ${label}`.toLowerCase();
   const isPersonField =
-    /(engg|engineer|person|peson|fitter|fiter|wireman|fabricator|painter|assembler|prepared by|done by|checked by)/.test(key) &&
+    /(engg|engineer|person|peson|fitter|fiter|wireman|fabricator|fabrication|painter|assembler|asembley|prepare|prepared by|done by|checked by|cheked)/.test(key) &&
     !key.includes('panel name') &&
-    !key.includes('name of panel');
+    !key.includes('name of panel') &&
+    !key.includes('date');
   return field === 'responsibleEnggName' || isPersonField;
 };
 
-const optionsForField = (field, label) => {
+const mergeUniqueOptions = (primary = [], secondary = []) =>
+  mergeCanonicalOptions(primary, secondary);
+
+const optionsForField = (field, label, department = '', dynamicUsers = {}) => {
   if (field === 'clientName' || field === 'Customer Name') return CUSTOMER_NAME_OPTIONS;
   if (field === 'panelName' || field === 'Name of Panel') return PANEL_NAME_OPTIONS;
   if (field === 'typeOfIndustries' || field === 'Type of Industries') return INDUSTRY_OPTIONS;
   if (field === 'typeOfPanel') return PANEL_TYPE_OPTIONS;
+  if (field === 'Project Complexity' || field === 'complexity') return ['low', 'medium', 'high', 'critical'];
   if (field === 'responsibleEnggName' || field === 'Responsible Engg. Name') return DEPARTMENT_USER_OPTIONS.marketing;
+  if (department === 'mechanical') {
+    if (field === 'Swati / Oursource Fabricator Name') return ['Swati', 'Outsource'];
+    if (field === 'Name of Fabricator' || field === 'AS BUILT PREPARED BY ENGINEER (PRODUCTION)') {
+      return mergeUniqueOptions(dynamicUsers.production, DEPARTMENT_USER_OPTIONS.production);
+    }
+    if (isDepartmentUserField(field, label)) {
+      return mergeUniqueOptions(dynamicUsers.mechanical, DEPARTMENT_USER_OPTIONS.mechanical);
+    }
+  }
+  if (department === 'production') {
+    if (field === 'Inspection Result (Ok/Not-Ok)') return ['Ok', 'Not-Ok'];
+    if (isDepartmentUserField(field, label)) {
+      return mergeUniqueOptions(dynamicUsers.production, DEPARTMENT_USER_OPTIONS.production);
+    }
+  }
   if (isDepartmentUserField(field, label)) return ALL_DEPARTMENT_USER_OPTIONS;
   return null;
 };
@@ -57,6 +81,28 @@ export default function RegisterFieldEditor({
   const [draftValues, setDraftValues] = useState({});
   const [savingField, setSavingField] = useState(null);
   const [savedField, setSavedField] = useState(null);
+  const [dynamicUsers, setDynamicUsers] = useState({ mechanical: [], production: [] });
+
+  useEffect(() => {
+    if (department !== 'mechanical' && department !== 'production') return;
+    let cancelled = false;
+    Promise.allSettled([
+      department === 'mechanical' ? api.get('/users?department=mechanical') : Promise.resolve({ data: [] }),
+      api.get('/users?department=production')
+    ]).then(([mechRes, prodRes]) => {
+      if (cancelled) return;
+      const toNames = (res) => {
+        if (res.status !== 'fulfilled') return [];
+        const list = Array.isArray(res.value.data) ? res.value.data : (res.value.data?.users || []);
+        return list.map((u) => u?.name || u?.username).filter(Boolean);
+      };
+      setDynamicUsers({
+        mechanical: toNames(mechRes),
+        production: toNames(prodRes)
+      });
+    });
+    return () => { cancelled = true; };
+  }, [department]);
 
   // Reset edit mode when switching registers or departments
   useEffect(() => {
@@ -102,14 +148,38 @@ export default function RegisterFieldEditor({
     setEditingField(f.field);
   };
 
-  const handleCancelSingleEdit = () => {
-    setEditingField(null);
+  const handleCancelSingleEdit = (fieldName = null) => {
+    if (fieldName) {
+      setEditingField(curr => (curr === fieldName ? null : curr));
+    } else {
+      setEditingField(null);
+    }
   };
 
-  const saveSingleField = async (f, nextVal) => {
+  const advanceToNextDeptField = (currentField) => {
+    if (department !== 'mechanical' && department !== 'production' && department !== 'purchase') {
+      setEditingField(null);
+      return;
+    }
+    const idx = fields.findIndex(item => item.field === currentField.field);
+    const nextField = idx >= 0 && idx + 1 < fields.length ? fields[idx + 1] : null;
+    if (nextField) {
+      const nextVal = getDeptFieldValue(job, department, nextField.field);
+      setDraftValues(prev => ({ ...prev, [nextField.field]: nextVal }));
+      setEditingField(nextField.field);
+    } else {
+      setEditingField(null);
+    }
+  };
+
+  const saveSingleField = async (f, nextVal, advanceOnSave = false) => {
     const prev = String(getDeptFieldValue(job, department, f.field) ?? '');
     const next = String(nextVal ?? '');
-    setEditingField(null);
+    if (advanceOnSave) {
+      advanceToNextDeptField(f);
+    } else {
+      setEditingField(curr => (curr === f.field ? null : curr));
+    }
     if (prev === next) return;
 
     try {
@@ -129,22 +199,28 @@ export default function RegisterFieldEditor({
 
   const renderControl = (f) => {
     const val = draftValues[f.field] ?? '';
-    const options = optionsForField(f.field, f.label);
+    const options = optionsForField(f.field, f.label, department, dynamicUsers);
     const isDate = isDateField(f.label);
 
     if (options) {
       return (
         <select
+          key={f.field}
           autoFocus
           value={val}
           onChange={(e) => {
             const nextVal = e.target.value;
             setDraftValues(prev => ({ ...prev, [f.field]: nextVal }));
-            saveSingleField(f, nextVal);
+            saveSingleField(f, nextVal, false);
           }}
-          onBlur={handleCancelSingleEdit}
+          onBlur={() => handleCancelSingleEdit(f.field)}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') handleCancelSingleEdit();
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              saveSingleField(f, e.currentTarget.value, department === 'mechanical' || department === 'production' || department === 'purchase');
+            } else if (e.key === 'Escape') {
+              handleCancelSingleEdit();
+            }
           }}
           className="w-full px-2.5 py-1.5 bg-white border border-[#0000AA]/40 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]"
         >
@@ -158,6 +234,7 @@ export default function RegisterFieldEditor({
 
     return (
       <input
+        key={f.field}
         autoFocus
         type={isDate ? 'date' : 'text'}
         value={val}
@@ -165,20 +242,20 @@ export default function RegisterFieldEditor({
           const nextVal = e.target.value;
           setDraftValues(prev => ({ ...prev, [f.field]: nextVal }));
           if (isDate) {
-            saveSingleField(f, nextVal);
+            saveSingleField(f, nextVal, false);
           }
         }}
         onBlur={(e) => {
           if (!isDate) {
-            saveSingleField(f, e.target.value);
+            saveSingleField(f, e.target.value, false);
           } else {
-            handleCancelSingleEdit();
+            handleCancelSingleEdit(f.field);
           }
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            saveSingleField(f, e.currentTarget.value);
+            saveSingleField(f, e.currentTarget.value, department === 'mechanical' || department === 'production');
           } else if (e.key === 'Escape') {
             e.preventDefault();
             handleCancelSingleEdit();

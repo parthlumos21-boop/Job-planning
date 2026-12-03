@@ -1,45 +1,77 @@
-const uniqueNames = (values) => {
+const PERSON_NAME_ALIASES = {
+  'jay pandya': 'Jay Pandya',
+  dishant: 'DISHANT PANCHAL',
+  disant: 'DISHANT PANCHAL',
+  'dishant panchal': 'DISHANT PANCHAL',
+  tejash: 'Tejas',
+  tejas: 'Tejas',
+  narendar: 'NARENDRA',
+  narendra: 'NARENDRA',
+  'vir vijay': 'VIRVIJAY',
+  virvijay: 'VIRVIJAY',
+  nirmal: 'NIRMAL'
+};
+
+export const isPlaceholderOrComboName = (value) => {
+  const cleaned = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return true;
+  const lower = cleaned.toLowerCase();
+  if (lower === 'n.a.' || lower === 'na' || lower === 'n/a' || lower === '-') return true;
+  return /[/&]/.test(cleaned);
+};
+
+export const normalizePersonName = (value) => {
+  const cleaned = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  return PERSON_NAME_ALIASES[cleaned.toLowerCase()] || cleaned;
+};
+
+export const mergeCanonicalOptions = (primary = [], secondary = [], { filterCombos = true } = {}) => {
   const seen = new Set();
-  return values.reduce((acc, value) => {
-    const name = String(value || '').trim();
-    if (!name) return acc;
-    const key = name.toLowerCase();
+  return [...primary, ...secondary].reduce((acc, value) => {
+    const raw = String(value || '').replace(/\s+/g, ' ').trim();
+    if (!raw) return acc;
+    if (filterCombos && isPlaceholderOrComboName(raw)) return acc;
+    const canonical = normalizePersonName(raw);
+    const key = canonical.toLowerCase();
     if (seen.has(key)) return acc;
     seen.add(key);
-    acc.push(name);
+    acc.push(canonical);
     return acc;
   }, []);
 };
 
+export const FABRICATOR_VENDOR_OPTIONS = [
+  'SWATI',
+  'VIRVIJAY',
+  'JAY BRAHMANI',
+  'JAY KHODIYAR',
+  'SSIPL'
+];
+
+const uniqueNames = (values) => mergeCanonicalOptions(values, [], { filterCombos: true });
+
 const RAW_DEPARTMENT_USER_OPTIONS = {
   marketing: [
-    'Atish', 'Bhavesh Prajapati', 'Hasmukh', 'Jagruti Parmar',
-    'Jay Pandya', 'Jigar Patel', 'Krunal Patel',
-    'Naim Vhora', 'Nita Bhavsar', 'Rajeshree Parmar',
-    'Tajammul Solkar', 'Vaibhavi Patel', 'Keval V Shah'
+    'Jay', 'HKC', 'Naim Vhora', 'Nita Bhavsar', 'Krunal Panel', 'Hasmukh',
+    'Jigar Patel', 'Krunal Patel', 'JAGRUTI PARMAR', 'Bhavesh prajapati',
+    'ATISH', 'Jay Pandya', 'Vaibhavi Patel', 'Tajammul Solkar', 'RAJESHREE PARMAR'
   ],
   design: [
-    'Aasif', 'Jaivik', 'Janak', 'Keyur', 'Kinjal',
-    'Meet', 'Prince', 'Rohit', 'Keval V Shah'
+    'ROHIT', 'JANAK', 'PRINCE', 'AASIF', 'JAIVIK', 'KEYUR', 'KINJAL', 'MEET'
   ],
   mechanical: [
-    'Bhim', 'Dishant Panchal', 'Hitesh',
-    'Keshav91', 'Khunit', 'Mahetab', 'Narendar', 'Nirmal',
-    'Paresh', 'Rameshbhai', 'Ravi', 'Sachin', 'Suresh',
-    'Virvijay', 'Keval V Shah'
+    'HITESH', 'MAHETAB', 'DISHANT PANCHAL'
   ],
-  purchase: [
-    'Swati Purchase', 'Swati Purchase 2', 'Purchase Admin', 'Keval V Shah'
-  ],
+  purchase: [],
   production: [
-    'Bhim', 'Chirag Panchal', 'Gore Lal', 'Imtyaz', 'Jagat Doriya',
-    'Jignesh', 'Kalu', 'Mahesh', 'MIT', 'Naval', 'Pandi Ji',
-    'Piyush Gajera', 'Praveen', 'Rajveer', 'Ravinder Kalu',
-    'Saurabh Nigam', 'Shailesh Chauhan',
-    'Shubham Pandey', 'Sushil', 'Tejas', 'Keval V Shah'
+    'Shailesh', 'MIT', 'Tejas', 'Rajveer', 'SHAILESH CHAUHAN', 'Bhim',
+    'Jagat Doriya', 'Gore lal', 'Imtyaz', 'Shubham pandey', 'SUSHIL',
+    'Mahesh', 'Jignesh', 'Pandi ji', 'SAURABH NIGAM', 'Chirag Panchal',
+    'NAVAL', 'PIYUSH GAJERA', 'Ravinder Kalu', 'Praveen', 'VIPUL'
   ],
   qcDispatch: [
-    'Swati QC', 'Prod Admin', 'MIT', 'Shailesh Chauhan', 'Tejas', 'Vipul', 'Keval V Shah'
+    'MIT', 'VIPUL', 'Tejas', 'Shailesh'
   ]
 };
 
@@ -68,7 +100,7 @@ export const departmentUsersForField = (row) => {
   }
 
   if (/as built prepared by engineer \(production\)|as built prepared by/.test(label)) {
-    return DEPARTMENT_USER_OPTIONS.production;
+    return uniqueNames([...DEPARTMENT_USER_OPTIONS.production, 'MEET']);
   }
 
   if (/as built\(pdf\) prepared by engineer \(design\)|as built pdf prepared by engineer \(design\)|as built \(pdf\) prepared by/.test(label)) {

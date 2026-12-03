@@ -1,12 +1,96 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
-import { useAuth } from '../context/AuthContext';
+import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
 import { DEPARTMENT_USER_OPTIONS } from './departmentUserOptions';
 import { cleanJobNo } from '../config/marketingFormConfig';
 import {
   X, Send, CheckCircle2, AlertCircle, Loader2, ArrowRightLeft,
-  Upload, FileText, CheckSquare, Clock, Calendar, UserCheck
+  Upload, FileText, FileSpreadsheet, Image as ImageIcon, Eye, Download
 } from 'lucide-react';
+import DocumentPreviewModal from '../components/DocumentPreviewModal';
+
+function getDocumentIcon(doc) {
+  const name = String(doc?.originalName || doc?.fileName || '').toLowerCase();
+  if (/\.(png|jpe?g|webp|gif|bmp|svg)$/.test(name)) {
+    return <ImageIcon size={14} className="text-[#0000AA] shrink-0" />;
+  }
+  if (/\.(xlsx?|csv)$/.test(name)) {
+    return <FileSpreadsheet size={14} className="text-emerald-600 shrink-0" />;
+  }
+  return <FileText size={14} className="text-[#0000AA] shrink-0" />;
+}
+
+const HANDOVER_DEPARTMENTS = [
+  ...TRACKED_DEPARTMENTS.map((d) => ({ key: d.key, label: d.label })),
+  { key: 'dispatch', label: 'Dispatch' }
+];
+
+function normalizeDeptKey(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return 'design';
+  if (s.includes('market')) return 'marketing';
+  if (s.includes('mech')) return 'mechanical';
+  if (s.includes('elect') || s.includes('design')) return 'design';
+  if (s.includes('purch') || s.includes('proc')) return 'purchase';
+  if (s.includes('disp')) return 'dispatch';
+  if (s.includes('prod') || s.includes('qc')) return 'production';
+  return s;
+}
+
+function getNextDepartmentKey(currentDept) {
+  const cur = normalizeDeptKey(currentDept);
+  const idx = HANDOVER_DEPARTMENTS.findIndex((d) => d.key === cur);
+  if (idx >= 0 && idx < HANDOVER_DEPARTMENTS.length - 1) {
+    return HANDOVER_DEPARTMENTS[idx + 1].key;
+  }
+  return 'design';
+}
+
+function buildDynamicTaskTemplate(deptKey, jobNo, panelName, clientName) {
+  const prefix = jobNo ? `${jobNo}: ` : '';
+  const context = [panelName, clientName].filter(Boolean).join(' — ');
+  const templates = {
+    marketing: {
+      title: `${prefix}Commercial & Specification Review`,
+      instructions: `Review customer specs and commercial terms${context ? ` for ${context}` : ''}.`
+    },
+    design: {
+      title: `${prefix}Electrical GA & Single Line Diagram`,
+      instructions: `Review specifications and prepare baseline electrical drawings${context ? ` for ${context}` : ''}.`
+    },
+    mechanical: {
+      title: `${prefix}3D Enclosure & Busbar Routing Layout`,
+      instructions: `Verify mechanical clearances, cutout dimensions, and mounting details${context ? ` for ${context}` : ''}.`
+    },
+    purchase: {
+      title: `${prefix}BOM Verification & PO Processing`,
+      instructions: `Source switchgear and components as per approved BOM${context ? ` for ${context}` : ''}.`
+    },
+    production: {
+      title: `${prefix}Panel Fabrication, Wiring & QC Testing`,
+      instructions: `Assemble panel, complete wiring, and conduct routine QC testing${context ? ` for ${context}` : ''}.`
+    },
+    dispatch: {
+      title: `${prefix}Final Packing & Dispatch Clearance`,
+      instructions: `Verify packing list, inspection clearance, and dispatch schedule${context ? ` for ${context}` : ''}.`
+    }
+  };
+  return templates[deptKey] || templates.design;
+}
+
+function defaultTargetDate(job) {
+  const candidate = job?.stageDueDate || job?.deliveryDate || job?.plannedEndAt;
+  if (candidate) {
+    const d = new Date(candidate);
+    if (!isNaN(d.getTime())) {
+      return d.toISOString().split('T')[0];
+    }
+  }
+  const d = new Date();
+  d.setDate(d.getDate() + 3);
+  return d.toISOString().split('T')[0];
+}
 
 export default function SimpleHandoverModal({
   job,
@@ -14,109 +98,139 @@ export default function SimpleHandoverModal({
   onClose,
   onSuccess
 }) {
-  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
   const jobId = job?.id || job?.externalId || job?.external_id;
+  const jobNoDisplay = cleanJobNo(job?.jobNo || job?.job_no || '');
+  const panelDisplay = job?.panelName || job?.panel_name || '';
+  const customerDisplay = job?.clientName || job?.client_name || job?.customer || '';
+  const currentRespEngg = job?.responsibleEnggName || job?.responsible_engg_name || '';
+  const urlDeptParam = searchParams.get('department');
+  const fromDeptKey = normalizeDeptKey(urlDeptParam || job?.currentDepartment || job?.current_department || 'marketing');
+  const fromDeptLabel = HANDOVER_DEPARTMENTS.find((d) => d.key === fromDeptKey)?.label || fromDeptKey;
 
-  // Handover Target
-  const [targetDepartment, setTargetDepartment] = useState('design');
-  const [selectedEngineer, setSelectedEngineer] = useState(
-    job?.responsibleEnggName || job?.responsible_engg_name || ''
-  );
+  const [targetDepartment, setTargetDepartment] = useState(() => getNextDepartmentKey(fromDeptKey));
+  const [deptUsers, setDeptUsers] = useState([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [selectedEngineer, setSelectedEngineer] = useState(currentRespEngg);
   const [notes, setNotes] = useState('Technical package ready for receiving department review.');
 
-  // Documents State (pgAdmin 4 PostgreSQL job_documents)
+  // Documents State
   const [documents, setDocuments] = useState([]);
   const [selectedDocIds, setSelectedDocIds] = useState([]);
   const [docsLoading, setDocsLoading] = useState(false);
   const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState(null);
 
-  // New Task for Next Department
-  const defaultTargetDate = () => {
-    const d = new Date();
-    d.setDate(d.getDate() + 3);
-    return d.toISOString().split('T')[0];
-  };
-
+  // Task State
   const [includeTask, setIncludeTask] = useState(true);
-  const [taskTitle, setTaskTitle] = useState('Prepare Electrical GA & SLD');
+  const [taskTitle, setTaskTitle] = useState('');
   const [taskAssignedUser, setTaskAssignedUser] = useState('');
-  const [taskTargetDate, setTaskTargetDate] = useState(defaultTargetDate());
+  const [taskTargetDate, setTaskTargetDate] = useState(() => defaultTargetDate(job));
   const [taskEstimatedHours, setTaskEstimatedHours] = useState('8');
-  const [taskInstructions, setTaskInstructions] = useState('Review specifications and prepare baseline drawings.');
+  const [taskInstructions, setTaskInstructions] = useState('');
 
-  const normalizeDept = (d) => {
-    const s = (d || '').toLowerCase();
-    if (s.includes('market')) return 'marketing';
-    if (s.includes('mech')) return 'mechanical';
-    if (s.includes('elect') || s.includes('design')) return 'design';
-    if (s.includes('purch') || s.includes('proc')) return 'purchase';
-    if (s.includes('prod') || s.includes('qc') || s.includes('disp')) return 'production';
-    return s || 'design';
-  };
+  const targetDeptKey = normalizeDeptKey(targetDepartment);
 
-  const targetDeptKey = normalizeDept(targetDepartment);
-  const targetEngineers = Array.from(new Set([
-    ...(DEPARTMENT_USER_OPTIONS[targetDeptKey] || []),
-    'Keval V Shah'
-  ]));
-
-  // Auto-sync task title based on department selection
+  // Reset defaults when modal opens for a job
   useEffect(() => {
-    if (targetDeptKey === 'design') {
-      setTaskTitle('Prepare Electrical GA & Single Line Diagram');
-      setTaskInstructions('Review specifications and prepare baseline electrical drawings.');
-    } else if (targetDeptKey === 'mechanical') {
-      setTaskTitle('Prepare 3D Enclosure & Busbar Routing Layout');
-      setTaskInstructions('Verify mechanical clearances, cutout dimensions, and mounting detail.');
-    } else if (targetDeptKey === 'purchase') {
-      setTaskTitle('Bill of Materials Verification & PO Processing');
-      setTaskInstructions('Source major switchgear and components as per approved BOM.');
-    } else if (targetDeptKey === 'production') {
-      setTaskTitle('Panel Fabrication, Wiring & Routine QC Testing');
-      setTaskInstructions('Assemble panel, complete wiring, and conduct routine testing.');
+    if (!isOpen || !job) return;
+    setTargetDepartment(getNextDepartmentKey(job?.currentDepartment || job?.current_department));
+    setSelectedEngineer(job?.responsibleEnggName || job?.responsible_engg_name || '');
+    setTaskTargetDate(defaultTargetDate(job));
+    setError('');
+    setSuccess('');
+  }, [isOpen, job]);
+
+  // Dynamically fetch active users for target department
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+
+    async function loadDeptUsers() {
+      try {
+        setUsersLoading(true);
+        const res = await api.get(`/users?department=${targetDeptKey}`);
+        const raw = Array.isArray(res.data) ? res.data : (res.data?.users || []);
+        const names = raw
+          .map((u) => (u.name || u.username || '').trim())
+          .filter(Boolean);
+        if (active) {
+          const fallback = DEPARTMENT_USER_OPTIONS[targetDeptKey] || [];
+          const merged = Array.from(new Set([...names, ...(names.length === 0 ? fallback : [])]));
+          setDeptUsers(merged);
+        }
+      } catch {
+        if (active) {
+          setDeptUsers(DEPARTMENT_USER_OPTIONS[targetDeptKey] || []);
+        }
+      } finally {
+        if (active) setUsersLoading(false);
+      }
     }
-  }, [targetDepartment]);
 
-  // Auto-sync assigned user if empty
+    loadDeptUsers();
+    return () => {
+      active = false;
+    };
+  }, [isOpen, targetDeptKey]);
+
+  const engineerOptions = useMemo(() => {
+    const set = new Set(deptUsers);
+    if (currentRespEngg) set.add(currentRespEngg);
+    return Array.from(set);
+  }, [deptUsers, currentRespEngg]);
+
+  // Auto-select engineer if current selection is empty
   useEffect(() => {
-    if (!selectedEngineer && targetEngineers.length > 0) {
-      setSelectedEngineer(targetEngineers[0]);
+    if (!selectedEngineer && engineerOptions.length > 0) {
+      setSelectedEngineer(engineerOptions[0]);
     }
-  }, [targetDepartment]);
+  }, [engineerOptions, selectedEngineer]);
 
+  // Sync taskAssignedUser with selectedEngineer
   useEffect(() => {
-    if (!taskAssignedUser && selectedEngineer) {
+    if (selectedEngineer) {
       setTaskAssignedUser(selectedEngineer);
     }
   }, [selectedEngineer]);
 
-  // Load existing PostgreSQL documents for this job
-  const fetchDocuments = async () => {
-    if (!jobId) return;
-    try {
-      setDocsLoading(true);
-      const res = await api.get(`/jobs/${jobId}/documents`);
-      const fetched = res.data?.documents || [];
-      setDocuments(fetched);
-      setSelectedDocIds(fetched.map(d => d.id));
-    } catch (err) {
-      console.warn('Could not fetch job documents:', err);
-    } finally {
-      setDocsLoading(false);
-    }
-  };
-
+  // Dynamically build job-aware task defaults when target department or job changes
   useEffect(() => {
-    if (isOpen && jobId) {
-      fetchDocuments();
+    const tpl = buildDynamicTaskTemplate(targetDeptKey, jobNoDisplay, panelDisplay, customerDisplay);
+    setTaskTitle(tpl.title);
+    setTaskInstructions(tpl.instructions);
+  }, [targetDeptKey, jobNoDisplay, panelDisplay, customerDisplay]);
+
+  // Fetch job documents
+  useEffect(() => {
+    if (!isOpen || !jobId) return;
+    let active = true;
+
+    async function fetchDocuments() {
+      try {
+        setDocsLoading(true);
+        const res = await api.get(`/jobs/${jobId}/documents`);
+        if (!active) return;
+        const fetched = Array.isArray(res.data) ? res.data : (res.data?.documents || []);
+        setDocuments(fetched);
+        setSelectedDocIds(fetched.map((d) => d.id));
+      } catch (err) {
+        console.warn('Could not fetch job documents:', err);
+      } finally {
+        if (active) setDocsLoading(false);
+      }
     }
+
+    fetchDocuments();
+    return () => {
+      active = false;
+    };
   }, [isOpen, jobId]);
 
-  // Upload Document to PostgreSQL job_documents & disk
   const handleUploadDocument = async (e) => {
     const file = e.target.files?.[0];
     if (!file || !jobId) return;
@@ -127,23 +241,66 @@ export default function SimpleHandoverModal({
       const formData = new FormData();
       formData.append('file', file);
       formData.append('document_type', 'Specification Document');
-      formData.append('department', job?.currentDepartment || 'marketing');
+      formData.append('department', fromDeptKey);
 
       const res = await api.post(`/jobs/${jobId}/documents/upload`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
 
       if (res.data?.document) {
-        setDocuments(prev => [res.data.document, ...prev]);
-        setSelectedDocIds(prev => [res.data.document.id, ...prev]);
+        setDocuments((prev) => [res.data.document, ...prev]);
+        setSelectedDocIds((prev) => [res.data.document.id, ...prev]);
       }
     } catch (err) {
       console.error('Failed to upload document:', err);
-      setError(err.response?.data?.detail || 'Failed to upload document to PostgreSQL database.');
+      setError(err.response?.data?.detail || 'Failed to upload document.');
     } finally {
       setUploadingDoc(false);
       e.target.value = '';
     }
+  };
+
+  const toggleDocSelection = (docId) => {
+    setSelectedDocIds((prev) =>
+      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
+    );
+  };
+
+  const handlePreviewDoc = (e, doc) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setPreviewDoc({
+      originalName: doc.originalName || doc.fileName || `Document #${doc.id}`,
+      url: doc.staticUrl || doc.fileUrl || '',
+      size: doc.fileSizeKb ? doc.fileSizeKb * 1024 : null
+    });
+  };
+
+  const handleDownloadDoc = async (e, doc) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      const res = await api.get(`/jobs/${jobId}/documents/${doc.id}/download`, {
+        responseType: 'blob'
+      });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', doc.originalName || doc.fileName || `document-${doc.id}`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Download failed:', err);
+      setError('Failed to download document.');
+    }
+  };
+
+  const handleCancelDoc = (e, docId) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSelectedDocIds((prev) => prev.filter((id) => id !== docId));
   };
 
   const handleSubmit = async (e) => {
@@ -153,18 +310,21 @@ export default function SimpleHandoverModal({
       setError('');
       setSuccess('');
 
-      const tasksPayload = includeTask && taskTitle.trim() ? [
-        {
-          taskName: taskTitle.trim(),
-          assignedUser: taskAssignedUser || selectedEngineer || 'Design Engineer',
-          targetDate: taskTargetDate,
-          estimatedEffort: parseFloat(taskEstimatedHours) || 8.0,
-          instructions: taskInstructions.trim()
-        }
-      ] : [];
+      const tasksPayload = includeTask && taskTitle.trim()
+        ? [
+            {
+              taskName: taskTitle.trim(),
+              assignedUser: taskAssignedUser || selectedEngineer || currentRespEngg || '',
+              targetDate: taskTargetDate,
+              estimatedEffort: parseFloat(taskEstimatedHours) || 8.0,
+              instructions: taskInstructions.trim()
+            }
+          ]
+        : [];
 
       const res = await api.post(`/jobs/${jobId}/workflow/handover`, {
-        targetDepartment: targetDepartment,
+        fromDepartment: fromDeptKey,
+        targetDepartment,
         responsibleEngineer: selectedEngineer,
         handoverNote: notes.trim(),
         notes: notes.trim(),
@@ -172,7 +332,8 @@ export default function SimpleHandoverModal({
         tasks: tasksPayload
       });
 
-      setSuccess(`Job ${cleanJobNo(job?.jobNo || job?.job_no)} handed over to ${targetDepartment.toUpperCase()} successfully!`);
+      const targetLabel = HANDOVER_DEPARTMENTS.find((d) => d.key === targetDeptKey)?.label || targetDepartment;
+      setSuccess(`Job ${jobNoDisplay || jobId} handed over to ${targetLabel} successfully!`);
 
       if (onSuccess) {
         onSuccess(res.data);
@@ -181,7 +342,7 @@ export default function SimpleHandoverModal({
       setTimeout(() => {
         onClose();
         setSuccess('');
-      }, 1200);
+      }, 1000);
     } catch (err) {
       console.error('Handover failed:', err);
       setError(err.response?.data?.detail || 'Failed to submit handover. Please try again.');
@@ -190,40 +351,51 @@ export default function SimpleHandoverModal({
     }
   };
 
-  const jobNoDisplay = cleanJobNo(job?.jobNo || job?.job_no || 'JOB');
-  const panelDisplay = job?.panelName || job?.panel_name || 'Standard Panel';
-  const customerDisplay = job?.clientName || job?.client_name || job?.customer || 'Elite Electricals';
-  const currentRespEngg = job?.responsibleEnggName || job?.responsible_engg_name || selectedEngineer || 'Hasmukh';
-  const fromDeptDisplay = job?.currentDepartment || job?.current_department || 'Marketing';
+  if (!isOpen || !job) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full my-8 overflow-hidden">
-        {/* Header */}
-        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-blue-600 text-white">
-              <ArrowRightLeft size={16} />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+        {/* Sticky Modal Header + Compact Summary Strip */}
+        <div className="px-4 sm:px-6 py-3.5 bg-slate-50 border-b border-slate-200 shrink-0 space-y-2">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-1.5 rounded-lg bg-[#0000AA] text-white shrink-0">
+                <ArrowRightLeft size={15} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900 tracking-tight truncate">
+                  Handover to Next Department
+                </h3>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {jobNoDisplay || `Job #${jobId}`}
+                  {panelDisplay ? ` · ${panelDisplay}` : ''}
+                  {customerDisplay ? ` · ${customerDisplay}` : ''}
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-sm font-black text-slate-900 tracking-tight uppercase">
-                HANDOVER TO NEXT DEPARTMENT
-              </h3>
-              <p className="text-[11px] text-slate-500 font-medium">
-                Standardized multi-department handover with task instructions & selected documents
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer shrink-0"
+              aria-label="Close"
+            >
+              <X size={17} />
+            </button>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/50 transition-colors"
-          >
-            <X size={18} />
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 font-semibold">
+              From: {fromDeptLabel}
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-[#F0F0FF] border border-[#0000AA]/20 text-[#0000AA] font-semibold">
+              Resp. Engg: {currentRespEngg || 'Unassigned'}
+            </span>
+          </div>
         </div>
 
-        {/* Content Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
+        {/* Scrollable 2-Column Body */}
+        <form id="simple-handover-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2 font-medium">
               <AlertCircle size={15} className="shrink-0" />
@@ -232,296 +404,297 @@ export default function SimpleHandoverModal({
           )}
 
           {success && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2 font-bold animate-in fade-in">
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2 font-bold">
               <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
               <span>{success}</span>
             </div>
           )}
 
-          {/* SECTION 1: Job Readiness & Overview */}
-          <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/80 space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-black text-blue-600 uppercase tracking-wider">SECTION 1</span>
-                <div className="text-base font-black text-slate-900 tracking-tight">{jobNoDisplay}</div>
-                <div className="text-xs font-semibold text-slate-600">{panelDisplay}</div>
-              </div>
-              <div className="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-xs flex items-center gap-1.5">
-                <CheckCircle2 size={14} className="text-emerald-600" />
-                <span>Readiness: Ready for Handover</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3 pt-2 border-t border-slate-200/60 text-xs">
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Customer</span>
-                <span className="font-semibold text-slate-800">{customerDisplay}</span>
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">From Dept</span>
-                <span className="font-semibold text-slate-800 capitalize">{fromDeptDisplay}</span>
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Responsible Engg</span>
-                <span className="font-semibold text-slate-800">{currentRespEngg}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* SECTION 2: Target Department & Responsible Engineer */}
-          <div className="space-y-3">
-            <div className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center justify-between">
-              <span>Section 2: Destination & Owner</span>
-              <span className="text-[11px] text-slate-400 font-medium">Who receives this job</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Target Department
-                </label>
-                <select
-                  value={targetDepartment}
-                  onChange={(e) => setTargetDepartment(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                >
-                  <option value="design">Design - Electrical</option>
-                  <option value="mechanical">Design - Mechanical</option>
-                  <option value="purchase">Procurement</option>
-                  <option value="production">Production & QC & Dispatch</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Responsible Engineer
-                </label>
-                <select
-                  value={selectedEngineer}
-                  onChange={(e) => {
-                    setSelectedEngineer(e.target.value);
-                    if (!taskAssignedUser) setTaskAssignedUser(e.target.value);
-                  }}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                >
-                  <option value="">Select Engineer</option>
-                  {targetEngineers.map((eng, idx) => (
-                    <option key={`eng-${idx}`} value={eng}>{eng}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* SECTION 3: New Task for Receiving Department */}
-          <div className="p-4 bg-indigo-50/50 rounded-2xl border border-indigo-100 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="p-1 rounded-md bg-indigo-600 text-white">
-                  <CheckSquare size={13} />
-                </div>
-                <div>
-                  <span className="text-[10px] font-black text-indigo-700 uppercase tracking-wider block">SECTION 3</span>
-                  <span className="text-xs font-black text-slate-900">New Task for Receiving Department</span>
-                </div>
-              </div>
-              <label className="flex items-center gap-1.5 cursor-pointer text-xs font-bold text-indigo-700">
-                <input
-                  type="checkbox"
-                  checked={includeTask}
-                  onChange={(e) => setIncludeTask(e.target.checked)}
-                  className="rounded text-indigo-600 focus:ring-indigo-500"
-                />
-                <span>Attach Task</span>
-              </label>
-            </div>
-
-            {includeTask && (
-              <div className="space-y-3 pt-2">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block mb-1">
-                    Task Title *
-                  </label>
-                  <input
-                    type="text"
-                    value={taskTitle}
-                    onChange={(e) => setTaskTitle(e.target.value)}
-                    placeholder="e.g. Prepare Electrical GA Drawing & SLD"
-                    className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Left Column: Destination & Task */}
+            <div className="lg:col-span-7 space-y-4 min-w-0">
+              {/* Destination */}
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Destination &amp; Owner
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block mb-1">
-                      Assigned To
+                    <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                      Target Department
                     </label>
                     <select
-                      value={taskAssignedUser}
-                      onChange={(e) => setTaskAssignedUser(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                      value={targetDepartment}
+                      onChange={(e) => setTargetDepartment(e.target.value)}
+                      className="w-full h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA]"
                     >
-                      <option value="">{selectedEngineer || 'Assignee'}</option>
-                      {targetEngineers.map((eng, idx) => (
-                        <option key={`teng-${idx}`} value={eng}>{eng}</option>
+                      {HANDOVER_DEPARTMENTS.map((d) => (
+                        <option key={d.key} value={d.key}>
+                          {d.label}
+                        </option>
                       ))}
                     </select>
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block mb-1">
-                      Target Date
+                    <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                      Responsible Engineer {usersLoading ? '(Loading...)' : ''}
                     </label>
-                    <input
-                      type="date"
-                      value={taskTargetDate}
-                      onChange={(e) => setTaskTargetDate(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block mb-1">
-                      Est. Hours
-                    </label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0.5"
-                      value={taskEstimatedHours}
-                      onChange={(e) => setTaskEstimatedHours(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                    />
+                    <select
+                      value={selectedEngineer}
+                      onChange={(e) => setSelectedEngineer(e.target.value)}
+                      className="w-full h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA]"
+                    >
+                      <option value="">Select Engineer</option>
+                      {engineerOptions.map((eng) => (
+                        <option key={eng} value={eng}>
+                          {eng}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
+              </div>
 
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block mb-1">
-                    Task Instructions / Requirements
+              {/* Attach Task */}
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Task for Receiving Department
+                  </h4>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0000AA] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={includeTask}
+                      onChange={(e) => setIncludeTask(e.target.checked)}
+                      className="rounded border-slate-300 text-[#0000AA] focus:ring-[#0000AA]"
+                    />
+                    <span>Attach Task</span>
                   </label>
-                  <textarea
-                    rows={2}
-                    value={taskInstructions}
-                    onChange={(e) => setTaskInstructions(e.target.value)}
-                    placeholder="Provide detailed instructions for the receiving engineer..."
-                    className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 resize-none"
-                  />
                 </div>
-              </div>
-            )}
-          </div>
 
-          {/* SECTION 4: Documents (Checkboxes of existing job documents & upload) */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider block">SECTION 4</span>
-                <span className="text-xs font-black text-slate-900">Documents to Send to Receiving Department</span>
+                {includeTask && (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                        Task Title *
+                      </label>
+                      <input
+                        type="text"
+                        required={includeTask}
+                        value={taskTitle}
+                        onChange={(e) => setTaskTitle(e.target.value)}
+                        className="w-full h-9 px-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA]"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                          Assigned To
+                        </label>
+                        <select
+                          value={taskAssignedUser}
+                          onChange={(e) => setTaskAssignedUser(e.target.value)}
+                          className="w-full h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA]"
+                        >
+                          <option value="">Select User</option>
+                          {engineerOptions.map((u) => (
+                            <option key={u} value={u}>
+                              {u}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                          Target Date
+                        </label>
+                        <input
+                          type="date"
+                          value={taskTargetDate}
+                          onChange={(e) => setTaskTargetDate(e.target.value)}
+                          className="w-full h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                          Est. Hours
+                        </label>
+                        <input
+                          type="number"
+                          min="0.5"
+                          step="0.5"
+                          value={taskEstimatedHours}
+                          onChange={(e) => setTaskEstimatedHours(e.target.value)}
+                          className="w-full h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                        Instructions / Requirements
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={taskInstructions}
+                        onChange={(e) => setTaskInstructions(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] resize-none"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
-              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-all">
-                <Upload size={13} className={uploadingDoc ? 'animate-bounce' : ''} />
-                <span>{uploadingDoc ? 'Uploading...' : '+ Upload New Document'}</span>
-                <input
-                  type="file"
-                  onChange={handleUploadDocument}
-                  disabled={uploadingDoc}
-                  className="hidden"
-                />
-              </label>
             </div>
 
-            {docsLoading ? (
-              <div className="py-3 text-center text-xs text-slate-400 font-medium">
-                Loading PostgreSQL documents...
-              </div>
-            ) : documents.length === 0 ? (
-              <div className="py-3 px-4 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-400">
-                No documents uploaded yet. Click <strong>+ Upload New Document</strong> to attach specifications.
-              </div>
-            ) : (
-              <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                {documents.map((doc) => {
-                  const isChecked = selectedDocIds.includes(doc.id);
-                  return (
-                    <label
-                      key={doc.id}
-                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs cursor-pointer transition-all ${
-                        isChecked ? 'bg-blue-50/70 border-blue-300' : 'bg-slate-50 border-slate-200 opacity-70'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 truncate">
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => {
-                            setSelectedDocIds(prev =>
-                              prev.includes(doc.id) ? prev.filter(x => x !== doc.id) : [...prev, doc.id]
-                            );
-                          }}
-                          className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer"
-                        />
-                        <FileText size={15} className="text-blue-600 shrink-0" />
-                        <span className="font-semibold text-slate-800 truncate" title={doc.fileName || doc.file_name}>
-                          {doc.fileName || doc.file_name}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0 text-[11px] text-slate-500 font-medium">
-                        <span>{doc.fileSize ? `${Math.round(doc.fileSize / 1024)} KB` : ''}</span>
-                        <span className="px-1.5 py-0.5 rounded bg-white text-indigo-700 font-bold border border-slate-200">
-                          {doc.documentType || 'Doc'}
-                        </span>
-                      </div>
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+            {/* Right Column: Documents & Remarks */}
+            <div className="lg:col-span-5 space-y-4 min-w-0">
+              {/* Documents */}
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Documents ({selectedDocIds.length})
+                  </h4>
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] border border-[#0000AA]/20 text-[11px] font-semibold cursor-pointer transition-colors">
+                    {uploadingDoc ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
+                    <span>{uploadingDoc ? 'Uploading...' : '+ Upload Doc'}</span>
+                    <input
+                      type="file"
+                      className="hidden"
+                      onChange={handleUploadDocument}
+                      disabled={uploadingDoc}
+                    />
+                  </label>
+                </div>
 
-          {/* SECTION 5: Handover Note */}
-          <div className="space-y-1 pt-1 border-t border-slate-100">
-            <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              Handover Note / Remarks
-            </label>
-            <textarea
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Technical package ready for receiving department review..."
-              className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none"
-            />
-          </div>
+                {docsLoading ? (
+                  <div className="py-4 text-center text-xs text-slate-400">Loading documents...</div>
+                ) : documents.length === 0 ? (
+                  <div className="py-4 px-3 rounded-lg bg-slate-50 border border-dashed border-slate-200 text-center text-[11px] text-slate-400">
+                    No documents attached yet. Click <strong>+ Upload Doc</strong> to add specifications.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                    {documents.map((doc) => {
+                      const checked = selectedDocIds.includes(doc.id);
+                      const docName = doc.originalName || doc.fileName || `Document #${doc.id}`;
+                      return (
+                        <div
+                          key={doc.id}
+                          onClick={() => toggleDocSelection(doc.id)}
+                          className={`flex items-center justify-between gap-2 p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                            checked
+                              ? 'bg-[#F0F0FF]/70 border-[#0000AA]/30 text-slate-900'
+                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleDocSelection(doc.id)}
+                              onClick={(e) => e.stopPropagation()}
+                              className="rounded border-slate-300 text-[#0000AA] focus:ring-[#0000AA] shrink-0"
+                            />
+                            {getDocumentIcon(doc)}
+                            <span className="truncate font-medium" title={docName}>
+                              {docName}
+                            </span>
+                          </div>
 
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={loading}
-              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 transition-all"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white text-xs font-bold shadow-xs hover:shadow transition-all"
-            >
-              {loading ? (
-                <>
-                  <Loader2 size={14} className="animate-spin" />
-                  <span>Transferring...</span>
-                </>
-              ) : (
-                <>
-                  <Send size={14} />
-                  <span>Confirm Handover & Send Task</span>
-                </>
-              )}
-            </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => handlePreviewDoc(e, doc)}
+                              className="p-1 rounded-md text-slate-500 hover:text-[#0000AA] hover:bg-white transition-colors cursor-pointer"
+                              title="View"
+                              aria-label="View document"
+                            >
+                              <Eye size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleDownloadDoc(e, doc)}
+                              className="p-1 rounded-md text-slate-500 hover:text-[#0000AA] hover:bg-white transition-colors cursor-pointer"
+                              title="Download"
+                              aria-label="Download document"
+                            >
+                              <Download size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleCancelDoc(e, doc.id)}
+                              className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-white transition-colors cursor-pointer"
+                              title="Remove from handover"
+                              aria-label="Remove document"
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Handover Remarks */}
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-2">
+                <label className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
+                  Handover Note / Remarks
+                </label>
+                <textarea
+                  rows={4}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Technical package ready for receiving department review..."
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] resize-none"
+                />
+              </div>
+            </div>
           </div>
         </form>
+
+        {/* Sticky Modal Footer */}
+        <div className="px-4 sm:px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="simple-handover-form"
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0000AA] hover:bg-[#000088] disabled:bg-slate-300 text-white text-xs font-bold transition-colors cursor-pointer"
+          >
+            {loading ? (
+              <>
+                <Loader2 size={13} className="animate-spin" />
+                <span>Transferring...</span>
+              </>
+            ) : (
+              <>
+                <Send size={13} />
+                <span>Confirm Handover &amp; Send Task</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
+
+      {previewDoc && (
+        <DocumentPreviewModal
+          file={previewDoc}
+          onClose={() => setPreviewDoc(null)}
+        />
+      )}
     </div>
   );
 }

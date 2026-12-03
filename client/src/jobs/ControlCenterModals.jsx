@@ -679,7 +679,7 @@ export function ReassignOwnerModal({ job, isOpen, onClose, onSuccess }) {
 // ==========================================
 // 3. CLARIFICATION REQUEST MODAL
 // ==========================================
-export function ClarificationModal({ job, isOpen, onClose, onSuccess }) {
+export function ClarificationModal({ job, isOpen, onClose, onSuccess, missingFields = [] }) {
   const [category, setCategory] = useState(CLARIFICATION_CATEGORIES[0]);
   const [details, setDetails] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -688,10 +688,14 @@ export function ClarificationModal({ job, isOpen, onClose, onSuccess }) {
   useEffect(() => {
     if (isOpen) {
       setError('');
-      setDetails('');
+      if (Array.isArray(missingFields) && missingFields.length > 0) {
+        setDetails(`Request Clarification required before handover. Missing Marketing fields: ${missingFields.join(', ')}`);
+      } else {
+        setDetails('');
+      }
       setCategory(CLARIFICATION_CATEGORIES[0]);
     }
-  }, [isOpen]);
+  }, [isOpen, missingFields]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -720,82 +724,129 @@ export function ClarificationModal({ job, isOpen, onClose, onSuccess }) {
 
   if (!isOpen) return null;
 
+  const displayJobNo = String(job?.jobNo || '').replace(/^#+/, '').trim() || job?.id;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 bg-rose-50 border-b border-rose-100">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-rose-600 text-white shadow-sm">
-              <AlertCircle size={18} />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] overflow-hidden flex flex-col">
+        {/* Compact Header */}
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-slate-200 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-rose-600 text-white flex items-center justify-center shadow-xs shrink-0">
+              <AlertCircle size={16} />
             </div>
-            <div>
-              <h3 className="text-base font-bold text-rose-900">Request Clarification / Return Job</h3>
-              <p className="text-xs text-rose-700">Flag missing information or drawings for the responsible team</p>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                  Request Clarification / Return Job
+                </h3>
+                {displayJobNo && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20 shrink-0">
+                    Job #{displayJobNo}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                Flag missing information or drawings before handover
+              </p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-rose-400 hover:text-rose-700 hover:bg-rose-100 transition-colors">
-            <X size={18} />
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer shrink-0"
+            aria-label="Close modal"
+          >
+            <X size={17} />
           </button>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
-              {error}
+        {/* Scrollable Form Body */}
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto">
+            {Array.isArray(missingFields) && missingFields.length > 0 && (
+              <div className="p-3 rounded-xl bg-amber-50/90 border border-amber-200 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-amber-950">
+                    Missing Information Required Before Handover
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200 shrink-0">
+                    {missingFields.length} Missing
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {missingFields.map((fieldLabel) => (
+                    <span
+                      key={fieldLabel}
+                      className="px-2 py-0.5 rounded-md bg-white border border-amber-300 text-[11px] font-semibold text-rose-700"
+                    >
+                      {fieldLabel}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {error && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
+                <AlertCircle size={14} className="shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                Issue Category *
+              </label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:bg-white focus:border-[#0000AA] focus:ring-2 focus:ring-[#0000AA]/15"
+              >
+                {CLARIFICATION_CATEGORIES.map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
             </div>
-          )}
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Issue Category *
-            </label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-rose-500/20"
-            >
-              {CLARIFICATION_CATEGORIES.map(c => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                Detailed Query / Missing Item Specification *
+              </label>
+              <textarea
+                rows={3}
+                value={details}
+                onChange={(e) => setDetails(e.target.value)}
+                placeholder="State exactly what drawing, parameter, or commercial confirmation is missing before proceeding..."
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 outline-none focus:bg-white focus:border-[#0000AA] focus:ring-2 focus:ring-[#0000AA]/15 placeholder-slate-400 resize-y"
+              />
+            </div>
+
+            <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-500 font-medium">Responsible Engineer</span>
+              <span className="font-bold text-slate-800 truncate max-w-full">
+                {job?.responsibleEnggName || 'Department'}
+              </span>
+            </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Detailed Query / Missing Item Specification *
-            </label>
-            <textarea
-              rows={4}
-              value={details}
-              onChange={(e) => setDetails(e.target.value)}
-              placeholder="State exactly what drawing, parameter, or commercial confirmation is missing before planning can proceed..."
-              className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 outline-none focus:ring-2 focus:ring-rose-500/20 placeholder-slate-400"
-            />
-          </div>
-
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-            <strong>Target:</strong> Notification will be dispatched to Responsible Engineer: <strong>{job?.responsibleEnggName || 'Department'}</strong>.
-          </div>
-
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
+          {/* Sticky Footer Actions */}
+          <div className="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors"
+              className="w-full sm:w-auto px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs rounded-xl transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting || !details.trim()}
-              className="flex items-center gap-1.5 px-5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-md shadow-rose-500/20 transition-all"
+              className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-4 py-2 bg-[#0000AA] hover:bg-[#000088] disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
             >
               {submitting ? <Loader2 size={14} className="animate-spin" /> : <AlertCircle size={14} />}
-              <span>Submit Clarification Request →</span>
+              <span>Submit Clarification Request</span>
             </button>
           </div>
         </form>

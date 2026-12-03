@@ -3,15 +3,17 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from app.db.session import get_db
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_admin
 from app.models import Account, User
 from app.schemas import UserPayload
 from app.core.security import hash_password
+from scripts.sync_department_users import DEPARTMENT_USERS, DEFAULT_PASSWORD, make_email
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
 class CreateUserRequest(BaseModel):
     name: str
+    email: str | None = None
     departments: list[str] = []
     role: str = "user"
     createAccount: bool = True
@@ -56,6 +58,7 @@ async def get_users(
             "externalId": u.external_id or u.id,
             "name": clean_name,
             "username": clean_name,
+            "email": u.email or "",
             "departments": depts,
             "role": role,
             "password": pw if is_admin else "••••••••",
@@ -121,9 +124,12 @@ async def create_user(
     clean_depts = [d.strip().lower() for d in body.departments if d and d.strip()]
     plain_pw = body.password.strip() if body.password and body.password.strip() else "password123"
 
+    clean_email = (body.email or "").strip().lower() or make_email(clean_name)
+
     # Insert into users table
     new_user = User(
         name=clean_name,
+        email=clean_email,
         departments=clean_depts,
         password=plain_pw,
         is_active=True
@@ -154,6 +160,7 @@ async def create_user(
 
 class UpdateUserRequest(BaseModel):
     name: str | None = None
+    email: str | None = None
     departments: list[str] | None = None
     role: str | None = None
     password: str | None = None
@@ -237,6 +244,8 @@ async def update_user(
     old_name = u.name
     if body.name and body.name.strip():
         u.name = body.name.strip()
+    if body.email is not None:
+        u.email = body.email.strip().lower() or None
     if body.departments is not None:
         u.departments = [d.strip().lower() for d in body.departments if d and d.strip()]
     if body.password and body.password.strip():
@@ -293,12 +302,85 @@ async def update_user(
             "externalId": u.external_id or u.id,
             "name": u.name,
             "username": matching_acc.username if matching_acc else u.name.lower().replace(" ", ""),
+            "email": u.email or "",
             "departments": u.departments or [],
             "role": user_role,
             "password": u.password or (matching_acc.password if matching_acc else "password123"),
             "userType": "user",
             "uniqueKey": f"user_{u.id}_{u.name}"
         }
+    }
+
+@router.post("/sync-department-defaults")
+async def sync_department_defaults(
+    db: AsyncSession = Depends(get_db),
+    current_user: UserPayload = Depends(require_admin)
+):
+    hashed_pw = hash_password(DEFAULT_PASSWORD)
+    created_users = 0
+    updated_users = 0
+    created_accounts = 0
+
+    for dept, names in DEPARTMENT_USERS.items():
+        for raw_name in names:
+            name = raw_name.strip()
+            email = make_email(name)
+
+            u_stmt = select(User).where(func.lower(User.name) == name.lower())
+            u_res = await db.execute(u_stmt)
+            user_obj = u_res.scalars().first()
+
+            if not user_obj:
+                user_obj = User(
+                    name=name,
+                    email=email,
+                    departments=[dept],
+                    password=DEFAULT_PASSWORD,
+                    is_active=True,
+                )
+                db.add(user_obj)
+                await db.flush()
+                user_obj.external_id = user_obj.id
+                created_users += 1
+            else:
+                existing_depts = [d.lower() for d in (user_obj.departments or []) if d]
+                if dept not in existing_depts:
+                    existing_depts.append(dept)
+                    user_obj.departments = existing_depts
+                if not getattr(user_obj, "email", None):
+                    user_obj.email = email
+                updated_users += 1
+
+            acc_stmt = select(Account).where(func.lower(Account.username) == name.lower())
+            acc_res = await db.execute(acc_stmt)
+            acc_obj = acc_res.scalars().first()
+
+            if not acc_obj:
+                acc_obj = Account(
+                    username=name.lower(),
+                    email=email,
+                    password=DEFAULT_PASSWORD,
+                    hashed_password=hashed_pw,
+                    role="user",
+                    departments=[dept],
+                )
+                db.add(acc_obj)
+                created_accounts += 1
+            elif (acc_obj.role or "").lower() not in ("admin", "executive", "superadmin"):
+                acc_depts = [d.lower() for d in (acc_obj.departments or []) if d]
+                if dept not in acc_depts:
+                    acc_depts.append(dept)
+                    acc_obj.departments = acc_depts
+                if not getattr(acc_obj, "email", None):
+                    acc_obj.email = email
+
+    await db.commit()
+    return {
+        "success": True,
+        "createdUsers": created_users,
+        "updatedUsers": updated_users,
+        "createdAccounts": created_accounts,
+        "message": f"Synced {created_users} new and {updated_users} existing department users."
     }
 
 @router.delete("/{user_id}")

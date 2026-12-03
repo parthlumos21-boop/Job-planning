@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import api from '../services/api';
 import {
   Users, UserPlus, Search, X, CheckCircle2, AlertCircle,
-  Eye, EyeOff, Loader2, Check, Pencil, Trash2
+  Eye, EyeOff, Loader2, Check, Pencil, Trash2, RefreshCw, Mail
 } from 'lucide-react';
 
 const DEPT_DISPLAY_NAMES = {
@@ -16,11 +16,11 @@ const DEPT_DISPLAY_NAMES = {
 };
 
 const AVAILABLE_DEPTS_OPTIONS = [
-  { key: 'marketing', label: 'Marketing' },
-  { key: 'design', label: 'Design - Electrical' },
-  { key: 'mechanical', label: 'Design - Mechanical' },
-  { key: 'purchase', label: 'Procurement' },
-  { key: 'production', label: 'Production & QC & Dispatch' }
+  { key: 'marketing', label: 'Marketing', tabLabel: 'Marketing' },
+  { key: 'design', label: 'Electrical Design', tabLabel: 'Electrical Design' },
+  { key: 'mechanical', label: 'Mechanical Design', tabLabel: 'Mechanical Design' },
+  { key: 'purchase', label: 'Procurement', tabLabel: 'Procurement' },
+  { key: 'production', label: 'Production & QC & Dispatch', tabLabel: 'Production & QC' }
 ];
 
 const ITEMS_PER_PAGE = 12;
@@ -46,11 +46,13 @@ export default function UserManagementPage() {
 
   // Add / Edit user modal form fields
   const [newUserName, setNewUserName] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserDepts, setNewUserDepts] = useState(['marketing']);
   const [newUserRole, setNewUserRole] = useState('user');
   const [newUserCreateAccount, setNewUserCreateAccount] = useState(true);
   const [newUserPassword, setNewUserPassword] = useState('password123');
   const [showModalPassword, setShowModalPassword] = useState(false);
+  const [syncingUsers, setSyncingUsers] = useState(false);
 
   // Fetch users from backend
   const fetchUsers = async () => {
@@ -86,7 +88,15 @@ export default function UserManagementPage() {
   const filteredUsers = useMemo(() => {
     return usersList.filter(u => {
       const q = searchTerm.toLowerCase().trim();
-      const nameMatch = !q || (u.name || '').toLowerCase().includes(q) || (u.username || '').toLowerCase().includes(q);
+      const nameMatch =
+        !q ||
+        (u.name || '').toLowerCase().includes(q) ||
+        (u.username || '').toLowerCase().includes(q) ||
+        (u.email || '').toLowerCase().includes(q) ||
+        (u.departments || []).some(d => {
+          const dk = String(d || '').toLowerCase();
+          return dk.includes(q) || (DEPT_DISPLAY_NAMES[dk] || '').toLowerCase().includes(q);
+        });
       const deptMatch = deptFilter === 'all' || (u.departments || []).some(d => d.toLowerCase() === deptFilter.toLowerCase());
       return nameMatch && deptMatch;
     });
@@ -132,6 +142,7 @@ export default function UserManagementPage() {
   const handleOpenCreate = () => {
     setEditingUserId(null);
     setNewUserName('');
+    setNewUserEmail('');
     setNewUserDepts(['marketing']);
     setNewUserRole('user');
     setNewUserPassword('password123');
@@ -144,6 +155,7 @@ export default function UserManagementPage() {
   const handleOpenEdit = (user) => {
     setEditingUserId(user.id);
     setNewUserName(user.name || user.username || '');
+    setNewUserEmail(user.email || '');
     setNewUserDepts(user.departments && user.departments.length > 0 ? [...user.departments] : ['marketing']);
     setNewUserRole((user.role || 'user').toLowerCase());
     setNewUserPassword(user.password || 'password123');
@@ -190,6 +202,7 @@ export default function UserManagementPage() {
         setSubmittingUser(true);
         const res = await api.put(`/users/${editingUserId}`, {
           name: cleanName,
+          email: newUserEmail.trim(),
           departments: newUserDepts,
           role: newUserRole,
           password: newUserPassword || 'password123'
@@ -218,6 +231,7 @@ export default function UserManagementPage() {
       externalId: tempKey,
       name: cleanName,
       username: cleanName,
+      email: newUserEmail.trim(),
       departments: [...newUserDepts],
       role: newUserRole === 'admin' ? 'Admin' : 'User',
       password: newUserPassword || 'password123',
@@ -234,6 +248,7 @@ export default function UserManagementPage() {
 
     // Reset inputs
     setNewUserName('');
+    setNewUserEmail('');
     setNewUserDepts(['marketing']);
     setNewUserRole('user');
     setNewUserPassword('password123');
@@ -244,6 +259,7 @@ export default function UserManagementPage() {
       setSubmittingUser(true);
       const res = await api.post('/users', {
         name: cleanName,
+        email: newUserEmail.trim() || undefined,
         departments: newUserDepts,
         role: newUserRole,
         createAccount: newUserCreateAccount,
@@ -285,7 +301,30 @@ export default function UserManagementPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                setSyncingUsers(true);
+                setUserErrorMessage('');
+                const res = await api.post('/users/sync-department-defaults');
+                setUserSuccessMessage(res.data?.message || 'Department users synced!');
+                await fetchUsers();
+                setTimeout(() => setUserSuccessMessage(''), 5000);
+              } catch (err) {
+                setUserErrorMessage(err.response?.data?.detail || 'Failed to sync department users');
+              } finally {
+                setSyncingUsers(false);
+              }
+            }}
+            disabled={syncingUsers}
+            className="inline-flex items-center gap-1.5 bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] border border-[#0000AA]/25 font-semibold px-3.5 py-2 rounded-[7px] text-xs transition-all shrink-0 cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw size={14} className={syncingUsers ? 'animate-spin' : ''} />
+            <span>{syncingUsers ? 'Syncing...' : 'Sync Dept Users'}</span>
+          </button>
+
           <button
             onClick={handleOpenCreate}
             className="inline-flex items-center gap-2 bg-[#0000AA] hover:bg-[#000088] text-white font-semibold px-4 py-2 rounded-[7px] text-xs shadow-xs hover:shadow transition-all shrink-0 cursor-pointer"
@@ -342,7 +381,7 @@ export default function UserManagementPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+        <div className="flex flex-wrap items-center gap-1.5 pb-1 sm:pb-0">
           <button
             onClick={() => setDeptFilter('all')}
             className={`px-3 py-1.5 rounded-[7px] text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
@@ -363,7 +402,7 @@ export default function UserManagementPage() {
                   : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50'
               }`}
             >
-              {d.label.split(' - ')[0]} ({deptUserCounts[d.key] || 0})
+              {d.tabLabel || d.label} ({deptUserCounts[d.key] || 0})
             </button>
           ))}
         </div>
@@ -406,6 +445,12 @@ export default function UserManagementPage() {
                       <p className="text-xs text-slate-400 truncate">
                         @{user.username || user.name}
                       </p>
+                      {user.email && (
+                        <p className="text-[11px] text-[#0000AA] font-medium truncate inline-flex items-center gap-1 max-w-full" title={user.email}>
+                          <Mail size={10} className="shrink-0" />
+                          <span className="truncate">{user.email}</span>
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -564,6 +609,19 @@ export default function UserManagementPage() {
                   value={newUserName}
                   onChange={(e) => setNewUserName(e.target.value)}
                   className="w-full h-[38px] px-3 rounded-[7px] border border-slate-300 text-xs font-semibold text-slate-800 outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  Email ID (for Email Login)
+                </label>
+                <input
+                  type="email"
+                  placeholder="e.g. jay@swatiswitchgears.com"
+                  value={newUserEmail}
+                  onChange={(e) => setNewUserEmail(e.target.value)}
+                  className="w-full h-[38px] px-3 rounded-[7px] border border-slate-300 text-xs font-medium text-slate-800 outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA]"
                 />
               </div>
 

@@ -1,5 +1,9 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from app.db.session import engine
+from app.db.base import Base
+import app.models  # noqa: F401 - register all ORM models before create_all
 from app.api.v1.auth import router as auth_router
 from app.api.v1.departments import router as departments_router
 from app.api.v1.users import router as users_router
@@ -16,10 +20,17 @@ from app.api.v1.planning import router as planning_router
 from fastapi.staticfiles import StaticFiles
 import os
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield
+
 app = FastAPI(
     title="Job Planning & Tracking Register API",
     description="Python FastAPI + PostgreSQL backend for Job Planning & Tracking Register",
-    version="2.0.0"
+    version="2.0.0",
+    lifespan=lifespan
 )
 
 # Static Files for Uploads
