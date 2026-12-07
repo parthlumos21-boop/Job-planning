@@ -5,6 +5,7 @@ import api from '../../../services/api';
 import { TRACKED_DEPARTMENTS } from '../../../config/workflowConfig';
 import { DEPARTMENT_PROGRESS } from '../../jobProgress';
 import { WORKSPACE_DEPARTMENT_LABELS, getDeptFieldValue } from './jobDetailConfig';
+import { isMarketingUser } from '../../../config/marketingFormConfig';
 
 const PIPELINE_STEPS = [
   { key: 'incoming', label: 'Incoming Job', statusText: 'Incoming Job' },
@@ -53,11 +54,12 @@ export default function JobWorkflowTracker({
 
   const canAdvancePipeline = useMemo(() => {
     if (isAdmin) return true;
+    if (activeDeptKey === 'marketing' && isMarketingUser(user)) return true;
     const userDepts = (user?.departments || []).map((d) => normalizeDeptKey(d));
     if (userDepts.includes(activeDeptKey)) return true;
     if (activeDeptKey === 'dispatch' && userDepts.includes('production')) return true;
     return false;
-  }, [isAdmin, user?.departments, activeDeptKey]);
+  }, [isAdmin, user, activeDeptKey]);
 
   const fieldStats = useMemo(() => {
     const deptMeta = DEPARTMENT_PROGRESS.find((d) => d.key === activeDeptKey);
@@ -79,20 +81,44 @@ export default function JobWorkflowTracker({
     return 'Unassigned';
   }, [job, activeDeptKey]);
 
-  const hasMissingMarketing = activeDeptKey === 'marketing' && missingMarketingFields.length > 0;
+  const hasMissingRequired = missingMarketingFields.length > 0;
+  const isClarification =
+    String(job?.currentStage || '').toUpperCase() === 'NEEDS_CLARIFICATION' ||
+    String(job?.handoverStatus || '').toUpperCase() === 'RETURNED';
 
   const { activeStepIndex, allDone } = useMemo(() => {
+    const currentDeptKey = normalizeDeptKey(job?.currentDepartment);
+    const deptStatus = String(job?.departmentStatus?.[activeDeptKey] || '').trim().toLowerCase();
+    const hasHistoryArray = Array.isArray(job?.handoverHistory);
+    const handoverHistory = hasHistoryArray ? job.handoverHistory : [];
+    const hasForwardHistory = handoverHistory.some((h) => {
+      const senderDept = normalizeDeptKey(h?.senderDepartment || h?.fromDepartment);
+      const hType = String(h?.handoverType || 'FORWARD').trim().toUpperCase();
+      const hStatus = String(h?.status || '').trim().toUpperCase();
+      return (
+        senderDept === activeDeptKey &&
+        !['CLARIFICATION', 'RETURN', 'RETURNED'].includes(hType) &&
+        !['RETURNED', 'REJECTED', 'CLARIFICATION', 'CANCELLED'].includes(hStatus)
+      );
+    });
     const handoverConfirmedVal = getDeptFieldValue(job, activeDeptKey, 'handoverConfirmed');
-    const isHandoverConfirmed =
-      job?.handoverConfirmedDepartments?.[activeDeptKey] === true ||
-      handoverConfirmedVal === true ||
-      handoverConfirmedVal === 'true';
+    const isHandoverConfirmed = hasHistoryArray
+      ? (job?.handoverConfirmedDepartments?.[activeDeptKey] === true || hasForwardHistory)
+      : (
+          deptStatus === 'completed' ||
+          job?.handoverConfirmedDepartments?.[activeDeptKey] === true ||
+          handoverConfirmedVal === true ||
+          handoverConfirmedVal === 'true'
+        );
 
-    if (!hasMissingMarketing && isHandoverConfirmed) {
+    // A job still sitting in activeDeptKey without departmentStatus[activeDeptKey] === 'completed' is not completed yet
+    const blockedByCurrentDept = currentDeptKey === activeDeptKey && deptStatus !== 'completed';
+
+    if (!hasMissingRequired && !isClarification && !blockedByCurrentDept && isHandoverConfirmed) {
       return { activeStepIndex: 2, allDone: true };
     }
     return { activeStepIndex: 1, allDone: false };
-  }, [job, activeDeptKey, hasMissingMarketing]);
+  }, [job, activeDeptKey, hasMissingRequired, isClarification]);
 
   const statusBadgeText = allDone ? 'Completed' : 'Verify Job';
 
@@ -156,12 +182,14 @@ export default function JobWorkflowTracker({
           <span className="px-2 py-0.5 rounded-full font-semibold bg-slate-100 text-slate-700 border border-slate-200 truncate max-w-[180px]" title={assignedEngg}>
             Engg: {assignedEngg}
           </span>
-          {activeDeptKey === 'marketing' && missingMarketingFields.length > 0 && (
+          {missingMarketingFields.length > 0 && (
             <span
-              className="px-2 py-0.5 rounded-full font-bold bg-rose-50 text-rose-700 border border-rose-200"
+              className="px-2.5 py-0.5 rounded-full font-bold bg-rose-50 text-rose-700 border border-rose-200 max-w-full whitespace-normal break-words"
               title={`Missing: ${missingMarketingFields.join(', ')}`}
             >
-              {missingMarketingFields.length} Required Missing
+              {missingMarketingFields.length} Required Missing:{' '}
+              {missingMarketingFields.slice(0, 2).join(', ')}
+              {missingMarketingFields.length > 2 ? ` +${missingMarketingFields.length - 2} more` : ''}
             </span>
           )}
           {canAdvancePipeline && !allDone && (

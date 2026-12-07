@@ -7,6 +7,7 @@ import {
   mergeCanonicalOptions
 } from '../../departmentUserOptions';
 import { getDeptFieldValue } from './jobDetailConfig';
+import { isDepartmentFieldRequired } from '../../../config/departmentRequiredFields';
 
 const REVISION_TRACKS = [
   {
@@ -83,7 +84,7 @@ function normalizeDateInputValue(val) {
   return s;
 }
 
-export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated }) {
+export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated, requiredFields = [] }) {
   const containerRef = useRef(null);
   const [designUsers, setDesignUsers] = useState(DEPARTMENT_USER_OPTIONS.design || []);
   const [productionUsers, setProductionUsers] = useState(() =>
@@ -178,11 +179,14 @@ export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated }) {
     const isSaved = savedField === field;
     const selectOptions = type === 'select' ? getOptionsForType(optionsType, rawVal) : [];
 
+    const isReq = isDepartmentFieldRequired(field, requiredFields) || isDepartmentFieldRequired(label, requiredFields);
+
     return (
       <div key={field} className="space-y-1 min-w-0">
         <div className="flex items-center justify-between gap-1">
           <label className="block text-[11px] font-semibold text-slate-600 truncate" title={label}>
             {label}
+            {isReq && <span className="text-rose-600 ml-0.5" title="Required">*</span>}
           </label>
           {isSaving ? (
             <Loader2 size={11} className="animate-spin text-[#0000AA] shrink-0" />

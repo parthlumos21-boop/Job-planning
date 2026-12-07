@@ -3,9 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import {
   Briefcase, Inbox, Clock, CheckCircle2, AlertTriangle, UserX,
-  RefreshCw, PlusCircle, Search, X, ArrowUpDown, Eye,
+  RefreshCw, PlusCircle, Search, X, ArrowUpDown, Eye, ArrowRight,
   Activity, FileSpreadsheet, FileText, ChevronLeft, ChevronRight
 } from 'lucide-react';
+import DepartmentActivityModal, {
+  formatActivityTimestamp,
+  formatLoggedDuration,
+  formatRelativeTime
+} from './components/DepartmentActivityModal';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
@@ -118,6 +123,7 @@ export default function DepartmentDashboard({ departmentKey }) {
   const [activitiesLoading, setActivitiesLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
+  const [showActivityModal, setShowActivityModal] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [sortField, setSortField] = useState('createdAt');
@@ -357,36 +363,6 @@ export default function DepartmentDashboard({ departmentKey }) {
         </div>
       </div>
 
-      {/* 2. 6 Department-Specific KPI Cards (removed for Marketing per department requirement) */}
-      {meta.key !== 'marketing' && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          {kpiCards.map(({ label, value, Icon, isAlert }) => (
-            <div
-              key={label}
-              className={`bg-white rounded-xl border p-3.5 shadow-2xs flex flex-col justify-between min-h-[92px] ${
-                isAlert ? 'border-rose-300 bg-rose-50/30' : 'border-slate-200/90'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate" title={label}>
-                  {label}
-                </span>
-                <div
-                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                    isAlert ? 'bg-rose-600 text-white' : 'bg-[#F0F0FF] text-[#0000AA]'
-                  }`}
-                >
-                  <Icon size={14} />
-                </div>
-              </div>
-              <div className={`mt-2 text-2xl font-black leading-none ${isAlert ? 'text-rose-700' : 'text-slate-900'}`}>
-                {loading ? '—' : value}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
       {/* 3. Main Content Grid: Department Jobs (8 cols) + Activity & Reports (4 cols) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Left: Department Jobs Table */}
@@ -467,13 +443,16 @@ export default function DepartmentDashboard({ departmentKey }) {
                             </span>
                             {meta.key === 'marketing' && (
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border max-w-full whitespace-normal break-words ${
                                   missingMarketing.length === 0
                                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                     : 'bg-rose-50 text-rose-700 border-rose-200'
                                 }`}
+                                title={missingMarketing.length > 0 ? `Missing: ${missingMarketing.join(', ')}` : 'All required fields filled'}
                               >
-                                {missingMarketing.length === 0 ? 'All Fields Ready' : `${missingMarketing.length} Missing`}
+                                {missingMarketing.length === 0
+                                  ? 'All Fields Ready'
+                                  : `${missingMarketing.length} Missing: ${missingMarketing.slice(0, 2).join(', ')}${missingMarketing.length > 2 ? ` +${missingMarketing.length - 2}` : ''}`}
                               </span>
                             )}
                           </div>
@@ -538,8 +517,8 @@ export default function DepartmentDashboard({ departmentKey }) {
                 </div>
 
                 {/* Desktop Table View (lg+) */}
-                <div className={`hidden lg:block ${meta.key === 'marketing' ? 'overflow-x-hidden' : 'overflow-x-auto'}`}>
-                  {meta.key === 'marketing' ? (
+                <div className="hidden lg:block overflow-x-hidden">
+                  {['marketing', 'design', 'mechanical', 'purchase', 'production'].includes(meta.key) ? (
                     <table className="w-full table-fixed text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10.5px]">
@@ -655,14 +634,16 @@ export default function DepartmentDashboard({ departmentKey }) {
                               <td className="py-2.5 px-3 min-w-0">
                                 <div className="flex flex-col items-start gap-1">
                                   <span
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border max-w-[200px] whitespace-normal break-words ${
                                       missingMarketing.length === 0
                                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                         : 'bg-rose-50 text-rose-700 border-rose-200'
                                     }`}
                                     title={missingMarketing.length > 0 ? `Missing: ${missingMarketing.join(', ')}` : 'All required fields filled'}
                                   >
-                                    {missingMarketing.length === 0 ? 'Ready' : `${missingMarketing.length} Missing`}
+                                    {missingMarketing.length === 0
+                                      ? 'Ready'
+                                      : `${missingMarketing.length} Missing: ${missingMarketing.slice(0, 2).join(', ')}${missingMarketing.length > 2 ? ` +${missingMarketing.length - 2}` : ''}`}
                                   </span>
                                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${status.badge}`}>
                                     {status.label}
@@ -790,13 +771,26 @@ export default function DepartmentDashboard({ departmentKey }) {
 
         {/* Right: Department-Only Activity & Reports */}
         <aside className="xl:col-span-4 space-y-4 min-w-0">
-          {/* Department Activity */}
+          {/* Department Activity Log */}
           <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
-            <div className="flex items-center gap-2 pb-2.5 border-b border-slate-100">
-              <div className="w-7 h-7 rounded-lg bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center shrink-0">
-                <Activity size={14} />
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center shrink-0">
+                  <Activity size={14} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 truncate">Activity Log</h3>
+                </div>
               </div>
-              <h3 className="text-sm font-bold text-slate-900 truncate">{meta.activityTitle}</h3>
+
+              <button
+                type="button"
+                onClick={() => setShowActivityModal(true)}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0000AA] hover:underline shrink-0 cursor-pointer"
+              >
+                <span>View All</span>
+                <ArrowRight size={12} />
+              </button>
             </div>
 
             {activitiesLoading ? (
@@ -811,31 +805,57 @@ export default function DepartmentDashboard({ departmentKey }) {
               </p>
             ) : (
               <ul className="divide-y divide-slate-100">
-                {activities.slice(0, 6).map((act, idx) => (
-                  <li key={act.id || idx} className="py-2.5 first:pt-1 last:pb-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {act.jobNo && (
-                            <span className="text-[11px] font-bold text-[#0000AA] bg-[#F0F0FF] px-1.5 py-0.5 rounded">
-                              {cleanJobNo(act.jobNo)}
+                {activities.slice(0, 6).map((act, idx) => {
+                  const duration = formatLoggedDuration(act);
+                  const tsFormatted = formatActivityTimestamp(act.timestamp);
+                  const relTime = formatRelativeTime(act.timestamp);
+
+                  return (
+                    <li key={act.id || idx} className="py-2.5 first:pt-1 last:pb-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {act.jobNo && (
+                              act.jobId ? (
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(`/jobs/${act.jobId}?department=${encodeURIComponent(meta.key)}`)}
+                                  className="text-[11px] font-bold text-[#0000AA] bg-[#F0F0FF] hover:bg-[#E2E2FF] px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                                >
+                                  {cleanJobNo(act.jobNo)}
+                                </button>
+                              ) : (
+                                <span className="text-[11px] font-bold text-[#0000AA] bg-[#F0F0FF] px-1.5 py-0.5 rounded">
+                                  {cleanJobNo(act.jobNo)}
+                                </span>
+                              )
+                            )}
+                            <span className="text-xs font-semibold text-slate-800 truncate">
+                              {String(act.action || 'Updated').replace(/_/g, ' ')}
                             </span>
-                          )}
-                          <span className="text-xs font-semibold text-slate-800 truncate">
-                            {String(act.action || 'Updated').replace(/_/g, ' ')}
-                          </span>
+                            {duration && (
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded-full">
+                                {duration}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                            {act.performedBy || act.performed_by || act.updated_by || 'System'}
+                            {act.notes ? ` — ${act.notes}` : ''}
+                          </p>
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                          {act.performedBy || act.performed_by || act.updated_by || 'System'}
-                          {act.notes ? ` — ${act.notes}` : ''}
-                        </p>
+                        <div className="text-right shrink-0 whitespace-nowrap mt-0.5">
+                          {tsFormatted && (
+                            <div className="text-[10px] font-semibold text-slate-600">{tsFormatted}</div>
+                          )}
+                          {relTime && (
+                            <div className="text-[10px] text-slate-400">{relTime}</div>
+                          )}
+                        </div>
                       </div>
-                      <span className="text-[10px] text-slate-400 shrink-0 whitespace-nowrap mt-0.5">
-                        {act.timestamp ? formatDate(act.timestamp) : ''}
-                      </span>
-                    </div>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -873,6 +893,14 @@ export default function DepartmentDashboard({ departmentKey }) {
           </div>
         </aside>
       </div>
+
+      <DepartmentActivityModal
+        isOpen={showActivityModal}
+        onClose={() => setShowActivityModal(false)}
+        deptKey={meta.key}
+        deptName={meta.name}
+        initialActivities={activities}
+      />
     </div>
   );
 }

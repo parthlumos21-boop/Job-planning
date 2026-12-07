@@ -14,11 +14,11 @@ import {
 import SimpleHandoverModal from './SimpleHandoverModal';
 import DocumentPreviewModal from '../components/DocumentPreviewModal';
 import UserJobDetail from './UserJobDetail';
+import { isMarketingUser } from '../config/marketingFormConfig';
 import {
-  isMarketingUser,
-  DEFAULT_MARKETING_REQUIRED_FIELDS,
-  getMissingMarketingFields
-} from '../config/marketingFormConfig';
+  DEFAULT_DEPARTMENT_REQUIRED_FIELDS,
+  getMissingDepartmentFields
+} from '../config/departmentRequiredFields';
 import { jsPDF } from 'jspdf';
 import 'jspdf-autotable';
 import JobHeaderBar from './components/job-detail/JobHeaderBar';
@@ -39,7 +39,7 @@ export default function JobDetail() {
   const [searchParams] = useSearchParams();
 
   const [job, setJob] = useState(null);
-  const [marketingRequiredFields, setMarketingRequiredFields] = useState(DEFAULT_MARKETING_REQUIRED_FIELDS);
+  const [departmentRequiredFieldsMap, setDepartmentRequiredFieldsMap] = useState(DEFAULT_DEPARTMENT_REQUIRED_FIELDS);
   const [loading, setLoading] = useState(true);
   const [errorState, setErrorState] = useState(null);
   const [timelineData, setTimelineData] = useState({ events: [], stageDurations: {} });
@@ -79,25 +79,33 @@ export default function JobDetail() {
   }, [searchParams, isAdmin, user?.departments, job?.currentDepartment]);
 
   useEffect(() => {
-    if (activeDeptKey !== 'marketing') return;
+    if (!activeDeptKey) return;
     let cancelled = false;
-    api.get('/departments/marketing/required-fields')
+    api.get(`/departments/${encodeURIComponent(activeDeptKey)}/required-fields`)
       .then((res) => {
         if (!cancelled && Array.isArray(res.data?.fields) && res.data.fields.length > 0) {
-          setMarketingRequiredFields(res.data.fields);
+          setDepartmentRequiredFieldsMap((prev) => ({
+            ...prev,
+            [activeDeptKey]: res.data.fields
+          }));
         }
       })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [activeDeptKey]);
 
-  const missingMarketingFields = useMemo(() => {
-    if (activeDeptKey !== 'marketing' || !job) return [];
-    return getMissingMarketingFields(job, marketingRequiredFields);
-  }, [activeDeptKey, job, marketingRequiredFields]);
+  const activeRequiredFields = useMemo(
+    () => departmentRequiredFieldsMap[activeDeptKey] || [],
+    [departmentRequiredFieldsMap, activeDeptKey]
+  );
+
+  const missingDepartmentFields = useMemo(() => {
+    if (!job) return [];
+    return getMissingDepartmentFields(job, activeDeptKey, activeRequiredFields);
+  }, [activeDeptKey, job, activeRequiredFields]);
 
   const handleOpenHandover = () => {
-    if (activeDeptKey === 'marketing' && missingMarketingFields.length > 0) {
+    if (missingDepartmentFields.length > 0) {
       setModalState(prev => ({ ...prev, clarificationOpen: true }));
       return;
     }
@@ -393,7 +401,7 @@ export default function JobDetail() {
         user={user}
         onJobUpdated={handleJobUpdated}
         onOpenHandover={handleOpenHandover}
-        missingMarketingFields={missingMarketingFields}
+        missingMarketingFields={missingDepartmentFields}
       />
 
       {/* 2B. HANDOVER INFORMATION (3-COLUMN SUMMARY) */}
@@ -457,6 +465,7 @@ export default function JobDetail() {
                     fields={reg.fields}
                     canEdit={canEditMechanical}
                     onJobUpdated={handleJobUpdated}
+                    requiredFields={activeRequiredFields}
                   />
                 ))}
               </div>
@@ -466,6 +475,7 @@ export default function JobDetail() {
               job={job}
               canEdit={canEditDesign}
               onJobUpdated={handleJobUpdated}
+              requiredFields={activeRequiredFields}
             />
           ) : activeDeptKey === 'production' ? (
             <div className="space-y-4">
@@ -489,6 +499,7 @@ export default function JobDetail() {
                     fields={reg.fields}
                     canEdit={canEditProduction}
                     onJobUpdated={handleJobUpdated}
+                    requiredFields={activeRequiredFields}
                   />
                 ))}
               </div>
@@ -515,6 +526,7 @@ export default function JobDetail() {
                     fields={reg.fields}
                     canEdit={canEditPurchase}
                     onJobUpdated={handleJobUpdated}
+                    requiredFields={activeRequiredFields}
                   />
                 ))}
               </div>
@@ -524,6 +536,7 @@ export default function JobDetail() {
               job={job}
               canEdit={canEditMarketing}
               onJobUpdated={handleJobUpdated}
+              requiredFields={activeRequiredFields}
             />
           )}
         </section>
@@ -665,7 +678,7 @@ export default function JobDetail() {
           isOpen={modalState.clarificationOpen}
           onClose={() => setModalState(prev => ({ ...prev, clarificationOpen: false }))}
           onSuccess={handleModalSuccess}
-          missingFields={activeDeptKey === 'marketing' ? missingMarketingFields : []}
+          missingFields={missingDepartmentFields}
         />
       )}
 

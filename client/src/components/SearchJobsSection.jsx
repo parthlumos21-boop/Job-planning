@@ -2,8 +2,10 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search, X, RefreshCw, Clock, AlertTriangle, CheckCircle2,
-  ArrowRightLeft, ChevronLeft, ChevronRight, Filter, Building2, Eye
+  ArrowRightLeft, ChevronLeft, ChevronRight, Filter, Building2, Eye, Trash2
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import api from '../services/api';
 import { cleanJobNo } from '../config/marketingFormConfig';
 import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
 
@@ -97,6 +99,32 @@ export default function SearchJobsSection({
   onSearchChange
 }) {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isKevalUser =
+    (user?.name || '').trim().toLowerCase() === 'keval v shah' ||
+    (user?.email || '').trim().toLowerCase().startsWith('keval');
+  const [deletingJobId, setDeletingJobId] = useState(null);
+
+  const handleDeleteJob = async (e, job) => {
+    e.stopPropagation();
+    const label = cleanJobNo(job.jobNo || job.id);
+    if (!window.confirm(`Delete Job ${label}? This will permanently remove the job and its records from the database.`)) {
+      return;
+    }
+    setDeletingJobId(job.id);
+    try {
+      await api.delete(`/jobs/${job.id}`);
+      if (onRefresh) {
+        await onRefresh();
+      } else {
+        window.location.reload();
+      }
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to delete job.');
+    } finally {
+      setDeletingJobId(null);
+    }
+  };
 
   const [inputVal, setInputVal] = useState(searchQuery || '');
   const [currentPage, setCurrentPage] = useState(1);
@@ -284,17 +312,30 @@ export default function SearchJobsSection({
                       <span className={`px-2 py-0.5 rounded-md border font-bold text-[10px] truncate ${nextAction.badge}`}>
                         {nextAction.label}
                       </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          navigate(`/jobs/${job.id}`);
-                        }}
-                        className="px-2.5 py-1 rounded-md bg-[#0000AA] hover:bg-[#000088] text-white font-bold text-[11px] inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                      >
-                        <Eye size={11} />
-                        <span>View</span>
-                      </button>
+                      <div className="inline-flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate(`/jobs/${job.id}`);
+                          }}
+                          className="px-2.5 py-1 rounded-md bg-[#0000AA] hover:bg-[#000088] text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye size={11} />
+                          <span>View</span>
+                        </button>
+                        {isKevalUser && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteJob(e, job)}
+                            disabled={deletingJobId === job.id}
+                            className="p-1.5 rounded-md bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 transition-all cursor-pointer disabled:opacity-50"
+                            title="Delete Job (Keval V Shah only)"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -368,17 +409,30 @@ export default function SearchJobsSection({
                           </span>
                         </td>
                         <td className="py-3 px-3.5 text-right whitespace-nowrap">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              navigate(`/jobs/${job.id}`);
-                            }}
-                            className="px-3 py-1 rounded-[7px] bg-[#0000AA] hover:bg-[#000088] text-white font-bold transition-all text-xs shadow-2xs hover:shadow-xs inline-flex items-center gap-1 cursor-pointer"
-                            title="View Full Job Detail"
-                          >
-                            <Eye size={12} />
-                            <span>View</span>
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/jobs/${job.id}`);
+                              }}
+                              className="px-3 py-1 rounded-[7px] bg-[#0000AA] hover:bg-[#000088] text-white font-bold transition-all text-xs shadow-2xs hover:shadow-xs inline-flex items-center gap-1 cursor-pointer"
+                              title="View Full Job Detail"
+                            >
+                              <Eye size={12} />
+                              <span>View</span>
+                            </button>
+                            {isKevalUser && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleDeleteJob(e, job)}
+                                disabled={deletingJobId === job.id}
+                                className="p-1.5 rounded-[7px] bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 transition-all cursor-pointer disabled:opacity-50"
+                                title="Delete Job (Keval V Shah only)"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );

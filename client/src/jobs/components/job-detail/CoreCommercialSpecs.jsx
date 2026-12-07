@@ -6,7 +6,8 @@ import RegisterFieldEditor from './RegisterFieldEditor';
 export default function CoreCommercialSpecs({
   job,
   canEdit,
-  onJobUpdated
+  onJobUpdated,
+  requiredFields = []
 }) {
   const marketingFieldsMap = useMemo(() => {
     const mkt = DEPARTMENT_PROGRESS.find(d => d.key === 'marketing');
@@ -47,6 +48,7 @@ export default function CoreCommercialSpecs({
               fields={groupFields}
               canEdit={canEdit}
               onJobUpdated={onJobUpdated}
+              requiredFields={requiredFields}
             />
           );
         })}

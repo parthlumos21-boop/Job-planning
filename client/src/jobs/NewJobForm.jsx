@@ -24,7 +24,7 @@ const TRANSPORT_OPTIONS = ['Inclusive', 'Exclusive', 'Others'];
 const PACKING_OPTIONS = ['Polythene', 'Crate Wooden', 'Sea Worthy', 'Export', 'Others'];
 
 const FIELD_DEPARTMENT_MAP = {
-  marketing: ['Transportation', 'Packing', 'Inspection Call date', 'Contact Number', 'Marketing Remarks'],
+  marketing: ['Transportation', 'Packing', 'Inspection Call Required', 'Inspection Call date', 'Contact Number', 'Marketing Remarks'],
   design: [
     'Design Planned Date', 'Drawing Submission Date', 'Drawing Submission Engineer Name',
     'Rev R0 PDF', 'Rev R0 PDF Name of Person',
@@ -63,7 +63,7 @@ const FIELD_DEPARTMENT_MAP = {
   ],
   dispatch: [
     'Packing Start Date', 'Packing Complete Date',
-    'Name of Responsible Person Checked Before Packing', 'Dispatch Date'
+    'Name of Responsible Person Checked Before Packing', 'Dispatch Date', 'Dispatch Status'
   ]
 };
 
@@ -113,6 +113,20 @@ const normalizeDatesInObject = (obj) => {
   return newObj;
 };
 
+const getTodayIsoDate = () => new Date().toLocaleDateString('en-CA');
+
+const isDateFieldKey = (field) =>
+  /date|submission|received|recived|release|released|complete|start|end|inspection|dispatch|packing|door and service plate/i.test(String(field || '')) ||
+  /^Rev R\d+ PDF$/i.test(String(field || '').trim());
+
+const REV_ZERO_DATE_KEYS = [
+  'Rev R0 GA Start Date', 'Rev R0 GA End Date',
+  'Rev R0 SLD Start Date', 'Rev R0 SLD End Date',
+  'Rev R0 BOQ Start Date', 'Rev R0 BOQ End Date',
+  'Rev R0 CONTROL Start Date', 'Rev R0 CONTROL End Date',
+  'Rev R0 PDF', 'Client Submission Date R0'
+];
+
 const EMPTY_CORE = {
   panelName: '',
   jobNo: '',
@@ -133,6 +147,29 @@ const EMPTY_CORE = {
   deliveryDate: '',
   deliveryAddress: '',
   contactPerson: ''
+};
+
+const buildDefaultCore = () => {
+  const today = getTodayIsoDate();
+  return {
+    ...EMPTY_CORE,
+    poDate: today,
+    dataGivenToDesign: today
+  };
+};
+
+const buildDefaultDeptFields = () => {
+  const today = getTodayIsoDate();
+  const initial = {};
+  Object.values(FIELD_DEPARTMENT_MAP).flat().forEach((field) => {
+    if (isDateFieldKey(field)) {
+      initial[field] = today;
+    }
+  });
+  REV_ZERO_DATE_KEYS.forEach((field) => {
+    initial[field] = today;
+  });
+  return initial;
 };
 
 const hasValue = (value) => value !== undefined && value !== null && String(value).trim() !== '';
@@ -272,6 +309,7 @@ export default function NewJobForm() {
   const isMarketing = userDepts.includes('marketing') || userRole === 'marketing_lead' || userRole === 'mktadmin';
   const isMarketingOrAdmin = isAdmin || isMarketing;
   const canEditCore = isMarketingOrAdmin;
+  const isUnifiedMarketingUser = isMarketing && !isAdmin;
   const showAllForms = isAdmin;
 
   useEffect(() => {
@@ -346,8 +384,8 @@ export default function NewJobForm() {
     }
   };
 
-  const [core, setCore] = useState(EMPTY_CORE);
-  const [deptFields, setDeptFields] = useState({});
+  const [core, setCore] = useState(() => (id ? EMPTY_CORE : buildDefaultCore()));
+  const [deptFields, setDeptFields] = useState(() => (id ? {} : buildDefaultDeptFields()));
   const [docRevisions, setDocRevisions] = useState({
     GA: [0],
     SLD: [0],
@@ -371,14 +409,33 @@ export default function NewJobForm() {
   const [taskModalError, setTaskModalError] = useState('');
 
   const handleAddDocRevision = (docType) => {
+    const currentList = docRevisions[docType] || [0];
+    const nextRev = Math.max(...currentList, 0) + 1;
     setDocRevisions(prev => {
-      const currentList = prev[docType] || [0];
-      const nextRev = Math.max(...currentList, 0) + 1;
+      const list = prev[docType] || [0];
+      const next = Math.max(...list, 0) + 1;
       return {
         ...prev,
-        [docType]: [...currentList, nextRev]
+        [docType]: [...list, next]
       };
     });
+    if (!id && !selectedJobId) {
+      const today = getTodayIsoDate();
+      setDeptFields(prev => {
+        if (docType === 'PDF') {
+          return {
+            ...prev,
+            [`Rev R${nextRev} PDF`]: prev[`Rev R${nextRev} PDF`] || today,
+            [`Client Submission Date R${nextRev}`]: prev[`Client Submission Date R${nextRev}`] || today
+          };
+        }
+        return {
+          ...prev,
+          [`Rev R${nextRev} ${docType} Start Date`]: prev[`Rev R${nextRev} ${docType} Start Date`] || today,
+          [`Rev R${nextRev} ${docType} End Date`]: prev[`Rev R${nextRev} ${docType} End Date`] || today
+        };
+      });
+    }
   };
 
   const handleRemoveDocRevision = (docType, revToRemove) => {
@@ -413,7 +470,13 @@ export default function NewJobForm() {
     if (field === 'jobNo' && typeof cleanVal === 'string') {
       cleanVal = cleanVal.replace(/#/g, '');
     }
-    setCore(prev => ({ ...prev, [field]: cleanVal }));
+    setCore(prev => {
+      const next = { ...prev, [field]: cleanVal };
+      if (field === 'responsibleEnggName' && cleanVal && !prev.dataGivenToDesign) {
+        next.dataGivenToDesign = new Date().toISOString().split('T')[0];
+      }
+      return next;
+    });
   };
 
   const isDepartmentUserField = (field) => {
@@ -427,15 +490,30 @@ export default function NewJobForm() {
   const handleDeptChange = (field, value) => {
     setDeptFields(prev => {
       const newFields = { ...prev, [field]: value };
-      
-      // Auto-fill associated date field if it's a person field
-      if (value && isDepartmentUserField(field, '')) {
-        const dateField = getAssociatedDateField(primaryDept, field);
+
+      // Auto-fill associated date field for both Admin (active tab) and regular users
+      if (value && isDepartmentUserField(field)) {
+        const today = new Date().toISOString().split('T')[0];
+        const fallbackDept = isAdmin ? activeFormDept : primaryDept;
+        const targetDept = departmentForField(field, fallbackDept);
+        let dateField = getAssociatedDateField(targetDept, field);
+        if (!dateField && targetDept === 'dispatch') {
+          dateField = getAssociatedDateField('production', field);
+        }
+        if (!dateField) {
+          const revMatch = field.match(/^Rev R(\d+) (GA|SLD|BOQ|CONTROL) Name/i);
+          if (revMatch) {
+            dateField = `Rev R${revMatch[1]} ${revMatch[2].toUpperCase()} Start Date`;
+          } else {
+            const pdfMatch = field.match(/^Rev R(\d+) PDF Name/i);
+            if (pdfMatch) dateField = `Rev R${pdfMatch[1]} PDF`;
+          }
+        }
         if (dateField && !newFields[dateField]) {
-          newFields[dateField] = new Date().toISOString().split('T')[0];
+          newFields[dateField] = today;
         }
       }
-      
+
       return newFields;
     });
   };
@@ -576,8 +654,8 @@ export default function NewJobForm() {
     const jobId = jobOrId?.id || jobOrId;
     setSelectedJobId(jobId);
     if (!jobId) {
-      setCore(EMPTY_CORE);
-      setDeptFields({});
+      setCore(buildDefaultCore());
+      setDeptFields(buildDefaultDeptFields());
       setCurrentJob(null);
       return;
     }
@@ -639,6 +717,153 @@ export default function NewJobForm() {
     }
   };
 
+  const renderCoreFieldsGrid = () => (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3.5">
+      <div>
+        <label className={canEditCore ? requiredLabelClass('core:jobNo') : labelClass}>
+          Job Number {canEditCore && requiredMark}
+        </label>
+        {canEditCore ? (
+          <input required value={core.jobNo} onChange={e => handleCoreChange('jobNo', e.target.value)} className={inputClass} placeholder="e.g. RA101/01" />
+        ) : (
+          <input type="text" readOnly value={core.jobNo || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none select-all`} />
+        )}
+      </div>
+      <div>
+        <label className={canEditCore ? requiredLabelClass('core:panelName') : labelClass}>
+          Panel Name {canEditCore && requiredMark}
+        </label>
+        {canEditCore ? (
+          <select required value={core.panelName} onChange={e => handleCoreChange('panelName', e.target.value)} className={selectClass}>
+            <option value="">Select...</option>
+            {PANEL_NAME_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+          </select>
+        ) : (
+          <input type="text" readOnly value={core.panelName || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
+        )}
+      </div>
+      <div>
+        <label className={labelClass}>Quantity</label>
+        {canEditCore ? (
+          <input type="number" value={core.qty} onChange={e => handleCoreChange('qty', e.target.value)} className={inputClass} />
+        ) : (
+          <input type="text" readOnly value={core.qty || '1'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
+        )}
+      </div>
+      <div>
+        <label className={canEditCore ? requiredLabelClass('core:typeOfIndustries') : labelClass}>
+          Industry Type {canEditCore && requiredMark}
+        </label>
+        {canEditCore ? (
+          <select required value={core.typeOfIndustries} onChange={e => handleCoreChange('typeOfIndustries', e.target.value)} className={selectClass}>
+            <option value="">Select...</option>
+            {INDUSTRY_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+          </select>
+        ) : (
+          <input type="text" readOnly value={core.typeOfIndustries || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
+        )}
+      </div>
+      <div>
+        <label className={canEditCore ? requiredLabelClass('core:projectName') : labelClass}>
+          Project Name {canEditCore && requiredMark}
+        </label>
+        {canEditCore ? (
+          <input required value={core.projectName} onChange={e => handleCoreChange('projectName', e.target.value)} className={inputClass} placeholder="Project Name" />
+        ) : (
+          <input type="text" readOnly value={core.projectName || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none select-all`} />
+        )}
+      </div>
+      <div>
+        <label className={labelClass}>Customer Name</label>
+        {canEditCore ? (
+          <select value={core.clientName} onChange={e => handleCoreChange('clientName', e.target.value)} className={selectClass}>
+            <option value="">Select...</option>
+            {CUSTOMER_NAME_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+          </select>
+        ) : (
+          <input type="text" readOnly value={core.clientName || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
+        )}
+      </div>
+      <div>
+        <label className={labelClass}>Panel Type</label>
+        {canEditCore ? (
+          <select value={core.typeOfPanel} onChange={e => handleCoreChange('typeOfPanel', e.target.value)} className={selectClass}>
+            <option value="">Select...</option>
+            {PANEL_TYPE_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+          </select>
+        ) : (
+          <input type="text" readOnly value={core.typeOfPanel || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
+        )}
+      </div>
+      <div>
+        <label className={labelClass}>Project Complexity</label>
+        {canEditCore ? (
+          <select value={core.complexity || 'medium'} onChange={e => handleCoreChange('complexity', e.target.value)} className={selectClass}>
+            <option value="low">Low Complexity (Standard)</option>
+            <option value="medium">Medium Complexity (Normal)</option>
+            <option value="high">High Complexity (Multi-tier)</option>
+            <option value="critical">Critical (Special Inspection)</option>
+          </select>
+        ) : (
+          <input type="text" readOnly value={core.complexity || 'medium'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none capitalize`} />
+        )}
+      </div>
+      <div>
+        <label className={labelClass}>Job Priority</label>
+        {canEditCore ? (
+          <select value={core.priority || 'normal'} onChange={e => handleCoreChange('priority', e.target.value)} className={selectClass}>
+            <option value="urgent">Urgent (Fast-track Rush)</option>
+            <option value="high">High Priority</option>
+            <option value="normal">Normal / Medium</option>
+            <option value="low">Low Priority</option>
+          </select>
+        ) : (
+          <input type="text" readOnly value={core.priority || 'normal'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none capitalize`} />
+        )}
+      </div>
+      <div>
+        <label className={canEditCore ? requiredLabelClass('core:responsibleEnggName') : labelClass}>
+          Responsible Engineer {canEditCore && requiredMark}
+        </label>
+        {canEditCore ? (
+          <div className="mt-1">
+            <SearchableUserSelect
+              department="marketing"
+              value={core.responsibleEnggName}
+              assignedId={core.assignedEngineerId}
+              placeholder="Select Responsible Engineer..."
+              onChange={(name, id) => {
+                handleCoreChange('responsibleEnggName', name);
+                handleCoreChange('assignedEngineerId', id);
+              }}
+            />
+          </div>
+        ) : (
+          <div className="mt-1 flex items-center gap-2 px-3 h-[38px] bg-gray-100 border border-slate-300 rounded-[7px] text-[13px] text-gray-800 font-medium cursor-not-allowed">
+            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span>{core.responsibleEnggName || 'Not Assigned'}</span>
+          </div>
+        )}
+      </div>
+      <div>
+        <label className={labelClass}>Purchase Order Date</label>
+        {canEditCore ? (
+          <input type="date" value={core.poDate} onChange={e => handleCoreChange('poDate', e.target.value)} className={inputClass} />
+        ) : (
+          <input type="text" readOnly value={core.poDate || '—'} className={`${inputClass} bg-gray-100 text-gray-800 cursor-not-allowed outline-none`} />
+        )}
+      </div>
+      <div>
+        <label className={labelClass}>Data Given to Design</label>
+        {canEditCore ? (
+          <input type="date" value={core.dataGivenToDesign} onChange={e => handleCoreChange('dataGivenToDesign', e.target.value)} className={inputClass} />
+        ) : (
+          <input type="text" readOnly value={core.dataGivenToDesign || '—'} className={`${inputClass} bg-gray-100 text-gray-800 cursor-not-allowed outline-none`} />
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div className="max-w-6xl mx-auto space-y-4 pb-12">
       {/* Header */}
@@ -669,8 +894,8 @@ export default function NewJobForm() {
               type="button"
               onClick={() => {
                 setSelectedJobId('');
-                setCore(EMPTY_CORE);
-                setDeptFields({});
+                setCore(buildDefaultCore());
+                setDeptFields(buildDefaultDeptFields());
                 setCurrentJob(null);
               }}
               className="text-[11px] text-[#0000AA] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
@@ -686,8 +911,8 @@ export default function NewJobForm() {
             onSelectJob={(job) => handleJobSelect(job.id)}
             onClear={() => {
               setSelectedJobId('');
-              setCore(EMPTY_CORE);
-              setDeptFields({});
+              setCore(buildDefaultCore());
+              setDeptFields(buildDefaultDeptFields());
               setCurrentJob(null);
             }}
             loading={loading}
@@ -695,199 +920,52 @@ export default function NewJobForm() {
         </div>
       </div>
 
-      {/* Department-Wise Form Switcher (Admin Only) */}
-      {isAdmin && (
-        <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 px-3 py-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {TRACKED_DEPARTMENTS.map((dept) => {
-              const isSelected = activeFormDept === dept.key;
-              return (
-                <button
-                  key={dept.key}
-                  type="button"
-                  onClick={() => setActiveFormDept(dept.key)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 ${
-                    isSelected
-                      ? 'bg-[#0000AA] text-white shadow-xs'
-                      : 'bg-slate-50 text-slate-600 hover:bg-[#F0F0FF] hover:text-[#0000AA] border border-slate-200/80'
-                  }`}
-                >
-                  {dept.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       <form onSubmit={handleSubmit} className="space-y-4">
 
-        {/* Compact Selected-Job Bar for Non-Marketing Views */}
-        {!(isMarketing || (isAdmin && activeFormDept === 'marketing')) && currentJob && (
-          <div className="bg-[#F0F0FF] border border-[#0000AA]/20 rounded-[9px] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className="font-mono font-black text-[#0000AA]">Job {core.jobNo || '—'}</span>
-              <span className="text-slate-300">•</span>
-              <span className="font-bold text-slate-900 truncate">{core.panelName || 'Standard Panel'}</span>
-              <span className="text-slate-300">•</span>
-              <span className="font-semibold text-slate-600 truncate">{core.clientName || 'General Client'}</span>
-            </div>
-            <span className="text-[11px] font-semibold text-[#0000AA] shrink-0">
-              Existing Job Loaded
-            </span>
-          </div>
-        )}
-
-        {/* Marketing Tab / User: Two Separate Cards (1. Core Job Details, 2. Marketing Department Details) */}
-        {(isMarketing || (isAdmin && activeFormDept === 'marketing')) && (
-          <>
-        {/* 1. Core Job Details */}
+        {/* 1. Core Job Details (Shown separately for Admin & non-Marketing users; merged into Marketing card for Marketing users) */}
+        {!isUnifiedMarketingUser && (
         <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
           <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">Core Job Details</h3>
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-              Editable (Marketing / Admin)
+            <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+              canEditCore ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
+            }`}>
+              {canEditCore ? 'Editable (Admin Only)' : 'Read-Only (Admin Only)'}
             </span>
           </div>
-          <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3.5">
-            <div>
-              <label className={canEditCore ? requiredLabelClass('core:jobNo') : labelClass}>
-                Job Number {canEditCore && requiredMark}
-              </label>
-              {canEditCore ? (
-                <input required value={core.jobNo} onChange={e => handleCoreChange('jobNo', e.target.value)} className={inputClass} placeholder="e.g. RA101/01" />
-              ) : (
-                <input type="text" readOnly value={core.jobNo || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none select-all`} />
-              )}
-            </div>
-            <div>
-              <label className={canEditCore ? requiredLabelClass('core:panelName') : labelClass}>
-                Panel Name {canEditCore && requiredMark}
-              </label>
-              {canEditCore ? (
-                <select required value={core.panelName} onChange={e => handleCoreChange('panelName', e.target.value)} className={selectClass}>
-                  <option value="">Select...</option>
-                  {PANEL_NAME_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                </select>
-              ) : (
-                <input type="text" readOnly value={core.panelName || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
-              )}
-            </div>
-            <div>
-              <label className={labelClass}>Quantity</label>
-              {canEditCore ? (
-                <input type="number" value={core.qty} onChange={e => handleCoreChange('qty', e.target.value)} className={inputClass} />
-              ) : (
-                <input type="text" readOnly value={core.qty || '1'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
-              )}
-            </div>
-            <div>
-              <label className={canEditCore ? requiredLabelClass('core:typeOfIndustries') : labelClass}>
-                Industry Type {canEditCore && requiredMark}
-              </label>
-              {canEditCore ? (
-                <select required value={core.typeOfIndustries} onChange={e => handleCoreChange('typeOfIndustries', e.target.value)} className={selectClass}>
-                  <option value="">Select...</option>
-                  {INDUSTRY_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                </select>
-              ) : (
-                <input type="text" readOnly value={core.typeOfIndustries || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
-              )}
-            </div>
-            <div>
-              <label className={canEditCore ? requiredLabelClass('core:projectName') : labelClass}>
-                Project Name {canEditCore && requiredMark}
-              </label>
-              {canEditCore ? (
-                <input required value={core.projectName} onChange={e => handleCoreChange('projectName', e.target.value)} className={inputClass} placeholder="Project Name" />
-              ) : (
-                <input type="text" readOnly value={core.projectName || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none select-all`} />
-              )}
-            </div>
-            <div>
-              <label className={labelClass}>Customer Name</label>
-              {canEditCore ? (
-                <select value={core.clientName} onChange={e => handleCoreChange('clientName', e.target.value)} className={selectClass}>
-                  <option value="">Select...</option>
-                  {CUSTOMER_NAME_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                </select>
-              ) : (
-                <input type="text" readOnly value={core.clientName || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
-              )}
-            </div>
-            <div>
-              <label className={labelClass}>Panel Type</label>
-              {canEditCore ? (
-                <select value={core.typeOfPanel} onChange={e => handleCoreChange('typeOfPanel', e.target.value)} className={selectClass}>
-                  <option value="">Select...</option>
-                  {PANEL_TYPE_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                </select>
-              ) : (
-                <input type="text" readOnly value={core.typeOfPanel || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
-              )}
-            </div>
-            <div>
-              <label className={labelClass}>Project Complexity</label>
-              {canEditCore ? (
-                <select value={core.complexity || 'medium'} onChange={e => handleCoreChange('complexity', e.target.value)} className={selectClass}>
-                  <option value="low">Low Complexity (Standard)</option>
-                  <option value="medium">Medium Complexity (Normal)</option>
-                  <option value="high">High Complexity (Multi-tier)</option>
-                  <option value="critical">Critical (Special Inspection)</option>
-                </select>
-              ) : (
-                <input type="text" readOnly value={core.complexity || 'medium'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none capitalize`} />
-              )}
-            </div>
-            <div>
-              <label className={labelClass}>Job Priority</label>
-              {canEditCore ? (
-                <select value={core.priority || 'normal'} onChange={e => handleCoreChange('priority', e.target.value)} className={selectClass}>
-                  <option value="urgent">Urgent (Fast-track Rush)</option>
-                  <option value="high">High Priority</option>
-                  <option value="normal">Normal / Medium</option>
-                  <option value="low">Low Priority</option>
-                </select>
-              ) : (
-                <input type="text" readOnly value={core.priority || 'normal'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none capitalize`} />
-              )}
-            </div>
-            <div>
-              <label className={canEditCore ? requiredLabelClass('core:responsibleEnggName') : labelClass}>
-                Responsible Engineer {canEditCore && requiredMark}
-              </label>
-              {canEditCore ? (
-                <div className="mt-1">
-                  <SearchableUserSelect
-                    department="marketing"
-                    value={core.responsibleEnggName}
-                    assignedId={core.assignedEngineerId}
-                    placeholder="Select Responsible Engineer..."
-                    onChange={(name, id) => {
-                      handleCoreChange('responsibleEnggName', name);
-                      handleCoreChange('assignedEngineerId', id);
-                    }}
-                  />
-                </div>
-              ) : (
-                <div className="mt-1 flex items-center gap-2 px-3 h-[38px] bg-gray-100 border border-slate-300 rounded-[7px] text-[13px] text-gray-800 font-medium cursor-not-allowed">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span>{core.responsibleEnggName || 'Not Assigned'}</span>
-                </div>
-              )}
-            </div>
-            <div>
-              <label className={labelClass}>Purchase Order Date</label>
-              <input type="date" value={core.poDate} onChange={e => handleCoreChange('poDate', e.target.value)} className={inputClass} />
-            </div>
-            <div>
-              <label className={labelClass}>Data Given to Design</label>
-              <input type="date" value={core.dataGivenToDesign} onChange={e => handleCoreChange('dataGivenToDesign', e.target.value)} className={inputClass} />
-            </div>
+          <div className="p-4 sm:p-5">
+            {renderCoreFieldsGrid()}
           </div>
         </div>
+        )}
+
+        {/* Department-Wise Form Switcher (Admin Only — Right After Core Job Details) */}
+        {isAdmin && (
+          <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {TRACKED_DEPARTMENTS.map((dept) => {
+                const isSelected = activeFormDept === dept.key;
+                return (
+                  <button
+                    key={dept.key}
+                    type="button"
+                    onClick={() => setActiveFormDept(dept.key)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 ${
+                      isSelected
+                        ? 'bg-[#0000AA] text-white shadow-xs'
+                        : 'bg-slate-50 text-slate-600 hover:bg-[#F0F0FF] hover:text-[#0000AA] border border-slate-200/80'
+                    }`}
+                  >
+                    {dept.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* 2. Marketing Department Details */}
+        {(isAdmin ? activeFormDept === 'marketing' : isMarketing) && (
         <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
           <div className="px-4 py-2.5 border-b border-slate-200 bg-blue-50/70 flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">Marketing Department Details</h3>
@@ -895,9 +973,11 @@ export default function NewJobForm() {
               Commercial &amp; Delivery
             </span>
           </div>
-          <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3.5">
-            <div>
-              <label className={labelClass}>Purchase Order Number</label>
+          <div className="p-4 sm:p-5 space-y-4">
+            {isUnifiedMarketingUser && renderCoreFieldsGrid()}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3.5">
+              <div>
+                <label className={labelClass}>Purchase Order Number</label>
               <input value={core.poNo} onChange={e => handleCoreChange('poNo', e.target.value)} className={inputClass} />
             </div>
             <div>
@@ -931,6 +1011,15 @@ export default function NewJobForm() {
               </select>
             </div>
             <div>
+              <label className={labelClass}>Inspection Call Required</label>
+              <select value={deptFields['Inspection Call Required'] || ''} onChange={e => handleDeptChange('Inspection Call Required', e.target.value)} className={selectClass}>
+                <option value="">Select...</option>
+                <option value="Yes">Yes</option>
+                <option value="No">No</option>
+                <option value="Pending">Pending</option>
+              </select>
+            </div>
+            <div>
               <label className={labelClass}>Inspection Call Date</label>
               <input type="date" value={deptFields['Inspection Call date'] || ''} onChange={e => handleDeptChange('Inspection Call date', e.target.value)} className={inputClass} />
             </div>
@@ -954,9 +1043,9 @@ export default function NewJobForm() {
                 placeholder="Enter marketing remarks..."
               />
             </div>
+            </div>
           </div>
         </div>
-          </>
         )}
 
         {/* Planning / Task Section (Inline & Compact) */}
@@ -1013,7 +1102,7 @@ export default function NewJobForm() {
           </div>
         </div>
 
-        {(primaryDept === 'design' || (showAllForms && activeFormDept === 'design')) && (
+        {(isAdmin ? activeFormDept === 'design' : primaryDept === 'design') && (
           <div className="space-y-4">
             <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
               <div className="px-4 py-2.5 border-b border-slate-200 bg-emerald-50">
@@ -1189,7 +1278,7 @@ export default function NewJobForm() {
                   return (
                     <div
                       key={rev}
-                      className="grid grid-cols-1 md:grid-cols-[90px_repeat(3,minmax(0,1fr))_auto] gap-3 items-end p-3 rounded-lg border border-green-200/80 bg-white"
+                      className="grid grid-cols-1 md:grid-cols-[90px_repeat(4,minmax(0,1fr))_auto] gap-3 items-end p-3 rounded-lg border border-green-200/80 bg-white"
                     >
                       <div className="md:pb-2.5">
                         <span className={`inline-flex items-center text-xs font-bold px-2.5 py-1 rounded-full ${
@@ -1233,6 +1322,20 @@ export default function NewJobForm() {
                           onChange={e => handleDeptChange(`Client Submission Date R${rev}`, e.target.value)}
                           className={inputClass}
                         />
+                      </div>
+
+                      <div>
+                        <label className={labelClass}>Rev R{rev} PDF Status</label>
+                        <select
+                          value={deptFields[`Rev R${rev} PDF Status`] || ''}
+                          onChange={e => handleDeptChange(`Rev R${rev} PDF Status`, e.target.value)}
+                          className={selectClass}
+                        >
+                          <option value="">Select...</option>
+                          <option value="Submitted">Submitted</option>
+                          <option value="Approved">Approved</option>
+                          <option value="N/A">N/A</option>
+                        </select>
                       </div>
 
                       <div className="flex items-center gap-1.5 md:pb-1">
@@ -1339,7 +1442,7 @@ export default function NewJobForm() {
         </div>
         )}
 
-        {(primaryDept === 'purchase' || (showAllForms && activeFormDept === 'purchase')) && (
+        {(isAdmin ? activeFormDept === 'purchase' : primaryDept === 'purchase') && (
           <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
             <div className="px-4 py-2.5 border-b border-slate-200 bg-purple-50">
               <h3 className="text-sm font-bold text-purple-900">Procurement Details</h3>
@@ -1365,7 +1468,7 @@ export default function NewJobForm() {
           </div>
         )}
 
-        {(primaryDept === 'mechanical' || (showAllForms && activeFormDept === 'mechanical')) && (
+        {(isAdmin ? activeFormDept === 'mechanical' : primaryDept === 'mechanical') && (
           <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
             <div className="px-4 py-2.5 border-b border-slate-200 bg-amber-50">
               <h3 className="text-sm font-bold text-amber-900">Design - Mechanical</h3>
@@ -1470,7 +1573,7 @@ export default function NewJobForm() {
           </div>
         )}
 
-        {(primaryDept === 'production' || primaryDept === 'dispatch' || primaryDept === 'qc' || (showAllForms && activeFormDept === 'production')) && (
+        {(isAdmin ? activeFormDept === 'production' : (primaryDept === 'production' || primaryDept === 'dispatch' || primaryDept === 'qc')) && (
           <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden space-y-4">
             <div className="px-4 py-2.5 border-b border-slate-200 bg-emerald-50">
               <h3 className="text-sm font-bold text-emerald-900">Production, QC & Dispatch Details</h3>
@@ -1527,6 +1630,14 @@ export default function NewJobForm() {
                 </select>
               </div>
               <div><label className={labelClass}>Dispatch date</label><input type="date" value={deptFields['Dispatch Date'] || ''} onChange={e => handleDeptChange('Dispatch Date', e.target.value)} className={inputClass} /></div>
+              <div>
+                <label className={labelClass}>Dispatch Status</label>
+                <select value={deptFields['Dispatch Status'] || ''} onChange={e => handleDeptChange('Dispatch Status', e.target.value)} className={selectClass}>
+                  <option value="">Select...</option>
+                  <option value="Planned">Planned</option>
+                  <option value="Dispatched">Dispatched</option>
+                </select>
+              </div>
             </div>
           </div>
         )}

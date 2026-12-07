@@ -2578,6 +2578,22 @@ async def return_job_for_clarification(
     job.handover_return_reason = f"[{reason_cat}] {remarks}"
     job.current_action = f"Clarification requested by {curr_dept.capitalize()}: {reason_cat}"
 
+    # Clear stale handoverConfirmed / completed flag on the department receiving clarification
+    ret_key = normalize_dept_key(return_to_dept)
+    ds_map = dict(getattr(job, "department_status", None) or {})
+    if ret_key in ds_map and str(ds_map.get(ret_key)).lower() == "completed":
+        ds_map[ret_key] = "in_progress"
+        setattr(job, "department_status", ds_map)
+        flag_modified(job, "department_status")
+    f_map = dict(getattr(job, "fields", None) or {})
+    if isinstance(f_map.get(ret_key), dict) and f_map[ret_key].get("handoverConfirmed") is True:
+        ret_fields = dict(f_map[ret_key])
+        ret_fields["handoverConfirmed"] = False
+        ret_fields["pipelineStage"] = "verify"
+        f_map[ret_key] = ret_fields
+        setattr(job, "fields", f_map)
+        flag_modified(job, "fields")
+
     activity = DepartmentActivity(
         job_id=job.id,
         department=curr_dept,
@@ -3009,7 +3025,13 @@ async def handover_to_next_department(
 
     body = await safe_json_body(request)
     target_dept = (body.get("targetDepartment") or "design").lower()
-    resp_engg = (body.get("responsibleEngineer") or job.responsible_engg_name or "").strip()
+    raw_engineers = body.get("responsibleEngineers")
+    if isinstance(raw_engineers, list) and raw_engineers:
+        resp_engineers_list = list(dict.fromkeys(str(e).strip() for e in raw_engineers if str(e).strip()))
+    else:
+        raw_single = (body.get("responsibleEngineer") or job.responsible_engg_name or "").strip()
+        resp_engineers_list = list(dict.fromkeys(s.strip() for s in raw_single.split(",") if s.strip()))
+    resp_engg = ", ".join(resp_engineers_list)
     notes = (body.get("notes") or body.get("handoverNote") or "").strip()
     tasks_payload = body.get("tasks") or []
     if not tasks_payload and body.get("task"):
@@ -3017,13 +3039,13 @@ async def handover_to_next_department(
 
     from_dept = normalize_dept_key(body.get("fromDepartment") or job.current_department or "marketing")
 
-    if from_dept == "marketing":
-        req_fields = await get_department_required_fields(db, "marketing")
-        missing_fields = get_missing_required_fields(job, req_fields, dept_key="marketing")
+    if from_dept in {"marketing", "design", "mechanical", "purchase", "production"}:
+        req_fields = await get_department_required_fields(db, from_dept)
+        missing_fields = get_missing_required_fields(job, req_fields, dept_key=from_dept)
         if missing_fields:
             raise HTTPException(
                 status_code=400,
-                detail=f"Request Clarification is required before handover. Missing Marketing fields: {', '.join(missing_fields)}"
+                detail=f"Request Clarification is required before handover. Missing {from_dept.capitalize()} fields: {', '.join(missing_fields)}"
             )
 
     # Rule 9: Prevent exact duplicate pending handover; auto-clear prior stage's pending flag on forward handover
@@ -3064,7 +3086,8 @@ async def handover_to_next_department(
     sender_id = user.id
     sender_name = user.name or user.username
     from_worker_id = await _resolve_valid_user_id(db, None, sender_name)
-    receiver_id = await _resolve_valid_user_id(db, None, resp_engg)
+    primary_receiver = resp_engineers_list[0] if resp_engineers_list else resp_engg
+    receiver_id = await _resolve_valid_user_id(db, None, primary_receiver)
 
     # Rule 1: Handover creates an incoming record for the next department (status = 'Pending Acceptance')
     handover_record = JobHandover(
@@ -3171,9 +3194,9 @@ async def handover_to_next_department(
     job.current_workflow_status = "Pending Acceptance"
     job.assigned_user_id = None
     job.assigned_user_name = ""
-    if resp_engg:
+    if resp_engineers_list:
         engineers_map: dict[str, Any] = dict(getattr(job, "engineers", None) or {})
-        engineers_map[target_dept_norm] = [resp_engg]
+        engineers_map[target_dept_norm] = resp_engineers_list
         setattr(job, "engineers", engineers_map)
         flag_modified(job, "engineers")
     job.handover_status = f"Submitted to {target_dept.capitalize()}"
@@ -3594,6 +3617,21 @@ async def return_incoming_job(
     job.handover_return_reason = reason_cat
     job.handover_return_comment = remarks
     job.current_action = f"Clarification required by {return_to_dept.capitalize()}"
+
+    ret_key = normalize_dept_key(return_to_dept)
+    ds_map = dict(getattr(job, "department_status", None) or {})
+    if ret_key in ds_map and str(ds_map.get(ret_key)).lower() == "completed":
+        ds_map[ret_key] = "in_progress"
+        setattr(job, "department_status", ds_map)
+        flag_modified(job, "department_status")
+    f_map = dict(getattr(job, "fields", None) or {})
+    if isinstance(f_map.get(ret_key), dict) and f_map[ret_key].get("handoverConfirmed") is True:
+        ret_fields = dict(f_map[ret_key])
+        ret_fields["handoverConfirmed"] = False
+        ret_fields["pipelineStage"] = "verify"
+        f_map[ret_key] = ret_fields
+        setattr(job, "fields", f_map)
+        flag_modified(job, "fields")
 
     # Mark department tasks as Blocked / Returned (DO NOT DELETE)
     t_stmt = select(DepartmentTask).where(

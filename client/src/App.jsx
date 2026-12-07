@@ -70,6 +70,7 @@ function App() {
 
             {/* Canonical Admin Routes (/admin/*) */}
             <Route path="admin/dashboard" element={<AdminOnlyRoute><Dashboard /></AdminOnlyRoute>} />
+            <Route path="admin/jobs/:id" element={<AdminOnlyRoute><JobDetail /></AdminOnlyRoute>} />
             <Route path="admin/jobs/new" element={<AdminOnlyRoute><NewJobForm /></AdminOnlyRoute>} />
             <Route path="admin/jobs/edit/:id" element={<AdminOnlyRoute><NewJobForm /></AdminOnlyRoute>} />
             <Route path="admin/users" element={<AdminOnlyRoute><UserManagementPage /></AdminOnlyRoute>} />

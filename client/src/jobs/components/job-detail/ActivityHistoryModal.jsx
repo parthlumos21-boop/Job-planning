@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { History, X } from 'lucide-react';
 
 export function ActivityEventItem({ evt }) {
@@ -35,9 +37,9 @@ export function ActivityEventItem({ evt }) {
 
   return (
     <li className="pb-2.5 border-b border-slate-100 last:border-b-0 last:pb-0 space-y-1 text-[11px]">
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1 sm:gap-2">
         <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-          <span className="text-slate-900 font-bold truncate" title={actionLabel}>
+          <span className="text-slate-900 font-bold break-words">
             • {actionLabel}
           </span>
           {isHandover && evt.status && (
@@ -46,7 +48,7 @@ export function ActivityEventItem({ evt }) {
             </span>
           )}
         </div>
-        <span className="text-slate-400 shrink-0 whitespace-nowrap text-[10px]">
+        <span className="text-slate-400 shrink-0 sm:whitespace-nowrap text-[10px] pl-2.5 sm:pl-0">
           {ts
             ? new Date(ts).toLocaleString('en-GB', {
                 day: 'numeric',
@@ -73,13 +75,28 @@ export function ActivityEventItem({ evt }) {
 }
 
 export default function ActivityHistoryModal({ isOpen, onClose, events = [], jobNo }) {
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const displayJobNo = String(jobNo || '').replace(/^#+/, '').trim();
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[85vh] overflow-hidden flex flex-col">
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-2 sm:p-6 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[88dvh] sm:max-h-[82dvh] overflow-hidden flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-slate-200 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center shrink-0">
@@ -87,11 +104,11 @@ export default function ActivityHistoryModal({ isOpen, onClose, events = [], job
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 break-words">
                   Activity &amp; Updates History
                 </h3>
                 {displayJobNo && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20 shrink-0">
                     Job #{displayJobNo}
                   </span>
                 )}
@@ -111,7 +128,7 @@ export default function ActivityHistoryModal({ isOpen, onClose, events = [], job
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 overflow-y-auto flex-1">
+        <div className="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0">
           {events.length === 0 ? (
             <p className="text-xs text-slate-400 text-center py-8">No activity recorded yet.</p>
           ) : (
@@ -127,12 +144,13 @@ export default function ActivityHistoryModal({ isOpen, onClose, events = [], job
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+            className="w-full sm:w-auto px-4 py-2 sm:py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
           >
             Close
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

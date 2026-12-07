@@ -14,6 +14,7 @@ import {
 } from '../../departmentUserOptions';
 import api from '../../../services/api';
 import { getDeptFieldValue } from './jobDetailConfig';
+import { isDepartmentFieldRequired } from '../../../config/departmentRequiredFields';
 
 const isDateField = (fieldLabel) =>
   /date|submission|received|recived|release|complete|start|end|inspection|dispatch|packing/i.test(fieldLabel) ||
@@ -75,7 +76,8 @@ export default function RegisterFieldEditor({
   registerName,
   fields,
   canEdit,
-  onJobUpdated
+  onJobUpdated,
+  requiredFields = []
 }) {
   const [editingField, setEditingField] = useState(null);
   const [draftValues, setDraftValues] = useState({});
@@ -317,6 +319,9 @@ export default function RegisterFieldEditor({
                 >
                   <td className="py-2.5 px-4 font-semibold text-slate-700 bg-slate-50/30 border-r border-slate-100 break-words">
                     {f.label}
+                    {(isDepartmentFieldRequired(f.field, requiredFields) || isDepartmentFieldRequired(f.label, requiredFields)) && (
+                      <span className="text-rose-600 ml-0.5" title="Required">*</span>
+                    )}
                   </td>
                   <td className="py-2 px-4">
                     {isRowEditing ? (
@@ -373,6 +378,9 @@ export default function RegisterFieldEditor({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide break-words">
                   {f.label}
+                  {(isDepartmentFieldRequired(f.field, requiredFields) || isDepartmentFieldRequired(f.label, requiredFields)) && (
+                    <span className="text-rose-600 ml-0.5" title="Required">*</span>
+                  )}
                 </span>
                 {isSavingRow ? (
                   <Loader2 size={11} className="animate-spin text-[#0000AA] shrink-0" />

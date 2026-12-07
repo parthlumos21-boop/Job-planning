@@ -55,6 +55,7 @@ export const CORE_SPEC_GROUPS = [
       'Contact Number',
       'Transportation',
       'Packing',
+      'Inspection Call Required',
       'Inspection Call date'
     ]
   },

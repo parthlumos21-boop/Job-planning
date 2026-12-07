@@ -26,7 +26,11 @@ export default function SearchableUserSelect({
         const params = department ? { department } : {};
         const res = await api.get('/users', { params });
         if (isMounted) {
-          const list = Array.isArray(res.data) ? res.data : [];
+          const list = Array.isArray(res.data)
+            ? res.data
+            : (Array.isArray(res.data?.users)
+                ? res.data.users
+                : (Array.isArray(res.data?.items) ? res.data.items : []));
           const seen = new Set();
           const deduped = list.filter(item => {
             const k = item.uniqueKey || `${item.id}-${item.name}`;

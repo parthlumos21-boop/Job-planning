@@ -48,6 +48,16 @@ export default function Layout() {
   }, [location.pathname, location.search]);
 
   const primaryDept = user?.departments?.[0] || 'admin';
+  const rawDeptLower = String(primaryDept).trim().toLowerCase();
+  const userDeptKey = rawDeptLower.includes('mech')
+    ? 'mechanical'
+    : (rawDeptLower.includes('elect') || rawDeptLower.includes('design'))
+      ? 'design'
+      : (rawDeptLower.includes('purch') || rawDeptLower.includes('proc'))
+        ? 'purchase'
+        : (rawDeptLower.includes('prod') || rawDeptLower.includes('qc') || rawDeptLower.includes('disp'))
+          ? 'production'
+          : 'marketing';
   const deptName = user?.role === 'admin' || user?.role === 'executive'
     ? 'Administrator'
     : DEPT_DISPLAY_NAMES[primaryDept] || primaryDept;
@@ -117,7 +127,7 @@ export default function Layout() {
     { section: 'MY WORKSPACE' },
     { to: '/incoming-jobs', label: 'Incoming Jobs', icon: <Inbox size={18} strokeWidth={1.8} /> },
     { to: '/my-tasks', label: 'Active Tasks', icon: <CheckSquare size={18} strokeWidth={1.8} /> },
-    { to: '/my-jobs', label: 'My Jobs', icon: <UserCheck size={18} strokeWidth={1.8} /> },
+    ...(!isAdmin ? [{ to: `/my-jobs?department=${userDeptKey}`, label: 'My Jobs', icon: <UserCheck size={18} strokeWidth={1.8} /> }] : []),
   ];
 
   if (isAdmin) {

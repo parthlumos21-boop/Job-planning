@@ -24,6 +24,7 @@ const DEPARTMENT_PROGRESS = [
       ['Contact Number'],
       ['Transportation'],
       ['Packing'],
+      ['Inspection Call Required'],
       ['Inspection Call date'],
       ['Marketing Remarks']
     ]
@@ -163,7 +164,8 @@ const DEPARTMENT_PROGRESS = [
       ['Packing Start Date', 'Packing start date', 'Packing & Dispatch'],
       ['Packing Complete Date', 'Packing complete date', 'Packing & Dispatch'],
       ['Name of Responsible Person Checked Before Packing', 'Name of responsible person checked', 'Packing & Dispatch'],
-      ['Dispatch Date', 'Dispatch date', 'Packing & Dispatch']
+      ['Dispatch Date', 'Dispatch date', 'Packing & Dispatch'],
+      ['Dispatch Status', 'Dispatch Status', 'Packing & Dispatch']
     ]
   },
   {
@@ -175,6 +177,7 @@ const DEPARTMENT_PROGRESS = [
       ['Packing Complete Date', 'Packing complete date'],
       ['Name of Responsible Person Checked Before Packing', 'Name of responsible person cheked'],
       ['Dispatch Date', 'Dispatch date'],
+      ['Dispatch Status', 'Dispatch Status'],
       // Old aliases
       ['Dispatch Expected Date', 'Expected Date'],
       ['Dispatch Actual Date', 'Actual Date'],
@@ -344,7 +347,9 @@ const keyByLooseKey = (source, key) => {
   return Object.keys(source).find((sourceKey) => sourceKey.trim().toLowerCase() === needle) || '';
 };
 
-const isDateLabel = (value) => /date|submission|received|release|complete|start|end|inspection|dispatch|packing/i.test(String(value || ''));
+const isDateLabel = (value) =>
+  /date|submission|received|release|released|complete|start|end|inspection|dispatch|packing/i.test(String(value || '')) ||
+  /^Rev R\d+ PDF$/i.test(String(value || '').trim());
 
 const formatDateValue = (value) => {
   if (!hasValue(value)) return '';

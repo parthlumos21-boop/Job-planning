@@ -115,7 +115,10 @@ export default function SimpleHandoverModal({
   const [targetDepartment, setTargetDepartment] = useState(() => getNextDepartmentKey(fromDeptKey));
   const [deptUsers, setDeptUsers] = useState([]);
   const [usersLoading, setUsersLoading] = useState(false);
-  const [selectedEngineer, setSelectedEngineer] = useState(currentRespEngg);
+  const [selectedEngineers, setSelectedEngineers] = useState(() =>
+    currentRespEngg ? currentRespEngg.split(',').map((s) => s.trim()).filter(Boolean) : []
+  );
+  const selectedEngineer = selectedEngineers.join(', ');
   const [notes, setNotes] = useState('Technical package ready for receiving department review.');
 
   // Documents State
@@ -139,7 +142,8 @@ export default function SimpleHandoverModal({
   useEffect(() => {
     if (!isOpen || !job) return;
     setTargetDepartment(getNextDepartmentKey(job?.currentDepartment || job?.current_department));
-    setSelectedEngineer(job?.responsibleEnggName || job?.responsible_engg_name || '');
+    const rawEng = job?.responsibleEnggName || job?.responsible_engg_name || '';
+    setSelectedEngineers(rawEng ? rawEng.split(',').map((s) => s.trim()).filter(Boolean) : []);
     setTaskTargetDate(defaultTargetDate(job));
     setError('');
     setSuccess('');
@@ -326,6 +330,7 @@ export default function SimpleHandoverModal({
         fromDepartment: fromDeptKey,
         targetDepartment,
         responsibleEngineer: selectedEngineer,
+        responsibleEngineers: selectedEngineers,
         handoverNote: notes.trim(),
         notes: notes.trim(),
         selectedDocumentIds: selectedDocIds,
@@ -354,7 +359,7 @@ export default function SimpleHandoverModal({
   if (!isOpen || !job) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
         {/* Sticky Modal Header + Compact Summary Strip */}
         <div className="px-4 sm:px-6 py-3.5 bg-slate-50 border-b border-slate-200 shrink-0 space-y-2">
@@ -437,21 +442,49 @@ export default function SimpleHandoverModal({
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-500 block mb-1">
-                      Responsible Engineer {usersLoading ? '(Loading...)' : ''}
-                    </label>
-                    <select
-                      value={selectedEngineer}
-                      onChange={(e) => setSelectedEngineer(e.target.value)}
-                      className="w-full h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA]"
-                    >
-                      <option value="">Select Engineer</option>
-                      {engineerOptions.map((eng) => (
-                        <option key={eng} value={eng}>
-                          {eng}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-[11px] font-semibold text-slate-500">
+                        Responsible Engineer(s) {usersLoading ? '(Loading...)' : ''}
+                      </label>
+                      {selectedEngineers.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedEngineers([])}
+                          className="text-[10px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                        >
+                          Clear ({selectedEngineers.length})
+                        </button>
+                      )}
+                    </div>
+                    <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg max-h-28 overflow-y-auto flex flex-wrap gap-1.5">
+                      {engineerOptions.length === 0 ? (
+                        <span className="text-[11px] text-slate-400">No engineers found</span>
+                      ) : (
+                        engineerOptions.map((eng) => {
+                          const isChecked = selectedEngineers.some((s) => s.toLowerCase() === eng.toLowerCase());
+                          return (
+                            <button
+                              key={eng}
+                              type="button"
+                              onClick={() =>
+                                setSelectedEngineers((prev) =>
+                                  isChecked
+                                    ? prev.filter((s) => s.toLowerCase() !== eng.toLowerCase())
+                                    : [...prev, eng]
+                                )
+                              }
+                              className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                isChecked
+                                  ? 'bg-[#0000AA] text-white border-[#0000AA]'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:border-[#0000AA]/40 hover:text-[#0000AA]'
+                              }`}
+                            >
+                              {eng}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>

@@ -16,6 +16,25 @@ router = APIRouter(prefix="/jobs", tags=["Jobs"])
 def is_keval(user: UserPayload) -> bool:
     return (user.username or "").lower() == "keval v shah"
 
+
+def normalize_dept_key(raw_dept: str | None) -> str:
+    s = str(raw_dept or "").strip().lower()
+    if not s:
+        return ""
+    if "mech" in s:
+        return "mechanical"
+    if "elect" in s or ("design" in s and "mech" not in s):
+        return "design"
+    if "purch" in s or "proc" in s:
+        return "purchase"
+    if "disp" in s:
+        return "dispatch"
+    if "prod" in s or "qc" in s:
+        return "production"
+    if "market" in s:
+        return "marketing"
+    return s
+
 def can_manage_core(user: UserPayload) -> bool:
     return (
         user.role in ["admin", "executive"]
@@ -25,19 +44,22 @@ def can_manage_core(user: UserPayload) -> bool:
 
 def visible_departments_for_job(job: Job) -> list[str]:
     visible = set()
-    raw_vis = [d.lower().strip() for d in (job.visible_to_departments or []) if d and str(d).strip()]
+    raw_vis = [normalize_dept_key(d) for d in (job.visible_to_departments or []) if d and str(d).strip()]
+    raw_vis = [d for d in raw_vis if d]
     
     # If explicitly assigned a specific subset of departments (< 5), that takes precedence
     if raw_vis and len(set(raw_vis)) < 5:
         for d in raw_vis:
             visible.add(d)
         if job.target_department:
-            visible.add(job.target_department.lower().strip())
+            norm_tgt = normalize_dept_key(job.target_department)
+            if norm_tgt:
+                visible.add(norm_tgt)
         return list(visible)
 
     # Otherwise, deduce dynamically:
     # 1. Target department is always visible
-    tgt = (job.target_department or "").lower().strip()
+    tgt = normalize_dept_key(job.target_department)
     if tgt:
         visible.add(tgt)
 
@@ -45,19 +67,23 @@ def visible_departments_for_job(job: Job) -> list[str]:
     fields = job.fields or {}
     for dept, f in fields.items():
         if f and isinstance(f, dict) and len(f) > 0:
-            visible.add(dept.lower().strip())
+            norm_d = normalize_dept_key(dept)
+            if norm_d:
+                visible.add(norm_d)
 
     # 3. Departments with assigned engineers
     engineers = job.engineers or {}
     for dept, engs in engineers.items():
         if engs and isinstance(engs, list) and len(engs) > 0:
-            visible.add(dept.lower().strip())
+            norm_d = normalize_dept_key(dept)
+            if norm_d:
+                visible.add(norm_d)
 
     # 4. Handover indicators
     if job.data_given_to_design and str(job.data_given_to_design).strip():
         visible.add("design")
     h_status = (job.handover_status or "").lower()
-    if "design" in h_status:
+    if "design" in h_status or "elect" in h_status:
         visible.add("design")
     if "mechanical" in h_status:
         visible.add("mechanical")
@@ -65,11 +91,11 @@ def visible_departments_for_job(job: Job) -> list[str]:
     # 5. Department status for non-marketing departments or when target is marketing
     dept_status = job.department_status or {}
     for d, st in dept_status.items():
-        d_lower = d.lower().strip()
+        d_lower = normalize_dept_key(d)
         if d_lower == "marketing":
             if tgt == "marketing" or bool(fields.get("marketing")) or bool(engineers.get("marketing")):
                 visible.add("marketing")
-        elif st and str(st).lower() in ["completed", "in_progress", "in progress", "active", "submitted", "ready"]:
+        elif d_lower and st and str(st).lower() in ["completed", "in_progress", "in progress", "active", "submitted", "ready"]:
             visible.add(d_lower)
 
     # If completely empty, default to target_department or 'marketing'
@@ -293,23 +319,39 @@ async def list_jobs(
         current_user.role in ["admin", "executive"]
         or (current_user.username or "").lower() in ["keval v shah", "keval", "kevalvshah", "admin", "admin2"]
     )
-    user_depts = [d.lower() for d in (current_user.departments or [])]
+    user_depts = [normalize_dept_key(d) for d in (current_user.departments or []) if d and str(d).strip()]
+    user_depts = [d for d in user_depts if d]
 
     # Department filtering & security isolation
-    effective_dept = department
+    req_dept = normalize_dept_key(department) if department else None
+    effective_dept = req_dept or department
     if not is_admin:
         # Department users are locked strictly to their own authorized department(s)
         # If an explicit department is requested, it must be within user_depts
-        target_dept = department.lower() if (department and department.lower() in user_depts) else (user_depts[0] if user_depts else None)
+        target_dept = req_dept if (req_dept and req_dept in user_depts) else (user_depts[0] if user_depts else None)
         effective_dept = target_dept
         user_name_lower = (current_user.name or current_user.username or "").strip().lower()
         user_uname_lower = (current_user.username or "").strip().lower()
+
+        def _is_assigned_engineer(j: Job, dept_k: str | None) -> bool:
+            if not user_name_lower:
+                return False
+            resp_parts = [p.strip().lower() for p in (j.responsible_engg_name or "").split(",") if p.strip()]
+            if user_name_lower in resp_parts:
+                return True
+            eng_map = j.engineers or {}
+            if isinstance(eng_map, dict) and dept_k:
+                dept_engs = eng_map.get(dept_k) or []
+                if isinstance(dept_engs, list) and any(str(e).strip().lower() == user_name_lower for e in dept_engs):
+                    return True
+            return False
+
         if target_dept:
             jobs = [
                 j for j in jobs
                 if target_dept in visible_departments_for_job(j)
                 or (getattr(j, "createdBy", "") or "").strip().lower() == user_uname_lower
-                or (j.responsible_engg_name or "").strip().lower() == user_name_lower
+                or _is_assigned_engineer(j, target_dept)
                 or j.assigned_engineer_id == current_user.id
             ]
         elif user_depts:
@@ -317,13 +359,14 @@ async def list_jobs(
                 j for j in jobs
                 if any(d in visible_departments_for_job(j) for d in user_depts)
                 or (getattr(j, "createdBy", "") or "").strip().lower() == user_uname_lower
-                or (j.responsible_engg_name or "").strip().lower() == user_name_lower
+                or any(_is_assigned_engineer(j, d) for d in user_depts)
                 or j.assigned_engineer_id == current_user.id
             ]
     else:
         # Admin / Keval V Shah can filter by any department from dropdown or view all
         if department and department.lower() != "all":
-            jobs = [j for j in jobs if department.lower() in visible_departments_for_job(j)]
+            norm_dept_filter = normalize_dept_key(department)
+            jobs = [j for j in jobs if norm_dept_filter in visible_departments_for_job(j)]
 
     # In-memory or relational filtering
     if client:
@@ -867,19 +910,27 @@ def check_user_job_access(job: Job, user: UserPayload) -> bool:
         return True
 
     user_name_lower = (user.name or user.username or "").strip().lower()
-    user_depts = [d.lower() for d in (user.departments or [])]
+    user_depts = [normalize_dept_key(d) for d in (user.departments or []) if d and str(d).strip()]
+    user_depts = [d for d in user_depts if d]
 
-    # Direct assignments
-    if (job.responsible_engg_name or "").strip().lower() == user_name_lower:
-        return True
+    # Direct assignments (supports comma-separated multi-owner names & job.engineers)
+    if user_name_lower:
+        resp_parts = [p.strip().lower() for p in (job.responsible_engg_name or "").split(",") if p.strip()]
+        if user_name_lower in resp_parts:
+            return True
+        eng_map = job.engineers or {}
+        if isinstance(eng_map, dict):
+            for dept_engs in eng_map.values():
+                if isinstance(dept_engs, list) and any(str(e).strip().lower() == user_name_lower for e in dept_engs):
+                    return True
     if job.assigned_engineer_id == user.id or job.planning_owner_id == user.id or job.current_worker_id == user.id:
         return True
     if (job.createdBy or "").strip().lower() == (user.username or "").strip().lower():
         return True
 
     # Department scopes
-    vis_depts = [d.lower() for d in (job.visible_to_departments or visible_departments_for_job(job))]
-    tgt_dept = (job.target_department or "").lower()
+    vis_depts = [normalize_dept_key(d) for d in (job.visible_to_departments or visible_departments_for_job(job)) if d]
+    tgt_dept = normalize_dept_key(job.target_department)
 
     for dept in user_depts:
         if dept in vis_depts or dept == tgt_dept:
@@ -918,16 +969,24 @@ async def get_job(
     handover_rows = h_res.scalars().all()
     confirmed_depts: dict[str, bool] = {}
     for h in handover_rows:
-        if h.from_department:
-            confirmed_depts[str(h.from_department).strip().lower()] = True
-    fields_dict = getattr(job, "fields", None) or {}
-    if isinstance(fields_dict, dict):
-        for dept_k, dept_vals in fields_dict.items():
-            if isinstance(dept_vals, dict) and dept_vals.get("handoverConfirmed") is True:
-                confirmed_depts[str(dept_k).strip().lower()] = True
+        h_type = str(getattr(h, "handover_type", None) or "FORWARD").strip().upper()
+        h_status = str(getattr(h, "status_at_handover", None) or getattr(h, "status", None) or "").strip().upper()
+        from_key = normalize_dept_key(h.from_department)
+        if (
+            from_key
+            and h_type not in {"CLARIFICATION", "RETURN", "RETURNED"}
+            and not any(tok in h_status for tok in ("RETURNED", "REJECTED", "CLARIFICATION", "CANCELLED"))
+        ):
+            confirmed_depts[from_key] = True
     row["handoverConfirmedDepartments"] = confirmed_depts
     history = [serialize_handover_row(h) for h in handover_rows]
+    dept_handovers: dict[str, list[dict]] = {}
+    for item in history:
+        for dk in {item.get("senderDepartment"), item.get("toDepartment")}:
+            if dk:
+                dept_handovers.setdefault(dk, []).append(item)
     row["handoverHistory"] = history
+    row["departmentHandovers"] = dept_handovers
     row["latestHandover"] = history[0] if history else None
     return row
 
@@ -937,10 +996,11 @@ def serialize_handover_row(h: JobHandover) -> dict[str, Any]:
         "id": h.id,
         "senderId": h.from_worker_id,
         "senderName": h.performed_by or "",
-        "senderDepartment": (h.from_department or "").strip().lower(),
+        "senderDepartment": normalize_dept_key(h.from_department),
         "receiverId": h.target_assigned_user_id,
         "receiverName": h.target_assigned_user_name or h.responsible_engg_name or "",
-        "toDepartment": (h.to_department or "").strip().lower(),
+        "toDepartment": normalize_dept_key(h.to_department),
+        "handoverType": str(getattr(h, "handover_type", None) or "FORWARD").strip().upper(),
         "handoverDate": h.handover_at.isoformat() if h.handover_at else None,
         "remarks": h.notes or "",
         "status": h.status_at_handover or "Pending Acceptance",
@@ -1106,10 +1166,36 @@ async def delete_job(
     db: AsyncSession = Depends(get_db),
     user: UserPayload = Depends(get_current_user)
 ):
-    if user.role not in ["admin", "executive"] and not is_keval(user):
-        raise HTTPException(status_code=403, detail="Only admins can delete jobs")
+    if not is_keval(user):
+        raise HTTPException(status_code=403, detail="Only Keval V Shah can delete jobs")
 
-    stmt = delete(Job).where(or_(Job.external_id == id, Job.id == id))
-    res = await db.execute(stmt)
+    job_res = await db.execute(select(Job).where(or_(Job.external_id == id, Job.id == id)))
+    job = job_res.scalars().first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    from app.models import (
+        JobDelayRecord,
+        JobAssignmentHistory,
+        JobTargetDateRevision,
+        JobExecutionSession,
+        JobProgressHistory,
+        DepartmentAssignment,
+        DepartmentActivity,
+    )
+    job_ids = [job.id] + ([job.external_id] if job.external_id is not None else [])
+    for model_cls in (
+        JobDelayRecord,
+        JobAssignmentHistory,
+        JobTargetDateRevision,
+        JobHandover,
+        JobExecutionSession,
+        JobProgressHistory,
+        DepartmentAssignment,
+        DepartmentActivity,
+    ):
+        await db.execute(delete(model_cls).where(model_cls.job_id.in_(job_ids)))
+
+    await db.execute(delete(Job).where(Job.id == job.id))
     await db.commit()
     return {"ok": True}
