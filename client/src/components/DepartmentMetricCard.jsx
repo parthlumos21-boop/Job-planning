@@ -27,13 +27,13 @@ export default function DepartmentMetricCard({ deptKey, stats, isSelected, onCli
     <button
       type="button"
       onClick={onClick}
-      className={`text-left w-full rounded-xl border p-3 transition-all duration-150 cursor-pointer ${
+      className={`text-left w-full rounded-xl border px-3 py-2 transition-all duration-150 cursor-pointer ${
         isSelected
           ? 'bg-[#F0F0FF] border-[#0000AA] ring-1 ring-[#0000AA] shadow-xs'
           : 'bg-white border-slate-200/90 hover:border-[#0000AA]/40 hover:bg-slate-50/60 shadow-2xs'
       }`}
     >
-      <div className="flex items-center justify-between gap-2 mb-2">
+      <div className="flex items-center justify-between gap-2 mb-1.5">
         <div className="flex items-center gap-2 min-w-0">
           <div
             className={`p-1.5 rounded-lg shrink-0 transition-colors ${
@@ -63,7 +63,7 @@ export default function DepartmentMetricCard({ deptKey, stats, isSelected, onCli
       </div>
 
       {/* Progress Bar */}
-      <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden mb-2">
+      <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden mb-1.5">
         <div
           className="h-full rounded-full transition-all duration-500 bg-[#0000AA]"
           style={{ width: `${percent}%` }}

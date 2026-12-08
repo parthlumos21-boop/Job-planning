@@ -477,8 +477,8 @@ async def delete_marketing_task(
     db: AsyncSession = Depends(get_db),
     user: UserPayload = Depends(get_current_user)
 ):
-    if not is_marketing_authorized(user):
-        raise HTTPException(status_code=403, detail="Access restricted to Marketing personnel.")
+    if "keval" not in (user.username or "").strip().lower():
+        raise HTTPException(status_code=403, detail="Only Keval V Shah can delete tasks.")
 
     res = await db.execute(select(MarketingTask).where(MarketingTask.id == task_id))
     task = res.scalar_one_or_none()

@@ -8,10 +8,11 @@ import {
   RefreshCw, PlusCircle, FileSpreadsheet, ArrowRight
 } from 'lucide-react';
 import StatsCard from '../components/StatsCard';
-import DepartmentMetricCard from '../components/DepartmentMetricCard';
+import WorkflowRoadmap from '../components/WorkflowRoadmap';
 import DepartmentHandoverModal from '../jobs/DepartmentHandoverModal';
 import SearchJobsSection from '../components/SearchJobsSection';
 import LiveActivityWidget from '../components/LiveActivityWidget';
+import LiveMonitorWidget from '../components/LiveMonitorWidget';
 import { isMarketingUser } from '../config/marketingFormConfig';
 import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
 import MarketingJobDashboard from './MarketingJobDashboard';
@@ -99,31 +100,55 @@ export default function Dashboard() {
     }
   };
 
-  const fetchData = async () => {
+  const fetchData = async ({ signal } = {}) => {
     if ((isMkt && !isAdmin) || isolatedDeptKey) return;
     try {
       setRefreshing(true);
       const deptParam = (isAdmin && selectedDept !== 'all')
         ? `?department=${selectedDept}`
         : (!isAdmin && primaryDept ? `?department=${primaryDept}` : '');
-      const [jobsRes, statsRes] = await Promise.all([
-        api.get(`/jobs${deptParam}`),
-        api.get('/jobs/stats')
-      ]);
 
-      const rawJobs = jobsRes.data?.jobs || (Array.isArray(jobsRes.data) ? jobsRes.data : []);
-      setJobs(rawJobs);
-      setStats(statsRes.data);
-    } catch (err) {
-      console.error('Failed to fetch dashboard data:', err);
+      const jobsPromise = api
+        .get(`/jobs${deptParam}`, { signal })
+        .then((jobsRes) => {
+          if (signal?.aborted) return;
+          const rawJobs = jobsRes.data?.jobs || (Array.isArray(jobsRes.data) ? jobsRes.data : []);
+          setJobs(rawJobs);
+        })
+        .catch((err) => {
+          if (!signal?.aborted && err?.code !== 'ERR_CANCELED') {
+            console.error('Failed to fetch dashboard jobs:', err);
+          }
+        })
+        .finally(() => {
+          if (!signal?.aborted) setLoading(false);
+        });
+
+      const statsPromise = api
+        .get('/jobs/stats', { signal })
+        .then((statsRes) => {
+          if (signal?.aborted) return;
+          setStats(statsRes.data);
+        })
+        .catch((err) => {
+          if (!signal?.aborted && err?.code !== 'ERR_CANCELED') {
+            console.error('Failed to fetch dashboard stats:', err);
+          }
+        });
+
+      await Promise.allSettled([jobsPromise, statsPromise]);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
   useEffect(() => {
-    fetchData();
+    const controller = new AbortController();
+    fetchData({ signal: controller.signal });
+    return () => controller.abort();
   }, [selectedDept, isMkt, isAdmin, isolatedDeptKey]);
 
   // Unique clients count
@@ -189,7 +214,7 @@ export default function Dashboard() {
           </div>
           {isAdmin && (
             <button
-              onClick={() => navigate('/jobs/handover')}
+              onClick={() => navigate('/admin/dashboard')}
               className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-colors shrink-0 cursor-pointer"
             >
               Open Planning Center →
@@ -244,7 +269,7 @@ export default function Dashboard() {
           </button>
 
           <button
-            onClick={() => navigate('/jobs/new')}
+            onClick={() => navigate(isAdmin ? '/admin/jobs/new' : '/jobs/new')}
             className="h-[34px] px-3.5 rounded-full flex items-center gap-1.5 text-xs font-bold text-white bg-[#0000AA] hover:bg-[#000088] shadow-xs transition-all cursor-pointer shrink-0"
             title="Create Job"
           >
@@ -259,41 +284,27 @@ export default function Dashboard() {
         <StatsCard
           title="Total Jobs"
           value={totalJobsCount}
-          icon={<Briefcase size={16} strokeWidth={2} />}
+          icon={<Briefcase size={14} strokeWidth={2} />}
         />
         <StatsCard
           title="In Progress"
           value={inProgressJobsCount}
-          icon={<Clock size={16} strokeWidth={2} />}
+          icon={<Clock size={14} strokeWidth={2} />}
         />
         <StatsCard
           title="Completed"
           value={completedJobsCount}
-          icon={<CheckCircle2 size={16} strokeWidth={2} />}
+          icon={<CheckCircle2 size={14} strokeWidth={2} />}
         />
         <StatsCard
           title="Active Clients"
           value={uniqueClientsCount}
-          icon={<Building size={16} strokeWidth={2} />}
+          icon={<Building size={14} strokeWidth={2} />}
         />
       </div>
 
-      {/* Department Progress Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        {TRACKED_DEPTS.map((deptKey) => (
-          <DepartmentMetricCard
-            key={deptKey}
-            deptKey={deptKey}
-            stats={stats?.[deptKey]}
-            isSelected={selectedDept === deptKey}
-            onClick={() => {
-              if (isAdmin) {
-                handleDeptChange(selectedDept === deptKey ? 'all' : deptKey);
-              }
-            }}
-          />
-        ))}
-      </div>
+      {/* Job Workflow Roadmap */}
+      <WorkflowRoadmap jobs={jobs} stats={stats} />
 
       {/* Main Content Grid: Jobs Register + Live Activity & Quick Reports */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
@@ -312,9 +323,11 @@ export default function Dashboard() {
 
         {isAdmin && (
           <div className="xl:col-span-4 space-y-4 min-w-0">
+            <LiveMonitorWidget selectedDept={selectedDept} />
+
             <LiveActivityWidget
               selectedDept={selectedDept}
-              viewAllPath={isKeval ? '/live-activity' : '/live-monitor'}
+              viewAllPath={isKeval ? '/admin/live-activity' : '/admin/live-monitor'}
             />
 
             {/* Quick Reports Card */}
@@ -327,7 +340,7 @@ export default function Dashboard() {
                   <h3 className="text-sm font-bold text-slate-900 truncate">Reports &amp; Export</h3>
                 </div>
                 <Link
-                  to="/reports"
+                  to="/admin/reports"
                   className="text-[11px] font-semibold text-[#0000AA] hover:text-[#000088] inline-flex items-center gap-1 shrink-0"
                 >
                   <span>Full Reports</span>

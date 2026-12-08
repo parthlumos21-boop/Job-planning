@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
-import { DEPARTMENT_USER_OPTIONS } from './departmentUserOptions';
 import { cleanJobNo } from '../config/marketingFormConfig';
 import {
   X, Send, CheckCircle2, AlertCircle, Loader2, ArrowRightLeft,
@@ -94,6 +93,7 @@ function defaultTargetDate(job) {
 
 export default function SimpleHandoverModal({
   job,
+  fromDepartment = null,
   isOpen,
   onClose,
   onSuccess
@@ -109,15 +109,13 @@ export default function SimpleHandoverModal({
   const customerDisplay = job?.clientName || job?.client_name || job?.customer || '';
   const currentRespEngg = job?.responsibleEnggName || job?.responsible_engg_name || '';
   const urlDeptParam = searchParams.get('department');
-  const fromDeptKey = normalizeDeptKey(urlDeptParam || job?.currentDepartment || job?.current_department || 'marketing');
+  const fromDeptKey = normalizeDeptKey(fromDepartment || urlDeptParam || job?.currentDepartment || job?.current_department || 'marketing');
   const fromDeptLabel = HANDOVER_DEPARTMENTS.find((d) => d.key === fromDeptKey)?.label || fromDeptKey;
 
   const [targetDepartment, setTargetDepartment] = useState(() => getNextDepartmentKey(fromDeptKey));
   const [deptUsers, setDeptUsers] = useState([]);
   const [usersLoading, setUsersLoading] = useState(false);
-  const [selectedEngineers, setSelectedEngineers] = useState(() =>
-    currentRespEngg ? currentRespEngg.split(',').map((s) => s.trim()).filter(Boolean) : []
-  );
+  const [selectedEngineers, setSelectedEngineers] = useState([]);
   const selectedEngineer = selectedEngineers.join(', ');
   const [notes, setNotes] = useState('Technical package ready for receiving department review.');
 
@@ -141,13 +139,12 @@ export default function SimpleHandoverModal({
   // Reset defaults when modal opens for a job
   useEffect(() => {
     if (!isOpen || !job) return;
-    setTargetDepartment(getNextDepartmentKey(job?.currentDepartment || job?.current_department));
-    const rawEng = job?.responsibleEnggName || job?.responsible_engg_name || '';
-    setSelectedEngineers(rawEng ? rawEng.split(',').map((s) => s.trim()).filter(Boolean) : []);
+    setTargetDepartment(getNextDepartmentKey(fromDeptKey));
+    setSelectedEngineers([]);
     setTaskTargetDate(defaultTargetDate(job));
     setError('');
     setSuccess('');
-  }, [isOpen, job]);
+  }, [isOpen, job, fromDeptKey]);
 
   // Dynamically fetch active users for target department
   useEffect(() => {
@@ -163,13 +160,11 @@ export default function SimpleHandoverModal({
           .map((u) => (u.name || u.username || '').trim())
           .filter(Boolean);
         if (active) {
-          const fallback = DEPARTMENT_USER_OPTIONS[targetDeptKey] || [];
-          const merged = Array.from(new Set([...names, ...(names.length === 0 ? fallback : [])]));
-          setDeptUsers(merged);
+          setDeptUsers(Array.from(new Set(names)));
         }
       } catch {
         if (active) {
-          setDeptUsers(DEPARTMENT_USER_OPTIONS[targetDeptKey] || []);
+          setDeptUsers([]);
         }
       } finally {
         if (active) setUsersLoading(false);
@@ -183,17 +178,14 @@ export default function SimpleHandoverModal({
   }, [isOpen, targetDeptKey]);
 
   const engineerOptions = useMemo(() => {
-    const set = new Set(deptUsers);
-    if (currentRespEngg) set.add(currentRespEngg);
-    return Array.from(set);
-  }, [deptUsers, currentRespEngg]);
+    return Array.from(new Set(deptUsers));
+  }, [deptUsers]);
 
-  // Auto-select engineer if current selection is empty
+  // Auto-select first target-department engineer when target department options load
   useEffect(() => {
-    if (!selectedEngineer && engineerOptions.length > 0) {
-      setSelectedEngineer(engineerOptions[0]);
-    }
-  }, [engineerOptions, selectedEngineer]);
+    if (!isOpen || engineerOptions.length === 0) return;
+    setSelectedEngineers((prev) => (prev.length === 0 ? [engineerOptions[0]] : prev));
+  }, [isOpen, targetDeptKey, engineerOptions]);
 
   // Sync taskAssignedUser with selectedEngineer
   useEffect(() => {
@@ -309,6 +301,10 @@ export default function SimpleHandoverModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (selectedEngineers.length === 0) {
+      setError('Please select at least one receiving engineer.');
+      return;
+    }
     try {
       setLoading(true);
       setError('');

@@ -5,6 +5,7 @@ import {
   Inbox, RefreshCw, CheckCircle2, FileText, Download, ExternalLink, AlertCircle
 } from 'lucide-react';
 import { cleanJobNo } from '../config/marketingFormConfig';
+import ReturnJobModal from './components/ReturnJobModal';
 
 export default function IncomingJobsPage() {
   const navigate = useNavigate();
@@ -16,8 +17,6 @@ export default function IncomingJobsPage() {
 
   // Return modal state
   const [returnModalJob, setReturnModalJob] = useState(null);
-  const [returnReason, setReturnReason] = useState('Missing Technical Information');
-  const [returnRemarks, setReturnRemarks] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
 
   const fetchIncoming = async () => {
@@ -46,29 +45,6 @@ export default function IncomingJobsPage() {
       await fetchIncoming();
     } catch (err) {
       alert('Failed to accept job: ' + (err.response?.data?.detail || err.message));
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleReturnSubmit = async (e) => {
-    e.preventDefault();
-    if (!returnModalJob) return;
-    if (!returnRemarks.trim()) {
-      alert('Please provide clarification remarks detailing what needs correction.');
-      return;
-    }
-    try {
-      setActionLoading(true);
-      await api.post(`/jobs/${returnModalJob.jobId}/incoming/return`, {
-        reasonCategory: returnReason,
-        remarks: returnRemarks.trim()
-      });
-      setReturnModalJob(null);
-      setReturnRemarks('');
-      await fetchIncoming();
-    } catch (err) {
-      alert('Failed to return job: ' + (err.response?.data?.detail || err.message));
     } finally {
       setActionLoading(false);
     }
@@ -300,66 +276,13 @@ export default function IncomingJobsPage() {
       )}
 
       {/* Return for Clarification Modal */}
-      {returnModalJob && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
-            <div>
-              <h3 className="text-base font-black text-slate-900">
-                Return Job #{cleanJobNo(returnModalJob.jobNo)} for Clarification
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Explain what information or drawing is missing. The existing task will be preserved as Blocked.
-              </p>
-            </div>
-
-            <form onSubmit={handleReturnSubmit} className="space-y-3.5">
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Reason Category</label>
-                <select
-                  value={returnReason}
-                  onChange={(e) => setReturnReason(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
-                >
-                  <option value="Missing Customer Drawing">Missing Customer Drawing</option>
-                  <option value="Missing Technical Information">Missing Technical Information</option>
-                  <option value="Drawing Discrepancy">Drawing Discrepancy</option>
-                  <option value="Commercial Conflict">Commercial Conflict</option>
-                  <option value="Infeasible Delivery Date">Infeasible Delivery Date</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Clarification Remarks *</label>
-                <textarea
-                  rows={3}
-                  value={returnRemarks}
-                  onChange={(e) => setReturnRemarks(e.target.value)}
-                  placeholder="Detail exact missing drawings, specifications, or clarifications needed..."
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 resize-none"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setReturnModalJob(null)}
-                  className="px-4 py-2 border border-slate-200 text-xs font-bold text-slate-600 rounded-xl hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all"
-                >
-                  Confirm Return
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ReturnJobModal
+        isOpen={Boolean(returnModalJob)}
+        jobId={returnModalJob?.jobId}
+        jobNo={returnModalJob?.jobNo}
+        onClose={() => setReturnModalJob(null)}
+        onSuccess={fetchIncoming}
+      />
     </div>
   );
 }

@@ -34,6 +34,7 @@ function getDepartmentLabel(deptKey) {
 export default function JobWorkflowTracker({
   currentStage: _currentStage,
   job,
+  activeDepartment = null,
   isAdmin = false,
   user,
   onJobUpdated,
@@ -44,11 +45,17 @@ export default function JobWorkflowTracker({
   const [updatingStage, setUpdatingStage] = useState(false);
 
   const activeDeptKey = useMemo(() => {
+    const propDept = normalizeDeptKey(activeDepartment);
+    if (propDept) return propDept;
     const paramDept = normalizeDeptKey(searchParams.get('department'));
     if (paramDept) return paramDept;
+    if (!isAdmin) {
+      const userDept = normalizeDeptKey((user?.departments || [])[0]);
+      if (userDept) return userDept;
+    }
     const jobDept = normalizeDeptKey(job?.currentDepartment);
     return jobDept || 'marketing';
-  }, [searchParams, job?.currentDepartment]);
+  }, [activeDepartment, searchParams, isAdmin, user?.departments, job?.currentDepartment]);
 
   const activeDeptLabel = getDepartmentLabel(activeDeptKey);
 
@@ -114,7 +121,7 @@ export default function JobWorkflowTracker({
     // A job still sitting in activeDeptKey without departmentStatus[activeDeptKey] === 'completed' is not completed yet
     const blockedByCurrentDept = currentDeptKey === activeDeptKey && deptStatus !== 'completed';
 
-    if (!hasMissingRequired && !isClarification && !blockedByCurrentDept && isHandoverConfirmed) {
+    if (!hasMissingRequired && !isClarification && !blockedByCurrentDept && (deptStatus === 'completed' || isHandoverConfirmed)) {
       return { activeStepIndex: 2, allDone: true };
     }
     return { activeStepIndex: 1, allDone: false };

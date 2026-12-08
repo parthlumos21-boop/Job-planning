@@ -7,7 +7,7 @@ import JobProgressModal from '../components/JobProgressModal';
 import DepartmentTimelineViewer from '../components/timeline/DepartmentTimelineViewer';
 import JobNumberPill from '../components/common/JobNumberPill';
 import ScrollableTableTabs from '../components/common/ScrollableTableTabs';
-import { ALL_DEPARTMENT_USER_OPTIONS } from '../jobs/departmentUserOptions';
+import useMasterOptions from '../hooks/useMasterOptions';
 import {
   Play, Pause, CheckCircle2, Clock, AlertTriangle, RefreshCw,
   Activity, X, Search, Filter, ShieldCheck, Layers, Users,
@@ -83,6 +83,7 @@ const TABLE_COLUMNS = [
 ];
 
 export default function AdminJobsTrackPage() {
+  const { allUsers } = useMasterOptions();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin' || user?.role === 'executive';
 
@@ -1057,7 +1058,7 @@ export default function AdminJobsTrackPage() {
                   className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-medium text-slate-800 focus:outline-none focus:border-blue-500"
                 >
                   <option value="">-- Select Receiving Worker --</option>
-                  {(employeesList.length > 0 ? employeesList.map(e => e.name || e.username) : ALL_DEPARTMENT_USER_OPTIONS).map((opt) => (
+                  {(employeesList.length > 0 ? employeesList.map(e => e.name || e.username) : allUsers).map((opt) => (
                     <option key={opt} value={opt}>{opt}</option>
                   ))}
                 </select>

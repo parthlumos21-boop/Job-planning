@@ -6,7 +6,8 @@ import {
 import { cleanJobNo } from '../../../config/marketingFormConfig';
 import { DEPT_LABELS } from './myTasksConstants';
 
-export default function MyTaskCard({ task, todayStr, onOpenUpdateModal }) {
+export default function MyTaskCard({ task, todayStr, onOpenUpdateModal, isAdmin = false }) {
+  const jobUrl = isAdmin ? `/admin/jobs/${task.jobId}` : `/jobs/${task.jobId}`;
   const isCompleted =
     (task.status || '').toLowerCase() === 'completed' || Number(task.progress || 0) >= 100;
   const isOverdue = !isCompleted && task.targetDate && task.targetDate < todayStr;
@@ -17,14 +18,14 @@ export default function MyTaskCard({ task, todayStr, onOpenUpdateModal }) {
   const progressPct = Math.min(100, Math.max(0, Number(task.progress || 0)));
   return (
     <div
-      className="bg-white rounded-xl border border-slate-200 p-4 hover:border-[#0000AA]/60 hover:shadow-sm transition-all flex flex-col justify-between border-l-4 border-l-[#0000AA]"
+      className="bg-white rounded-xl border border-[#DCE4F2] p-4 hover:border-[#0000AA]/60 hover:shadow-sm transition-all flex flex-col justify-between border-l-4 border-l-[#0000AA]"
     >
       <div className="space-y-2">
         {/* Card Header: Job No, Task Name & Status */}
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <Link
-              to={`/jobs/${task.jobId}`}
+              to={jobUrl}
               className="font-mono text-sm font-black text-[#0000AA] hover:underline"
               title="Open Job Details"
             >
@@ -102,7 +103,7 @@ export default function MyTaskCard({ task, todayStr, onOpenUpdateModal }) {
           <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
             <div
               className={`h-full rounded-full transition-all ${
-                isCompleted ? 'bg-emerald-500' : 'bg-[#0000AA]'
+                isCompleted ? 'bg-emerald-500' : 'bg-[#3ea9c4]'
               }`}
               style={{ width: `${progressPct}%` }}
             />
@@ -146,8 +147,8 @@ export default function MyTaskCard({ task, todayStr, onOpenUpdateModal }) {
           )}
 
           <Link
-            to={`/jobs/${task.jobId}`}
-            className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 hover:text-blue-900 ml-1"
+            to={jobUrl}
+            className="inline-flex items-center gap-1 text-xs font-bold text-[#0000AA] hover:text-[#000088] ml-1"
             title="Open Job Details"
           >
             <span>View</span>

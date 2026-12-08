@@ -5,7 +5,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from typing import Any
 from app.db.session import get_db
 from app.api.deps import get_current_user
-from app.models import Job, Client, DepartmentAssignment, DepartmentActivity, DepartmentTask, JobHandover
+from app.models import Job, Client, User, Account, JobFieldOption, DepartmentAssignment, DepartmentActivity, DepartmentTask, JobHandover
 from app.schemas import (
     UserPayload, FieldUpdateRequest, StatusUpdateRequest,
     BulkSelectRequest, SingleSelectRequest
@@ -46,15 +46,27 @@ def visible_departments_for_job(job: Job) -> list[str]:
     visible = set()
     raw_vis = [normalize_dept_key(d) for d in (job.visible_to_departments or []) if d and str(d).strip()]
     raw_vis = [d for d in raw_vis if d]
-    
-    # If explicitly assigned a specific subset of departments (< 5), that takes precedence
+
+    # Always include current_department, target_department, and departments with assigned engineers
     if raw_vis and len(set(raw_vis)) < 5:
         for d in raw_vis:
             visible.add(d)
-        if job.target_department:
-            norm_tgt = normalize_dept_key(job.target_department)
-            if norm_tgt:
-                visible.add(norm_tgt)
+        for cand in (job.target_department, getattr(job, "current_department", None)):
+            norm_c = normalize_dept_key(cand)
+            if norm_c:
+                visible.add(norm_c)
+        for dept, engs in (job.engineers or {}).items():
+            if engs and isinstance(engs, list) and len(engs) > 0:
+                norm_d = normalize_dept_key(dept)
+                if norm_d:
+                    visible.add(norm_d)
+        for dept, f in (job.fields or {}).items():
+            if f and isinstance(f, dict) and len(f) > 0:
+                norm_d = normalize_dept_key(dept)
+                if norm_d:
+                    visible.add(norm_d)
+        if "dispatch" in visible or "qc" in visible:
+            visible.add("production")
         return list(visible)
 
     # Otherwise, deduce dynamically:
@@ -193,6 +205,200 @@ def format_job_row(j: Job, department: str | None = None) -> dict:
         "assignedUserId": getattr(j, "assigned_user_id", None),
         "assignedUserName": getattr(j, "assigned_user_name", "") or "",
     }
+
+async def _ensure_client_record(db: AsyncSession, raw_name: str | None) -> int | None:
+    clean = str(raw_name or "").strip()
+    if not clean or clean.lower() in ("n.a.", "na", "n/a", "-", "null", "none"):
+        return None
+    existing = (await db.execute(select(Client).where(func.lower(Client.name) == clean.lower()))).scalars().first()
+    if existing:
+        return existing.external_id or existing.id
+    max_cid = (await db.execute(select(func.max(Client.external_id)))).scalar_one_or_none() or 0
+    new_client = Client(external_id=max_cid + 1, name=clean)
+    db.add(new_client)
+    await db.flush()
+    return new_client.external_id or new_client.id
+
+
+async def _ensure_field_option(db: AsyncSession, field_key: str, raw_value: str | None) -> None:
+    clean = str(raw_value or "").strip()
+    if not clean or clean.lower() in ("n.a.", "na", "n/a", "-", "null", "none"):
+        return
+    existing = (
+        await db.execute(
+            select(JobFieldOption).where(
+                JobFieldOption.field_key == field_key,
+                func.lower(JobFieldOption.value) == clean.lower()
+            )
+        )
+    ).scalars().first()
+    if not existing:
+        db.add(JobFieldOption(field_key=field_key, value=clean, label=clean, sequence=0, active=True))
+
+
+async def _persist_job_master_options(
+    db: AsyncSession,
+    *,
+    client_name: str | None = None,
+    panel_name: str | None = None,
+    panel_type: str | None = None,
+    industry: str | None = None,
+    fields_map: dict[str, Any] | None = None
+) -> None:
+    await _ensure_client_record(db, client_name)
+    await _ensure_field_option(db, "panel_name", panel_name)
+    await _ensure_field_option(db, "panel_type", panel_type)
+    await _ensure_field_option(db, "industry", industry)
+    if isinstance(fields_map, dict):
+        mkt = fields_map.get("marketing")
+        if isinstance(mkt, dict):
+            await _ensure_field_option(db, "packing_type", mkt.get("Packing") or mkt.get("Packing Type"))
+            await _ensure_field_option(db, "transportation", mkt.get("Transportation") or mkt.get("Transport"))
+
+
+# GET /api/jobs/options (Dynamic master dropdown options from PostgreSQL)
+@router.get("/options")
+async def get_job_options(
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user)
+):
+    client_rows = (await db.execute(select(Client.name).where(Client.name.isnot(None)))).scalars().all()
+    job_client_rows = (await db.execute(select(Job.client_name).where(Job.client_name.isnot(None)).distinct())).scalars().all()
+    panel_rows = (await db.execute(select(Job.panel_name).where(Job.panel_name.isnot(None)).distinct())).scalars().all()
+    panel_type_rows = (await db.execute(select(Job.type_of_panel).where(Job.type_of_panel.isnot(None)).distinct())).scalars().all()
+    ttl_rows = (await db.execute(select(Job.ttl).where(Job.ttl.isnot(None)).distinct())).scalars().all()
+    industry_rows = (await db.execute(select(Job.type_of_industries).where(Job.type_of_industries.isnot(None)).distinct())).scalars().all()
+    dept_data_rows = (await db.execute(select(Job.fields).where(Job.fields.isnot(None)))).scalars().all()
+    field_opt_rows = (
+        await db.execute(select(JobFieldOption).where(JobFieldOption.active.is_(True)).order_by(JobFieldOption.sequence.asc()))
+    ).scalars().all()
+
+    def _dedupe_sorted(values) -> list[str]:
+        seen: dict[str, str] = {}
+        for raw in values:
+            val = str(raw or "").strip()
+            if not val or val.lower() in ("n.a.", "na", "n/a", "-", "null", "none"):
+                continue
+            key = val.lower()
+            if key not in seen:
+                seen[key] = val
+        return sorted(seen.values(), key=lambda s: s.lower())
+
+    customers_raw = [*client_rows, *job_client_rows]
+    panels_raw = list(panel_rows)
+    panel_types_raw = [*panel_type_rows, *ttl_rows]
+    industries_raw = list(industry_rows)
+    fabricators_raw: list[str] = []
+    packing_raw: list[str] = []
+    transport_raw: list[str] = []
+
+    for opt in field_opt_rows:
+        val = str(opt.value or opt.label or "").strip()
+        if not val:
+            continue
+        if opt.field_key in ("panel_name", "panel"):
+            panels_raw.append(val)
+        elif opt.field_key in ("panel_type", "type_of_panel", "ttl"):
+            panel_types_raw.append(val)
+        elif opt.field_key in ("industry", "type_of_industries", "industry_type"):
+            industries_raw.append(val)
+        elif opt.field_key in ("fabricator", "fabricator_vendor"):
+            fabricators_raw.append(val)
+        elif opt.field_key in ("packing", "packing_type"):
+            packing_raw.append(val)
+        elif opt.field_key in ("transportation", "transport"):
+            transport_raw.append(val)
+        elif opt.field_key in ("customer", "client_name"):
+            customers_raw.append(val)
+
+    for d_map in dept_data_rows:
+        if not isinstance(d_map, dict):
+            continue
+        design_map = d_map.get("design")
+        if isinstance(design_map, dict):
+            for k in ("FABRICATOR", "Fabricator", "VENDOR", "Vendor"):
+                v = str(design_map.get(k) or "").strip()
+                if v:
+                    fabricators_raw.append(v)
+        mkt_map = d_map.get("marketing")
+        if isinstance(mkt_map, dict):
+            for k in ("Packing", "Packing Type"):
+                v = str(mkt_map.get(k) or "").strip()
+                if v:
+                    packing_raw.append(v)
+            for k in ("Transportation", "Transport"):
+                v = str(mkt_map.get(k) or "").strip()
+                if v:
+                    transport_raw.append(v)
+
+    users_rows = (await db.execute(select(User).where(User.is_active.is_(True)).order_by(User.name.asc()))).scalars().all()
+    acc_rows = (await db.execute(select(Account).order_by(Account.username.asc()))).scalars().all()
+
+    dept_users: dict[str, set[str]] = {
+        "marketing": set(),
+        "design": set(),
+        "mechanical": set(),
+        "purchase": set(),
+        "production": set(),
+        "qcDispatch": set(),
+    }
+    all_users_set: set[str] = set()
+
+    def _add_user_to_depts(name_val: str | None, depts_val: list | None):
+        clean = str(name_val or "").strip()
+        if not clean:
+            return
+        all_users_set.add(clean)
+        for d in (depts_val or []):
+            norm = normalize_dept_key(d)
+            if norm in ("dispatch", "qc"):
+                dept_users["qcDispatch"].add(clean)
+                dept_users["production"].add(clean)
+            elif norm in dept_users:
+                dept_users[norm].add(clean)
+                if norm == "production":
+                    dept_users["qcDispatch"].add(clean)
+
+    for u in users_rows:
+        _add_user_to_depts(u.name, u.departments)
+    for a in acc_rows:
+        _add_user_to_depts(a.username, a.departments)
+
+    return {
+        "customers": _dedupe_sorted(customers_raw),
+        "panels": _dedupe_sorted(panels_raw),
+        "panelTypes": _dedupe_sorted(panel_types_raw),
+        "industries": _dedupe_sorted(industries_raw),
+        "fabricators": _dedupe_sorted(fabricators_raw),
+        "packingTypes": _dedupe_sorted(packing_raw),
+        "transports": _dedupe_sorted(transport_raw),
+        "usersByDepartment": {k: sorted(v) for k, v in dept_users.items()},
+        "allUsers": sorted(all_users_set),
+    }
+
+
+@router.post("/options/import")
+async def import_job_options(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user)
+):
+    body = await request.json()
+    for c in (body.get("customers") or []):
+        await _ensure_client_record(db, c)
+    for val in (body.get("panels") or []):
+        await _ensure_field_option(db, "panel_name", val)
+    for val in (body.get("panelTypes") or []):
+        await _ensure_field_option(db, "panel_type", val)
+    for val in (body.get("industries") or []):
+        await _ensure_field_option(db, "industry", val)
+    for val in (body.get("packingTypes") or []):
+        await _ensure_field_option(db, "packing_type", val)
+    for val in (body.get("transports") or []):
+        await _ensure_field_option(db, "transportation", val)
+    await db.commit()
+    return {"ok": True}
+
 
 # GET /api/jobs/stats
 @router.get("/stats")
@@ -695,10 +901,7 @@ async def create_job(
     client_name = body.get("clientName", "")
     client_id = body.get("clientId")
     if not client_id and client_name:
-        c_res = await db.execute(select(Client).where(func.lower(Client.name) == client_name.strip().lower()))
-        c_match = c_res.scalars().first()
-        if c_match:
-            client_id = c_match.external_id or c_match.id
+        client_id = await _ensure_client_record(db, client_name)
 
     new_job = Job(
         external_id=next_id,
@@ -752,6 +955,14 @@ async def create_job(
     )
 
     db.add(new_job)
+    await _persist_job_master_options(
+        db,
+        client_name=client_name,
+        panel_name=body.get("panelName"),
+        panel_type=body.get("typeOfPanel") or body.get("type_of_panel"),
+        industry=body.get("typeOfIndustries") or body.get("type_of_industries"),
+        fields_map=(body.get("fields") or body.get("allDepartmentsData"))
+    )
     await db.flush()
 
     # Create and link DepartmentTask if myTask payload is present
@@ -1129,6 +1340,19 @@ async def patch_job_field(
             new_value={"field": req.field, "value": req.value, "note": f"{req.field}: {req.value or '—'}"},
             updated_by=user.name or user.username,
         ))
+
+    if req.field in ("panelName", "panel_name", "Name of Panel"):
+        await _ensure_field_option(db, "panel_name", str(req.value or ""))
+    elif req.field in ("clientName", "client_name", "Customer Name"):
+        await _ensure_client_record(db, str(req.value or ""))
+    elif req.field in ("typeOfPanel", "type_of_panel"):
+        await _ensure_field_option(db, "panel_type", str(req.value or ""))
+    elif req.field in ("typeOfIndustries", "type_of_industries", "Type of Industries"):
+        await _ensure_field_option(db, "industry", str(req.value or ""))
+    elif req.field in ("Packing", "Packing Type"):
+        await _ensure_field_option(db, "packing_type", str(req.value or ""))
+    elif req.field in ("Transportation", "Transport"):
+        await _ensure_field_option(db, "transportation", str(req.value or ""))
 
     await db.commit()
     await db.refresh(job)

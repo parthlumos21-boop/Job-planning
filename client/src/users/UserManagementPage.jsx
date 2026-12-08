@@ -1,32 +1,20 @@
 import { useState, useEffect, useMemo } from 'react';
 import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { isKevalUser } from '../config/authUtils';
 import {
   Users, UserPlus, Search, X, CheckCircle2, AlertCircle,
-  Eye, EyeOff, Loader2, Check, Pencil, Trash2, RefreshCw, Mail
+  Eye, EyeOff, Loader2, Check, Pencil, Trash2, Mail
 } from 'lucide-react';
-
-const DEPT_DISPLAY_NAMES = {
-  marketing: 'Marketing',
-  design: 'Design - Electrical',
-  mechanical: 'Design - Mechanical',
-  purchase: 'Procurement',
-  production: 'Production & QC & Dispatch',
-  dispatch: 'Production & QC & Dispatch',
-  qc: 'Production & QC & Dispatch'
-};
-
-const AVAILABLE_DEPTS_OPTIONS = [
-  { key: 'marketing', label: 'Marketing', tabLabel: 'Marketing' },
-  { key: 'design', label: 'Electrical Design', tabLabel: 'Electrical Design' },
-  { key: 'mechanical', label: 'Mechanical Design', tabLabel: 'Mechanical Design' },
-  { key: 'purchase', label: 'Procurement', tabLabel: 'Procurement' },
-  { key: 'production', label: 'Production & QC & Dispatch', tabLabel: 'Production & QC' }
-];
 
 const ITEMS_PER_PAGE = 12;
 
 export default function UserManagementPage() {
+  const { user: currentUser } = useAuth();
+  const canManageUsers = isKevalUser(currentUser);
+
   const [usersList, setUsersList] = useState([]);
+  const [departmentsList, setDepartmentsList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [deptFilter, setDeptFilter] = useState('all');
@@ -52,14 +40,38 @@ export default function UserManagementPage() {
   const [newUserCreateAccount, setNewUserCreateAccount] = useState(true);
   const [newUserPassword, setNewUserPassword] = useState('password123');
   const [showModalPassword, setShowModalPassword] = useState(false);
-  const [syncingUsers, setSyncingUsers] = useState(false);
 
-  // Fetch users from backend
+  // Dynamic department lookup map & options from PostgreSQL (/api/departments)
+  const AVAILABLE_DEPTS_OPTIONS = useMemo(() => {
+    return (departmentsList || []).map((d) => ({
+      key: d.key,
+      label: d.name,
+      tabLabel: d.name
+    }));
+  }, [departmentsList]);
+
+  const DEPT_DISPLAY_NAMES = useMemo(() => {
+    const map = {};
+    (departmentsList || []).forEach((d) => {
+      if (d?.key) map[String(d.key).toLowerCase()] = d.name || d.key;
+    });
+    return map;
+  }, [departmentsList]);
+
+  // Fetch users and departments dynamically from backend
   const fetchUsers = async () => {
     try {
       setLoading(true);
-      const res = await api.get('/users');
-      setUsersList(Array.isArray(res.data) ? res.data : []);
+      const [usersRes, deptsRes] = await Promise.allSettled([
+        api.get('/users'),
+        api.get('/departments')
+      ]);
+      if (usersRes.status === 'fulfilled') {
+        setUsersList(Array.isArray(usersRes.value.data) ? usersRes.value.data : []);
+      }
+      if (deptsRes.status === 'fulfilled') {
+        setDepartmentsList(Array.isArray(deptsRes.value.data) ? deptsRes.value.data : []);
+      }
     } catch (err) {
       console.error('Failed to load users:', err);
     } finally {
@@ -301,38 +313,17 @@ export default function UserManagementPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                setSyncingUsers(true);
-                setUserErrorMessage('');
-                const res = await api.post('/users/sync-department-defaults');
-                setUserSuccessMessage(res.data?.message || 'Department users synced!');
-                await fetchUsers();
-                setTimeout(() => setUserSuccessMessage(''), 5000);
-              } catch (err) {
-                setUserErrorMessage(err.response?.data?.detail || 'Failed to sync department users');
-              } finally {
-                setSyncingUsers(false);
-              }
-            }}
-            disabled={syncingUsers}
-            className="inline-flex items-center gap-1.5 bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] border border-[#0000AA]/25 font-semibold px-3.5 py-2 rounded-[7px] text-xs transition-all shrink-0 cursor-pointer disabled:opacity-60"
-          >
-            <RefreshCw size={14} className={syncingUsers ? 'animate-spin' : ''} />
-            <span>{syncingUsers ? 'Syncing...' : 'Sync Dept Users'}</span>
-          </button>
-
-          <button
-            onClick={handleOpenCreate}
-            className="inline-flex items-center gap-2 bg-[#0000AA] hover:bg-[#000088] text-white font-semibold px-4 py-2 rounded-[7px] text-xs shadow-xs hover:shadow transition-all shrink-0 cursor-pointer"
-          >
-            <UserPlus size={15} />
-            <span>+ Add User to Job Planning</span>
-          </button>
-        </div>
+        {canManageUsers && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={handleOpenCreate}
+              className="inline-flex items-center gap-2 bg-[#0000AA] hover:bg-[#000088] text-white font-semibold px-4 py-2 rounded-[7px] text-xs shadow-xs hover:shadow transition-all shrink-0 cursor-pointer"
+            >
+              <UserPlus size={15} />
+              <span>+ Add User to Job Planning</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Notifications */}
@@ -493,27 +484,29 @@ export default function UserManagementPage() {
                   </div>
                 </div>
 
-                {/* Bottom Action Row: Delete & Edit Pencil */}
-                <div className="mt-4 pt-2.5 border-t border-slate-100 flex items-center justify-end text-xs">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteUser(user)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                      title={`Delete ${user.name}`}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(user)}
-                      className="p-1.5 text-slate-400 hover:text-[#0000AA] hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
-                      title={`Edit ${user.name}`}
-                    >
-                      <Pencil size={15} />
-                    </button>
+                {/* Bottom Action Row: Delete & Edit Pencil (Keval V Shah only) */}
+                {canManageUsers && (
+                  <div className="mt-4 pt-2.5 border-t border-slate-100 flex items-center justify-end text-xs">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteUser(user)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                        title={`Delete ${user.name}`}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(user)}
+                        className="p-1.5 text-slate-400 hover:text-[#0000AA] hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                        title={`Edit ${user.name}`}
+                      >
+                        <Pencil size={15} />
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             );
           })}
@@ -568,10 +561,10 @@ export default function UserManagementPage() {
         </div>
       )}
 
-      {/* Add / Edit User Modal (Existing Form Reused per Changes-7) */}
-      {addUserModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden animate-in zoom-in-95 duration-150">
+      {/* Add / Edit User Modal (Keval V Shah only) */}
+      {canManageUsers && addUserModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-150">
             <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="p-1.5 rounded-lg bg-[#0000AA] text-white">

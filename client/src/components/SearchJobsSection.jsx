@@ -272,7 +272,7 @@ export default function SearchJobsSection({
                 return (
                   <div
                     key={job.id}
-                    onClick={() => navigate(`/jobs/${job.id}`)}
+                    onClick={() => navigate(isAdmin ? `/admin/jobs/${job.id}` : `/jobs/${job.id}`)}
                     className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 hover:border-[#0000AA]/50 shadow-2xs transition-all cursor-pointer"
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -317,7 +317,7 @@ export default function SearchJobsSection({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            navigate(`/jobs/${job.id}`);
+                            navigate(isAdmin ? `/admin/jobs/${job.id}` : `/jobs/${job.id}`);
                           }}
                           className="px-2.5 py-1 rounded-md bg-[#0000AA] hover:bg-[#000088] text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
                         >
@@ -367,7 +367,7 @@ export default function SearchJobsSection({
                     return (
                       <tr
                         key={job.id}
-                        onClick={() => navigate(`/jobs/${job.id}`)}
+                        onClick={() => navigate(isAdmin ? `/admin/jobs/${job.id}` : `/jobs/${job.id}`)}
                         className="hover:bg-blue-50/40 transition-colors cursor-pointer"
                       >
                         <td className="py-3 px-3.5 whitespace-nowrap font-mono text-slate-400 text-xs text-center font-medium">
@@ -413,7 +413,7 @@ export default function SearchJobsSection({
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                navigate(`/jobs/${job.id}`);
+                                navigate(isAdmin ? `/admin/jobs/${job.id}` : `/jobs/${job.id}`);
                               }}
                               className="px-3 py-1 rounded-[7px] bg-[#0000AA] hover:bg-[#000088] text-white font-bold transition-all text-xs shadow-2xs hover:shadow-xs inline-flex items-center gap-1 cursor-pointer"
                               title="View Full Job Detail"

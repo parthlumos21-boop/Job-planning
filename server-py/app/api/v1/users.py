@@ -7,7 +7,15 @@ from app.api.deps import get_current_user, require_admin
 from app.models import Account, User
 from app.schemas import UserPayload
 from app.core.security import hash_password
-from scripts.sync_department_users import DEPARTMENT_USERS, DEFAULT_PASSWORD, make_email
+
+
+def require_keval_user(current_user: UserPayload) -> None:
+    username = (current_user.username or "").strip().lower()
+    if "keval" not in username:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Keval V Shah can add or manage users in Job Planning"
+        )
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -43,9 +51,11 @@ async def get_users(
     output = []
     seen_names = set()
 
+    target_dept = department.strip().lower() if department else None
+
     for u in users_list:
         depts = u.departments or []
-        if department and department not in depts:
+        if target_dept and target_dept not in [str(d).strip().lower() for d in depts if d]:
             continue
         clean_name = u.name.strip()
         seen_names.add(clean_name.lower())
@@ -73,7 +83,7 @@ async def get_users(
         if clean_user.lower() in seen_names:
             continue
         depts = a.departments or []
-        if department and department not in depts and a.role not in ["admin", "executive"]:
+        if target_dept and target_dept not in [str(d).strip().lower() for d in depts if d] and (a.role or "").lower() not in ["admin", "executive"]:
             continue
         role = (a.role or "user").capitalize()
         pw = a.password or "password123"
@@ -99,16 +109,8 @@ async def create_user(
     db: AsyncSession = Depends(get_db),
     current_user: UserPayload = Depends(get_current_user)
 ):
-    # Verify Keval V Shah or Admin privileges
-    username = (current_user.username or "").lower()
-    role = (current_user.role or "").lower()
-    is_keval = "keval" in username
-    is_admin = role in ["admin", "executive", "superadmin"]
-    if not (is_keval or is_admin):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only Keval V Shah or Administrators can add users to Job Planning"
-        )
+    # Verify Keval V Shah privileges only
+    require_keval_user(current_user)
 
     clean_name = body.name.strip()
     if not clean_name:
@@ -172,15 +174,7 @@ async def update_user(
     db: AsyncSession = Depends(get_db),
     current_user: UserPayload = Depends(get_current_user)
 ):
-    username = (current_user.username or "").lower()
-    role = (current_user.role or "").lower()
-    is_keval = "keval" in username
-    is_admin = role in ["admin", "executive", "superadmin"]
-    if not (is_keval or is_admin):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only Keval V Shah or Administrators can edit users"
-        )
+    require_keval_user(current_user)
 
     # Determine if it's an account-only record (id >= 10000) or user record
     if user_id >= 10000:
@@ -311,93 +305,13 @@ async def update_user(
         }
     }
 
-@router.post("/sync-department-defaults")
-async def sync_department_defaults(
-    db: AsyncSession = Depends(get_db),
-    current_user: UserPayload = Depends(require_admin)
-):
-    hashed_pw = hash_password(DEFAULT_PASSWORD)
-    created_users = 0
-    updated_users = 0
-    created_accounts = 0
-
-    for dept, names in DEPARTMENT_USERS.items():
-        for raw_name in names:
-            name = raw_name.strip()
-            email = make_email(name)
-
-            u_stmt = select(User).where(func.lower(User.name) == name.lower())
-            u_res = await db.execute(u_stmt)
-            user_obj = u_res.scalars().first()
-
-            if not user_obj:
-                user_obj = User(
-                    name=name,
-                    email=email,
-                    departments=[dept],
-                    password=DEFAULT_PASSWORD,
-                    is_active=True,
-                )
-                db.add(user_obj)
-                await db.flush()
-                user_obj.external_id = user_obj.id
-                created_users += 1
-            else:
-                existing_depts = [d.lower() for d in (user_obj.departments or []) if d]
-                if dept not in existing_depts:
-                    existing_depts.append(dept)
-                    user_obj.departments = existing_depts
-                if not getattr(user_obj, "email", None):
-                    user_obj.email = email
-                updated_users += 1
-
-            acc_stmt = select(Account).where(func.lower(Account.username) == name.lower())
-            acc_res = await db.execute(acc_stmt)
-            acc_obj = acc_res.scalars().first()
-
-            if not acc_obj:
-                acc_obj = Account(
-                    username=name.lower(),
-                    email=email,
-                    password=DEFAULT_PASSWORD,
-                    hashed_password=hashed_pw,
-                    role="user",
-                    departments=[dept],
-                )
-                db.add(acc_obj)
-                created_accounts += 1
-            elif (acc_obj.role or "").lower() not in ("admin", "executive", "superadmin"):
-                acc_depts = [d.lower() for d in (acc_obj.departments or []) if d]
-                if dept not in acc_depts:
-                    acc_depts.append(dept)
-                    acc_obj.departments = acc_depts
-                if not getattr(acc_obj, "email", None):
-                    acc_obj.email = email
-
-    await db.commit()
-    return {
-        "success": True,
-        "createdUsers": created_users,
-        "updatedUsers": updated_users,
-        "createdAccounts": created_accounts,
-        "message": f"Synced {created_users} new and {updated_users} existing department users."
-    }
-
 @router.delete("/{user_id}")
 async def delete_user(
     user_id: int,
     db: AsyncSession = Depends(get_db),
     current_user: UserPayload = Depends(get_current_user)
 ):
-    username = (current_user.username or "").lower()
-    role = (current_user.role or "").lower()
-    is_keval = "keval" in username
-    is_admin = role in ["admin", "executive", "superadmin"]
-    if not (is_keval or is_admin):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only Keval V Shah or Administrators can delete users"
-        )
+    require_keval_user(current_user)
 
     # If account-only id
     if user_id >= 10000:

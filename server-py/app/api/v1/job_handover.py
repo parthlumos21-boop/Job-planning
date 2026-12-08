@@ -1,15 +1,16 @@
 import os
 import uuid
 import shutil
+import traceback
 from typing import Any
-from fastapi import APIRouter, Depends, HTTPException, status, Request, UploadFile, File, Form, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, status, Request, UploadFile, File, Form, Query
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc, or_
 from sqlalchemy.orm.attributes import flag_modified
 from datetime import datetime, timezone, date, timedelta
 from app.db.session import get_db
-from app.api.deps import get_current_user, is_admin_or_keval, require_admin, require_keval
+from app.api.deps import get_current_user, is_admin_or_keval, is_keval_user, require_admin, require_keval
 from app.models import Job, JobHandover, DepartmentActivity, User, Account, JobAssignmentHistory, JobExecutionSession, DepartmentTask, JobDocument
 from app.schemas import UserPayload
 from app.core.events import broadcaster
@@ -1865,8 +1866,10 @@ async def get_control_center_timeline(
         if a.action in ("HANDOVER_SUBMITTED", "JOB_HANDED_OVER") and ts_minute in handover_minutes:
             continue
         new_val = a.new_value or {}
+        if a.action in ("comment", "clarification_comment") and not _can_view_comment(user, new_val, a.updated_by):
+            continue
         p_by = a.updated_by or new_val.get("senderName") or new_val.get("started_by") or new_val.get("assigned_by") or "Admin"
-        notes = new_val.get("note") or new_val.get("remarks") or new_val.get("explanation") or new_val.get("reason") or ""
+        notes = new_val.get("note") or new_val.get("message") or new_val.get("remarks") or new_val.get("explanation") or new_val.get("reason") or ""
         reason = new_val.get("category") or new_val.get("return_reason") or ""
         resp_engg = new_val.get("receiverName") or new_val.get("responsible_engg") or new_val.get("responsible_engg_name") or job.responsible_engg_name or ""
         prev_engg = new_val.get("previous_responsible_engg_name") or (a.old_value or {}).get("responsible_engg_name") or ""
@@ -1939,26 +1942,31 @@ async def get_all_department_activities(
     output = []
     seen = set()
     for act, j in rows:
+        nv = act.new_value if isinstance(act.new_value, dict) else {}
+        if act.action in ("comment", "clarification_comment") and not _can_view_comment(user, nv, act.updated_by):
+            continue
+
         job_no = j.job_no if j else f"#{act.job_id}"
         panel_name = j.panel_name if j else ""
         client_name = j.client_name if j else ""
 
         if search and search.strip():
             s = search.strip().lower()
-            combined = f"{job_no} {panel_name} {client_name} {act.action} {act.updated_by or ''} {act.department or ''}".lower()
+            combined = f"{job_no} {panel_name} {client_name} {act.action} {act.updated_by or ''} {act.department or ''} {nv.get('senderName', '')} {nv.get('receiverName', '')} {nv.get('message', '')}".lower()
             if s not in combined:
                 continue
 
-        p_by = act.updated_by or (act.new_value or {}).get("started_by") or (act.new_value or {}).get("assigned_by") or "Admin"
-        notes = (act.new_value or {}).get("note") or (act.new_value or {}).get("explanation") or ""
-        category = (act.new_value or {}).get("category") or ""
+        p_by = act.updated_by or nv.get("senderName") or nv.get("started_by") or nv.get("assigned_by") or "Admin"
+        notes = nv.get("note") or nv.get("message") or nv.get("explanation") or ""
+        category = nv.get("category") or ("Private" if nv.get("visibility") == "private" else "")
         ts = act.created_at.isoformat() if act.created_at else None
 
-        # Deduplicate same action on same job within same minute
-        key = f"{act.job_id}-{act.action}-{ts[:16] if ts else ''}"
-        if key in seen:
-            continue
-        seen.add(key)
+        # Deduplicate same action on same job within same minute (except comments which can happen multiple times/min)
+        if act.action not in ("comment", "clarification_comment"):
+            key = f"{act.job_id}-{act.action}-{ts[:16] if ts else ''}"
+            if key in seen:
+                continue
+            seen.add(key)
 
         output.append({
             "id": act.id,
@@ -1971,6 +1979,9 @@ async def get_all_department_activities(
             "performedBy": p_by,
             "performed_by": p_by,
             "updated_by": p_by,
+            "senderName": nv.get("senderName") or p_by,
+            "receiverName": nv.get("receiverName") or "",
+            "visibility": nv.get("visibility") or "public",
             "category": category,
             "notes": notes,
             "oldValue": act.old_value,
@@ -2939,27 +2950,43 @@ async def get_department_my_tasks(
     db: AsyncSession = Depends(get_db),
     user: UserPayload = Depends(get_current_user)
 ):
-    user_depts = [d.lower() for d in (user.departments or [])]
+    user_depts = [normalize_dept_key(d) for d in (user.departments or []) if d and str(d).strip()]
+    user_depts = [d for d in user_depts if d]
     is_admin = is_admin_or_keval(user)
-
-    # Scoping: if regular user, restrict strictly to their own department
-    allowed_dept = None
-    if not is_admin:
-        allowed_dept = user_depts[0] if user_depts else "marketing"
-    else:
-        allowed_dept = department.lower() if department else None
+    req_dept = department.strip().lower() if department and department.strip().lower() != "all" else None
 
     stmt = select(DepartmentTask, Job).join(Job, DepartmentTask.job_id == Job.id)
 
-    if allowed_dept:
-        allowed_dept_norm = normalize_dept_key(allowed_dept)
-        stmt = stmt.where(
-            or_(
-                DepartmentTask.department == allowed_dept,
-                DepartmentTask.department == allowed_dept_norm,
-                func.lower(DepartmentTask.department).like(f"%{allowed_dept_norm}%")
+    if is_admin:
+        if req_dept:
+            req_dept_norm = normalize_dept_key(req_dept)
+            stmt = stmt.where(
+                or_(
+                    DepartmentTask.department == req_dept,
+                    DepartmentTask.department == req_dept_norm,
+                    func.lower(DepartmentTask.department).like(f"%{req_dept_norm}%")
+                )
             )
-        )
+    else:
+        user_name_needle = (user.name or user.username or "").strip().lower()
+        if req_dept:
+            req_dept_norm = normalize_dept_key(req_dept)
+            stmt = stmt.where(
+                or_(
+                    DepartmentTask.department == req_dept,
+                    DepartmentTask.department == req_dept_norm,
+                    func.lower(DepartmentTask.department).like(f"%{req_dept_norm}%"),
+                    func.lower(func.coalesce(DepartmentTask.assigned_user_name, "")).like(f"%{user_name_needle}%")
+                )
+            )
+        elif user_depts:
+            dept_conds = [
+                func.lower(DepartmentTask.department).like(f"%{d}%")
+                for d in user_depts
+            ]
+            if user_name_needle:
+                dept_conds.append(func.lower(func.coalesce(DepartmentTask.assigned_user_name, "")).like(f"%{user_name_needle}%"))
+            stmt = stmt.where(or_(*dept_conds))
 
     if status and status.lower() != "all":
         stmt = stmt.where(DepartmentTask.status == status)
@@ -3031,7 +3058,7 @@ async def handover_to_next_department(
     else:
         raw_single = (body.get("responsibleEngineer") or job.responsible_engg_name or "").strip()
         resp_engineers_list = list(dict.fromkeys(s.strip() for s in raw_single.split(",") if s.strip()))
-    resp_engg = ", ".join(resp_engineers_list)
+    resp_engg = ", ".join(resp_engineers_list)[:255]
     notes = (body.get("notes") or body.get("handoverNote") or "").strip()
     tasks_payload = body.get("tasks") or []
     if not tasks_payload and body.get("task"):
@@ -3090,30 +3117,39 @@ async def handover_to_next_department(
     receiver_id = await _resolve_valid_user_id(db, None, primary_receiver)
 
     # Rule 1: Handover creates an incoming record for the next department (status = 'Pending Acceptance')
-    handover_record = JobHandover(
-        job_id=job.id,
-        handover_type="DEPARTMENT",
-        from_department=from_dept,
-        to_department=target_dept,
-        from_worker_id=from_worker_id,
-        target_assigned_user_id=receiver_id,
-        target_assigned_user_name=resp_engg,
-        performed_by=sender_name,
-        responsible_engg_name=resp_engg,
-        reason=f"Handover from {from_dept.capitalize()} to {target_dept.capitalize()}",
-        notes=notes,
-        is_current_pending=True,
-        status_at_handover="Pending Acceptance"
-    )
-    db.add(handover_record)
-    await db.flush()
+    try:
+        handover_record = JobHandover(
+            job_id=job.id,
+            handover_type="DEPARTMENT",
+            from_department=from_dept,
+            to_department=target_dept,
+            from_worker_id=from_worker_id,
+            target_assigned_user_id=receiver_id,
+            target_assigned_user_name=resp_engg,
+            performed_by=sender_name,
+            responsible_engg_name=resp_engg,
+            reason=f"Handover from {from_dept.capitalize()} to {target_dept.capitalize()}",
+            notes=notes,
+            is_current_pending=True,
+            status_at_handover="Pending Acceptance"
+        )
+        db.add(handover_record)
+        await db.flush()
+    except Exception as exc:
+        await db.rollback()
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Handover record error: {type(exc).__name__}: {exc}"
+        )
 
     # Rule 2: Create DepartmentTask(s) for the receiving department
     target_dept_norm = normalize_dept_key(target_dept)
+    valid_creator_id = user.id if (user.id and await db.get(Account, user.id)) else None
     if tasks_payload:
         for t_item in tasks_payload:
             t_title = t_item.get("taskTitle") or t_item.get("taskName") or DEFAULT_DEPARTMENT_TASKS.get(target_dept_norm, f"{target_dept.capitalize()} Review & Preparation")
-            t_assigned = t_item.get("assignedTo") or resp_engg
+            t_assigned = t_item.get("assignedTo") or t_item.get("assignedUser") or resp_engg or f"{target_dept.capitalize()} Team"
             t_start = date.today()
             t_due = date.today() + timedelta(days=5)
             if t_item.get("targetDate"):
@@ -3126,18 +3162,22 @@ async def handover_to_next_department(
                     t_start = datetime.strptime(str(t_item["startDate"])[:10], "%Y-%m-%d").date()
                 except Exception:
                     pass
+            try:
+                est_effort = float(t_item.get("estimatedEffort") or 8.0)
+            except (TypeError, ValueError):
+                est_effort = 8.0
 
             new_task = DepartmentTask(
                 job_id=job.id,
                 department=target_dept_norm,
                 task_name=t_title,
                 assigned_user_name=t_assigned,
-                created_by_user_id=user.id,
+                created_by_user_id=valid_creator_id,
                 created_by_name=user.name or user.username,
                 description=t_item.get("instructions") or t_item.get("description") or f"Handed over by {user.name or user.username} ({from_dept.capitalize()})",
                 start_date=t_start,
                 target_date=t_due,
-                estimated_effort_hours=float(t_item.get("estimatedEffort") or 8.0),
+                estimated_effort_hours=est_effort,
                 actual_effort_hours=0.0,
                 progress_percentage=0,
                 status="In Progress"
@@ -3150,7 +3190,7 @@ async def handover_to_next_department(
             department=target_dept_norm,
             task_name=DEFAULT_DEPARTMENT_TASKS.get(target_dept_norm, f"{target_dept.capitalize()} Review & Preparation"),
             assigned_user_name=resp_engg or f"{target_dept.capitalize()} Team",
-            created_by_user_id=user.id,
+            created_by_user_id=valid_creator_id,
             created_by_name=user.name or user.username,
             description=f"Handed over by {user.name or user.username} ({from_dept.capitalize()})",
             start_date=date.today(),
@@ -3163,7 +3203,8 @@ async def handover_to_next_department(
         db.add(new_task)
 
     # Link selected or existing documents for this job to the handover record
-    selected_doc_ids = body.get("selectedDocumentIds") or body.get("selected_document_ids") or []
+    raw_doc_ids = body.get("selectedDocumentIds") or body.get("selected_document_ids") or []
+    selected_doc_ids = [int(x) for x in raw_doc_ids if str(x).strip().isdigit()]
     if selected_doc_ids:
         docs_stmt = select(JobDocument).where(JobDocument.id.in_(selected_doc_ids))
         docs_res = await db.execute(docs_stmt)
@@ -3194,6 +3235,18 @@ async def handover_to_next_department(
     job.current_workflow_status = "Pending Acceptance"
     job.assigned_user_id = None
     job.assigned_user_name = ""
+    vis_depts = [
+        normalize_dept_key(d)
+        for d in (getattr(job, "visible_to_departments", None) or [])
+        if d and str(d).strip()
+    ]
+    for d_add in (from_dept, target_dept_norm):
+        if d_add and d_add not in vis_depts:
+            vis_depts.append(d_add)
+    if target_dept_norm in ("dispatch", "qc") and "production" not in vis_depts:
+        vis_depts.append("production")
+    job.visible_to_departments = vis_depts
+    flag_modified(job, "visible_to_departments")
     if resp_engineers_list:
         engineers_map: dict[str, Any] = dict(getattr(job, "engineers", None) or {})
         engineers_map[target_dept_norm] = resp_engineers_list
@@ -3230,9 +3283,17 @@ async def handover_to_next_department(
     )
     db.add(activity)
 
-    await db.commit()
-    await db.refresh(job)
-    await db.refresh(handover_record)
+    try:
+        await db.commit()
+        await db.refresh(job)
+        await db.refresh(handover_record)
+    except Exception as exc:
+        await db.rollback()
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Handover database error: {type(exc).__name__}: {exc}"
+        )
 
     await broadcaster.broadcast("JOB_STATUS_CHANGED", {
         "event": "JOB_HANDED_OVER",
@@ -3655,3 +3716,158 @@ async def return_incoming_job(
     })
 
     return {"success": True, "message": f"Job returned to {return_to_dept.capitalize()}"}
+
+
+def _can_view_comment(user: UserPayload, nv: dict, updated_by: str | None) -> bool:
+    visibility = str(nv.get("visibility") or "public").lower()
+    if visibility != "private":
+        return True
+    if is_keval_user(user):
+        return True
+    identities = {
+        str(getattr(user, "username", "") or "").strip().lower(),
+        str(getattr(user, "name", "") or "").strip().lower(),
+        str(getattr(user, "id", "") or "").strip().lower()
+    } - {""}
+    targets = {
+        str(nv.get("senderName") or "").strip().lower(),
+        str(nv.get("author") or "").strip().lower(),
+        str(updated_by or "").strip().lower(),
+        str(nv.get("receiverName") or "").strip().lower(),
+        str(nv.get("receiverId") or "").strip().lower()
+    } - {""}
+    return bool(identities & targets)
+
+
+@router.get("/{id}/comments")
+async def get_job_comments(
+    id: int,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user)
+):
+    job = await find_job_by_id(db, id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    job_ids = [jid for jid in [job.id, job.external_id] if jid is not None]
+    acts_stmt = (
+        select(DepartmentActivity)
+        .where(
+            DepartmentActivity.job_id.in_(job_ids),
+            DepartmentActivity.action.in_(["comment", "clarification_comment"])
+        )
+        .order_by(desc(DepartmentActivity.created_at), desc(DepartmentActivity.id))
+    )
+    a_res = await db.execute(acts_stmt)
+    rows = list(a_res.scalars().all())
+
+    clarifications = []
+    if getattr(job, "handover_return_reason", None):
+        clarifications.append({
+            "id": "active-return",
+            "message": job.handover_return_reason,
+            "department": getattr(job, "current_department", None) or "Department",
+            "senderName": getattr(job, "return_reason_category", None) or "Clarification Required",
+            "receiverName": None,
+            "visibility": "public",
+            "createdAt": job.updated_at.isoformat() if getattr(job, "updated_at", None) else None
+        })
+
+    comments = []
+    for r in rows:
+        nv = r.new_value if isinstance(r.new_value, dict) else {}
+        if not _can_view_comment(user, nv, r.updated_by):
+            continue
+        msg = nv.get("message") or ""
+        if not msg:
+            continue
+        sender_name = nv.get("senderName") or nv.get("author") or r.updated_by or "User"
+        item = {
+            "id": r.id,
+            "message": msg,
+            "type": nv.get("type") or ("clarification" if r.action == "clarification_comment" else "comment"),
+            "department": r.department or "Department",
+            "author": sender_name,
+            "senderName": sender_name,
+            "receiverName": nv.get("receiverName") or None,
+            "receiverId": nv.get("receiverId") or None,
+            "visibility": str(nv.get("visibility") or "public").lower(),
+            "createdAt": r.created_at.isoformat() if r.created_at else None
+        }
+        if item["type"] == "clarification":
+            clarifications.append(item)
+        else:
+            comments.append(item)
+
+    return {"clarifications": clarifications, "comments": comments}
+
+
+@router.post("/{id}/comments")
+async def add_job_comment(
+    id: int,
+    payload: dict = Body(...),
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user)
+):
+    job = await find_job_by_id(db, id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    msg = str(payload.get("message") or "").strip()
+    if not msg:
+        raise HTTPException(status_code=400, detail="Comment message cannot be empty")
+
+    is_keval = is_keval_user(user)
+    comment_type = "clarification" if payload.get("type") == "clarification" else "comment"
+    user_depts = getattr(user, "departments", None) or []
+    dept = str(
+        payload.get("department")
+        or (user_depts[0] if user_depts else "")
+        or ("Admin" if is_admin_or_keval(user) else "Department")
+    ).strip()
+    sender_name = getattr(user, "name", None) or getattr(user, "username", None) or "User"
+
+    if is_keval:
+        visibility = "private" if str(payload.get("visibility") or "").lower() == "private" else "public"
+        receiver_name = str(payload.get("receiverName") or "").strip() or None
+        receiver_id = payload.get("receiverId") or None
+    else:
+        visibility = "public"
+        receiver_name = None
+        receiver_id = None
+
+    act = DepartmentActivity(
+        job_id=job.id,
+        department=dept,
+        action="clarification_comment" if comment_type == "clarification" else "comment",
+        new_value={
+            "message": msg,
+            "note": msg,
+            "type": comment_type,
+            "author": sender_name,
+            "senderName": sender_name,
+            "receiverName": receiver_name,
+            "receiverId": receiver_id,
+            "visibility": visibility
+        },
+        updated_by=sender_name
+    )
+    db.add(act)
+    await db.commit()
+    await db.refresh(act)
+
+    return {
+        "success": True,
+        "comment": {
+            "id": act.id,
+            "message": msg,
+            "type": comment_type,
+            "department": act.department,
+            "author": sender_name,
+            "senderName": sender_name,
+            "receiverName": receiver_name,
+            "receiverId": receiver_id,
+            "visibility": visibility,
+            "createdAt": act.created_at.isoformat() if act.created_at else None
+        }
+    }

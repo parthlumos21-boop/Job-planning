@@ -40,7 +40,7 @@ export default function JobList({ title }) {
 
   useEffect(() => {
     if (searchDeptQuery && searchDeptQuery.toLowerCase() === 'marketing') {
-      navigate('/my-jobs', { replace: true });
+      navigate('/my-tasks', { replace: true });
       return;
     }
     fetchJobs();

@@ -1,7 +1,10 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.db.session import engine
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.db.session import engine, get_db
 from app.db.base import Base
 import app.models  # noqa: F401 - register all ORM models before create_all
 from app.api.v1.auth import router as auth_router
@@ -63,12 +66,24 @@ app.include_router(marketing_tasks_router, prefix="/api")
 app.include_router(planning_router, prefix="/api")
 
 @app.get("/api/health")
-async def health_check():
-    return {
-        "ok": True,
-        "name": "Job Planning & Tracking Register API (FastAPI)",
-        "db": "connected"
-    }
+async def health_check(db: AsyncSession = Depends(get_db)):
+    try:
+        await db.execute(text("SELECT 1"))
+        return {
+            "ok": True,
+            "name": "Job Planning & Tracking Register API (FastAPI)",
+            "db": "connected"
+        }
+    except Exception as exc:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "ok": False,
+                "name": "Job Planning & Tracking Register API (FastAPI)",
+                "db": "disconnected",
+                "error": str(exc)
+            }
+        )
 
 @app.get("/")
 async def root():

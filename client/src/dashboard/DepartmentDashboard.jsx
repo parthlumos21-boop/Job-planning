@@ -9,7 +9,9 @@ import {
 import DepartmentActivityModal, {
   formatActivityTimestamp,
   formatLoggedDuration,
-  formatRelativeTime
+  formatRelativeTime,
+  matchesDepartmentActivity,
+  formatActivitySummary
 } from './components/DepartmentActivityModal';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -122,6 +124,7 @@ export default function DepartmentDashboard({ departmentKey }) {
   const [loading, setLoading] = useState(true);
   const [activitiesLoading, setActivitiesLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [fetchError, setFetchError] = useState('');
   const [exportingExcel, setExportingExcel] = useState(false);
   const [showActivityModal, setShowActivityModal] = useState(false);
 
@@ -130,58 +133,86 @@ export default function DepartmentDashboard({ departmentKey }) {
   const [sortDir, setSortDir] = useState('desc');
   const [currentPage, setCurrentPage] = useState(1);
 
-  const fetchDepartmentData = useCallback(async () => {
-    try {
-      setRefreshing(true);
-      const requests = [
-        api.get(`/jobs?department=${meta.key}`),
-        api.get(`/jobs/activities/all?department=${meta.key}&limit=25`)
-      ];
-      if (meta.key === 'marketing') {
-        requests.push(api.get('/departments/marketing/required-fields'));
-      }
+  const fetchDepartmentData = useCallback(async ({ signal, silent = false } = {}) => {
+    if (!silent) setFetchError('');
+    setRefreshing(true);
 
-      const [jobsRes, actRes, reqFieldsRes] = await Promise.allSettled(requests);
-
-      if (jobsRes.status === 'fulfilled') {
-        const raw = jobsRes.value.data?.jobs || (Array.isArray(jobsRes.value.data) ? jobsRes.value.data : []);
+    const jobsPromise = api
+      .get(`/jobs?department=${meta.key}`, { signal })
+      .then((res) => {
+        if (signal?.aborted) return;
+        const raw = res.data?.jobs || (Array.isArray(res.data) ? res.data : []);
         setJobs(raw);
-      }
-      if (actRes.status === 'fulfilled') {
-        const rawActs = actRes.value.data?.activities || [];
-        setActivities(rawActs.filter((a) => normalizeDepartment(a.department) === meta.key));
-      }
-      if (reqFieldsRes && reqFieldsRes.status === 'fulfilled') {
-        const dynamicFields = reqFieldsRes.value.data?.fields;
-        if (Array.isArray(dynamicFields) && dynamicFields.length > 0) {
-          setMarketingRequiredFields(dynamicFields);
+        setFetchError('');
+      })
+      .catch((err) => {
+        if (!signal?.aborted && err?.code !== 'ERR_CANCELED') {
+          setFetchError(err.response?.data?.detail || err.message || `Failed to load ${meta.name} jobs.`);
         }
-      }
-    } finally {
-      setLoading(false);
-      setActivitiesLoading(false);
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
+
+    const actPromise = api
+      .get('/jobs/activities/all?limit=150', { signal })
+      .then((res) => {
+        if (signal?.aborted) return;
+        const rawActs = res.data?.activities || [];
+        setActivities(rawActs.filter((a) => matchesDepartmentActivity(a, meta.key)));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!signal?.aborted) setActivitiesLoading(false);
+      });
+
+    const reqFieldsPromise = meta.key === 'marketing'
+      ? api
+          .get('/departments/marketing/required-fields', { signal })
+          .then((res) => {
+            if (signal?.aborted) return;
+            const dynamicFields = res.data?.fields;
+            if (Array.isArray(dynamicFields) && dynamicFields.length > 0) {
+              setMarketingRequiredFields(dynamicFields);
+            }
+          })
+          .catch(() => {})
+      : Promise.resolve();
+
+    await Promise.allSettled([jobsPromise, actPromise, reqFieldsPromise]);
+    if (!signal?.aborted) {
       setRefreshing(false);
     }
-  }, [meta.key]);
+  }, [meta.key, meta.name]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    let sseTimer = null;
+
     setLoading(true);
     setActivitiesLoading(true);
     setCurrentPage(1);
     setSearchQuery('');
-    fetchDepartmentData();
+    fetchDepartmentData({ signal: controller.signal });
 
     let eventSource = null;
     const token = localStorage.getItem('token');
     if (token) {
       try {
         eventSource = new EventSource(`/api/job-monitoring/stream?token=${encodeURIComponent(token)}`);
-        eventSource.onmessage = () => fetchDepartmentData();
+        eventSource.onmessage = () => {
+          clearTimeout(sseTimer);
+          sseTimer = setTimeout(() => {
+            fetchDepartmentData({ signal: controller.signal, silent: true });
+          }, 400);
+        };
       } catch {
         // fallback to manual refresh
       }
     }
     return () => {
+      controller.abort();
+      clearTimeout(sseTimer);
       if (eventSource) eventSource.close();
     };
   }, [fetchDepartmentData]);
@@ -354,7 +385,7 @@ export default function DepartmentDashboard({ departmentKey }) {
 
           <button
             type="button"
-            onClick={() => navigate('/jobs/new')}
+            onClick={() => navigate('/admin/jobs/new')}
             className="h-[34px] px-3.5 rounded-lg flex items-center gap-1.5 text-xs font-bold text-white bg-[#0000AA] hover:bg-[#000088] transition-colors cursor-pointer"
           >
             <PlusCircle size={14} />
@@ -402,11 +433,25 @@ export default function DepartmentDashboard({ departmentKey }) {
             </div>
           </div>
 
-          <div className="border border-slate-200 rounded-xl overflow-hidden">
+          <div className="border border-slate-200 rounded-xl overflow-hidden min-w-0">
             {loading ? (
               <div className="py-14 text-center text-xs text-slate-400">
                 <RefreshCw size={22} className="animate-spin text-[#0000AA] mx-auto mb-2" />
                 Loading {meta.name} jobs...
+              </div>
+            ) : fetchError ? (
+              <div className="py-12 text-center text-xs text-rose-600 space-y-2">
+                <p className="font-semibold">{fetchError}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoading(true);
+                    fetchDepartmentData();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-bold cursor-pointer"
+                >
+                  Retry
+                </button>
               </div>
             ) : paginatedJobs.length === 0 ? (
               <div className="py-12 text-center text-xs text-slate-400">
@@ -425,7 +470,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                     return (
                       <div
                         key={job.id}
-                        onClick={() => navigate(`/jobs/${job.id}?department=${meta.key}`)}
+                        onClick={() => navigate(`/admin/jobs/${job.id}?department=${meta.key}`)}
                         className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 hover:border-[#0000AA]/50 shadow-2xs transition-all cursor-pointer"
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -503,7 +548,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              navigate(`/jobs/${job.id}?department=${meta.key}`);
+                              navigate(`/admin/jobs/${job.id}?department=${meta.key}`);
                             }}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] font-semibold text-[11px] border border-[#0000AA]/20 transition-colors cursor-pointer"
                           >
@@ -517,10 +562,10 @@ export default function DepartmentDashboard({ departmentKey }) {
                 </div>
 
                 {/* Desktop Table View (lg+) */}
-                <div className="hidden lg:block overflow-x-hidden">
+                <div className="hidden lg:block w-full max-w-full overflow-x-auto overflow-y-auto max-h-[420px]">
                   {['marketing', 'design', 'mechanical', 'purchase', 'production'].includes(meta.key) ? (
-                    <table className="w-full table-fixed text-left border-collapse text-xs">
-                      <thead>
+                    <table className="w-full min-w-[1040px] text-left border-collapse text-xs">
+                      <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
                         <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10.5px]">
                           <th className="py-2.5 px-3 w-[19%]">
                             <button
@@ -655,7 +700,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                               <td className="py-2.5 px-3 text-right">
                                 <button
                                   type="button"
-                                  onClick={() => navigate(`/jobs/${job.id}?department=${meta.key}`)}
+                                  onClick={() => navigate(`/admin/jobs/${job.id}?department=${meta.key}`)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] font-semibold text-[11px] border border-[#0000AA]/20 transition-colors cursor-pointer"
                                 >
                                   <Eye size={12} />
@@ -668,8 +713,8 @@ export default function DepartmentDashboard({ departmentKey }) {
                       </tbody>
                     </table>
                   ) : (
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead>
+                    <table className="w-full min-w-[1040px] text-left border-collapse text-xs">
+                      <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
                         <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
                           <th className="py-2.5 px-3 whitespace-nowrap">
                             <button type="button" onClick={() => handleSort('jobNo')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
@@ -723,7 +768,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                               <td className="py-2.5 px-3 text-right whitespace-nowrap">
                                 <button
                                   type="button"
-                                  onClick={() => navigate(`/jobs/${job.id}?department=${meta.key}`)}
+                                  onClick={() => navigate(`/admin/jobs/${job.id}?department=${meta.key}`)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] font-semibold text-[11px] border border-[#0000AA]/20 transition-colors cursor-pointer"
                                 >
                                   <Eye size={12} />
@@ -819,7 +864,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                               act.jobId ? (
                                 <button
                                   type="button"
-                                  onClick={() => navigate(`/jobs/${act.jobId}?department=${encodeURIComponent(meta.key)}`)}
+                                  onClick={() => navigate(`/admin/jobs/${act.jobId}?department=${encodeURIComponent(meta.key)}`)}
                                   className="text-[11px] font-bold text-[#0000AA] bg-[#F0F0FF] hover:bg-[#E2E2FF] px-1.5 py-0.5 rounded cursor-pointer transition-colors"
                                 >
                                   {cleanJobNo(act.jobNo)}
@@ -840,8 +885,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                             )}
                           </div>
                           <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                            {act.performedBy || act.performed_by || act.updated_by || 'System'}
-                            {act.notes ? ` — ${act.notes}` : ''}
+                            {formatActivitySummary(act)}
                           </p>
                         </div>
                         <div className="text-right shrink-0 whitespace-nowrap mt-0.5">

@@ -37,7 +37,7 @@ export default function Sidebar({
       {/* Spacer div in flex layout (desktop only): maintains layout width so main content does not jump on hover peek */}
       <div
         className={`hidden md:block shrink-0 transition-all duration-200 ease-in-out ${
-          isCollapsed ? 'w-[68px]' : 'w-[224px]'
+          isCollapsed ? 'w-[4rem]' : 'w-[13.5rem]'
         }`}
         aria-hidden="true"
       />
@@ -51,8 +51,8 @@ export default function Sidebar({
             setHoveredItemKey(null);
           }
         }}
-        className={`fixed top-0 left-0 h-screen flex flex-col bg-white border-r border-[#E2E8F0] text-[#172B4D] z-40 transition-all duration-200 ease-in-out ${
-          isExpanded ? 'w-[224px]' : 'w-[68px]'
+        className={`fixed top-0 left-0 h-screen flex flex-col bg-white border-r border-[#DCE4F2] text-[#0F172A] z-40 transition-all duration-200 ease-in-out ${
+          isExpanded ? 'w-[13.5rem]' : 'w-[4rem]'
         } ${
           isMobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'
         } ${
@@ -62,7 +62,7 @@ export default function Sidebar({
         }`}
       >
         {/* Top Header: Brand Logo & Collapse Toggle (Prominent & Balanced) */}
-        <div className="px-3.5 py-3 border-b border-[#E2E8F0] flex items-center justify-between gap-2 min-h-[76px]">
+        <div className="px-3.5 py-2.5 border-b border-[#DCE4F2] flex items-center justify-between gap-2 min-h-[4.25rem]">
           {isExpanded ? (
             <div className="flex items-center gap-2.5 overflow-hidden flex-1">
               <img
@@ -150,8 +150,8 @@ export default function Sidebar({
                     to={item.to}
                     className={`group relative flex items-center gap-2.5 px-2.5 py-2 rounded-[8px] text-[13px] transition-all min-h-[38px] ${
                       active
-                        ? 'bg-[#F0F0FF] text-[#0000AA] font-semibold'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50/90 font-medium'
+                        ? 'bg-[#EBF0FF] text-[#0000AA] font-semibold'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-[#F4F7FC] font-medium'
                     } ${!isExpanded ? 'justify-center' : ''}`}
                   >
                     {/* Outline icon */}

@@ -1,12 +1,10 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
-import {
-  History, Activity, Search, RefreshCw, Layers, Clock,
-  CheckCircle2, AlertCircle, FileText, Send, UserCheck,
-  ArrowRightLeft, PlusCircle, ShieldCheck, ChevronDown
-} from 'lucide-react';
+import { Search, RefreshCw, X } from 'lucide-react';
+import { cleanJobNo } from '../config/marketingFormConfig';
 
+// Preserved export for LiveActivityWidget.jsx and DepartmentDashboard.jsx
 export const normalizeDepartment = (deptStr) => {
   const s = String(deptStr || '').trim().toLowerCase();
   if (!s) return 'planning';
@@ -19,52 +17,208 @@ export const normalizeDepartment = (deptStr) => {
   return s;
 };
 
-const DEPT_CONFIG = {
-  planning: { label: 'Planning', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  production: { label: 'Production', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  design: { label: 'Design', badge: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
-  mechanical: { label: 'Mechanical', badge: 'bg-blue-50 text-blue-700 border-blue-200' },
-  purchase: { label: 'Purchase', badge: 'bg-purple-50 text-purple-700 border-purple-200' },
-  marketing: { label: 'Marketing', badge: 'bg-rose-50 text-rose-700 border-rose-200' },
+// Granular department normalizer for Live Activity badges & filters
+function normalizeActivityDept(deptStr) {
+  const s = String(deptStr || '').trim().toLowerCase();
+  if (!s) return 'planning';
+  if (s.includes('mech')) return 'mechanical';
+  if (s.includes('elect') || (s.includes('design') && !s.includes('mech'))) return 'design';
+  if (s.includes('purch') || s.includes('proc')) return 'purchase';
+  if (s.includes('qc') || s.includes('quality')) return 'qc';
+  if (s.includes('disp')) return 'dispatch';
+  if (s.includes('prod')) return 'production';
+  if (s.includes('market')) return 'marketing';
+  if (s.includes('plan')) return 'planning';
+  return s;
+}
+
+const DEPT_LABELS = {
+  marketing: 'Marketing',
+  design: 'Design – Electrical',
+  mechanical: 'Design – Mechanical',
+  purchase: 'Purchase',
+  planning: 'Planning',
+  production: 'Production',
+  qc: 'QC',
+  dispatch: 'Dispatch'
 };
 
-const ACTION_ICONS = {
-  JOB_CREATED: <PlusCircle size={14} className="text-emerald-600" />,
-  TASK_CREATED: <Activity size={14} className="text-indigo-600" />,
-  TASK_COMPLETED: <CheckCircle2 size={14} className="text-emerald-600" />,
-  TASK_UPDATED: <Activity size={14} className="text-blue-600" />,
-  PLANNING_STARTED: <Activity size={14} className="text-indigo-600" />,
-  PLANNING_COMPLETED: <CheckCircle2 size={14} className="text-emerald-600" />,
-  PLANNING_OWNER_ASSIGNED: <UserCheck size={14} className="text-blue-600" />,
-  PLANNING_OWNER_REASSIGNED: <ArrowRightLeft size={14} className="text-purple-600" />,
-  JOB_RELEASED_TO_NEXT_DEPARTMENT: <Send size={14} className="text-teal-600" />,
-  CLARIFICATION_REQUESTED: <AlertCircle size={14} className="text-rose-600" />,
-  CORRECTION_SUBMITTED: <CheckCircle2 size={14} className="text-emerald-600" />
+const DEPARTMENT_OPTIONS = [
+  { value: 'all', label: 'All Departments' },
+  { value: 'marketing', label: 'Marketing' },
+  { value: 'design', label: 'Design – Electrical' },
+  { value: 'mechanical', label: 'Design – Mechanical' },
+  { value: 'purchase', label: 'Purchase' },
+  { value: 'planning', label: 'Planning' },
+  { value: 'production', label: 'Production' },
+  { value: 'qc', label: 'QC' },
+  { value: 'dispatch', label: 'Dispatch' }
+];
+
+const ACTIVITY_TYPE_OPTIONS = [
+  { value: 'all', label: 'All Activities' },
+  { value: 'JOB_CREATED', label: 'Job Created' },
+  { value: 'JOB_UPDATED', label: 'Job Updated' },
+  { value: 'FIELD_UPDATED', label: 'Field Updated' },
+  { value: 'JOB_HANDED_OVER', label: 'Job Handed Over' },
+  { value: 'JOB_ACCEPTED', label: 'Job Accepted' },
+  { value: 'JOB_RETURNED', label: 'Job Returned' },
+  { value: 'JOB_COMPLETED', label: 'Job Completed' },
+  { value: 'JOB_RELEASED', label: 'Job Released' }
+];
+
+const ACTION_TITLE_MAP = {
+  JOB_CREATED: 'Job Created',
+  JOB_UPDATED: 'Job Updated',
+  FIELD_UPDATED: 'Field Updated',
+  JOB_HANDED_OVER: 'Job Handed Over',
+  JOB_ACCEPTED: 'Job Accepted',
+  HANDOVER_ACCEPTED: 'Job Accepted',
+  JOB_RETURNED: 'Job Returned',
+  CLARIFICATION_REQUESTED: 'Job Returned',
+  JOB_COMPLETED: 'Job Completed',
+  PLANNING_COMPLETED: 'Job Completed',
+  JOB_RELEASED: 'Job Released',
+  JOB_RELEASED_TO_NEXT_DEPARTMENT: 'Job Released'
 };
+
+function matchesActivityType(rawAction, selectedType) {
+  if (selectedType === 'all') return true;
+  const act = String(rawAction || '').toUpperCase();
+  if (act === selectedType) return true;
+  if (selectedType === 'JOB_ACCEPTED' && act.includes('ACCEPT')) return true;
+  if (selectedType === 'JOB_RETURNED' && (act.includes('RETURN') || act.includes('CLARIFICATION'))) return true;
+  if (selectedType === 'JOB_COMPLETED' && act.includes('COMPLET')) return true;
+  if (selectedType === 'JOB_RELEASED' && act.includes('RELEASE')) return true;
+  if (selectedType === 'JOB_HANDED_OVER' && act.includes('HAND')) return true;
+  if (selectedType === 'JOB_UPDATED' && (act.includes('UPDATE') && act !== 'FIELD_UPDATED')) return true;
+  return false;
+}
+
+function formatActivityTitle(deptLabel, rawAction) {
+  const key = String(rawAction || '').toUpperCase();
+  const mapped = ACTION_TITLE_MAP[key] || String(rawAction || 'Activity')
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+  return `${deptLabel} – ${mapped}`;
+}
+
+function formatLocalTimestamp(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return '—';
+
+  const now = new Date();
+  const todayStr = now.toDateString();
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayStr = yesterday.toDateString();
+
+  const timePart = d.toLocaleTimeString(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  });
+
+  if (d.toDateString() === todayStr) {
+    return `Today · ${timePart}`;
+  }
+  if (d.toDateString() === yesterdayStr) {
+    return `Yesterday · ${timePart}`;
+  }
+  const datePart = d.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+  return `${datePart} · ${timePart}`;
+}
+
+function toLocalDateInputValue(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function buildActivityDescription(act, deptLabelsMap) {
+  const actionKey = String(act.action || '').toUpperCase();
+  const nv = act.newValue && typeof act.newValue === 'object' ? act.newValue : {};
+  const fromKey = normalizeActivityDept(act.department);
+  const fromLabel = deptLabelsMap[fromKey] || String(act.department || 'Planning');
+
+  if (actionKey === 'FIELD_UPDATED' && nv.field) {
+    const val = nv.value !== undefined && nv.value !== null && String(nv.value).trim() !== '' ? nv.value : '—';
+    return `${nv.field}: ${val}`;
+  }
+
+  if (actionKey.includes('HAND') || actionKey.includes('RETURN') || actionKey.includes('ACCEPT')) {
+    const senderName = String(nv.senderName || act.performedBy || act.performed_by || act.updated_by || '').trim();
+    const receiverName = String(nv.receiverName || nv.responsible_engg || nv.responsibleEngineer || '').trim();
+    const toRaw = nv.toDepartment || nv.to_department || act.toDepartment;
+    const toKey = toRaw ? normalizeActivityDept(toRaw) : '';
+    const toLabel = toKey ? (deptLabelsMap[toKey] || toRaw) : '';
+
+    const leftSide = senderName ? `${senderName} (${fromLabel})` : fromLabel;
+    const rightSide = receiverName
+      ? (toLabel ? `${receiverName} (${toLabel})` : receiverName)
+      : toLabel;
+    const arrowLine = rightSide ? `${leftSide} → ${rightSide}` : '';
+    const note = String(act.notes || nv.remarks || nv.note || '').trim();
+    const isGenericNote = note === 'Job successfully handed over to the responsible engineer.';
+    if (arrowLine && note && !isGenericNote) {
+      return `${arrowLine} · ${note}`;
+    }
+    return arrowLine || note;
+  }
+
+  if (actionKey === 'COMMENT' || actionKey === 'CLARIFICATION_COMMENT') {
+    const senderName = String(act.senderName || nv.senderName || act.performedBy || act.updated_by || 'User').trim();
+    const receiverName = String(act.receiverName || nv.receiverName || '').trim();
+    const vis = String(act.visibility || nv.visibility || 'public').toLowerCase() === 'private' ? 'Private' : 'Public';
+    const msg = String(act.notes || nv.message || nv.note || '').trim();
+    const routePart = receiverName ? `${senderName} → ${receiverName}` : senderName;
+    return `${routePart} [${vis}]${msg ? `: ${msg}` : ''}`;
+  }
+
+  return String(act.notes || nv.note || nv.explanation || '').trim();
+}
 
 export default function LiveActivityDashboard() {
-  const [activeTab, setActiveTab] = useState('stream'); // 'stream' | 'logs'
   const [activities, setActivities] = useState([]);
+  const [deptLabelsMap, setDeptLabelsMap] = useState(DEPT_LABELS);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedDept, setSelectedDept] = useState('all');
+  const [selectedType, setSelectedType] = useState('all');
+  const [selectedDate, setSelectedDate] = useState('');
   const [sseConnected, setSseConnected] = useState(false);
-  const [collapsedDates, setCollapsedDates] = useState({});
+  const [expandedIds, setExpandedIds] = useState({});
 
-  const toggleDateCollapse = (dateLabel) => {
-    setCollapsedDates(prev => ({
-      ...prev,
-      [dateLabel]: !prev[dateLabel]
-    }));
-  };
-
-  // Fetch all department activities (PostgreSQL department_activities)
   const fetchData = async () => {
     try {
       setRefreshing(true);
-      const res = await api.get('/jobs/activities/all?limit=500');
-      setActivities(res.data?.activities || []);
+      const [actsRes, deptsRes] = await Promise.allSettled([
+        api.get('/jobs/activities/all?limit=500'),
+        api.get('/departments')
+      ]);
+      if (actsRes.status === 'fulfilled') {
+        setActivities(actsRes.value.data?.activities || []);
+      }
+      if (deptsRes.status === 'fulfilled' && Array.isArray(deptsRes.value.data)) {
+        const dynamicMap = { ...DEPT_LABELS };
+        deptsRes.value.data.forEach((d) => {
+          if (d?.key && d?.name) {
+            dynamicMap[normalizeActivityDept(d.key)] = d.name;
+          }
+        });
+        setDeptLabelsMap(dynamicMap);
+      }
     } catch (err) {
       console.error('Failed to fetch activity logs:', err);
     } finally {
@@ -76,17 +230,13 @@ export default function LiveActivityDashboard() {
   useEffect(() => {
     fetchData();
 
-    // SSE connection for real-time live activity sync
     let eventSource = null;
     const token = localStorage.getItem('token');
     if (token) {
       try {
-        const sseUrl = `/api/job-monitoring/stream?token=${encodeURIComponent(token)}`;
-        eventSource = new EventSource(sseUrl);
+        eventSource = new EventSource(`/api/job-monitoring/stream?token=${encodeURIComponent(token)}`);
         eventSource.onopen = () => setSseConnected(true);
-        eventSource.onmessage = () => {
-          fetchData();
-        };
+        eventSource.onmessage = () => fetchData();
         eventSource.onerror = () => setSseConnected(false);
       } catch {
         setSseConnected(false);
@@ -100,475 +250,251 @@ export default function LiveActivityDashboard() {
     };
   }, []);
 
-  // Filtered Department Activities with robust normalization
   const filteredActivities = useMemo(() => {
-    return activities.filter(act => {
-      if (selectedDept !== 'all') {
-        const norm = normalizeDepartment(act.department);
-        if (norm !== selectedDept) return false;
-      }
-      if (search) {
-        const q = search.toLowerCase();
-        const who = (act.performedBy || act.performed_by || act.updated_by || '').toLowerCase();
-        const notesStr = typeof act.notes === 'string' ? act.notes.toLowerCase() : '';
-        const match =
-          (act.jobNo || '').toLowerCase().includes(q) ||
-          (act.panelName || '').toLowerCase().includes(q) ||
-          (act.clientName || '').toLowerCase().includes(q) ||
-          who.includes(q) ||
-          (act.action || '').toLowerCase().includes(q) ||
-          notesStr.includes(q);
-        if (!match) return false;
-      }
-      return true;
-    });
-  }, [activities, selectedDept, search]);
-
-  // Group filtered activities chronologically by date
-  const groupedActivities = useMemo(() => {
-    const groups = {};
-    const today = new Date();
-    const todayStr = today.toDateString();
-
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    const yesterdayStr = yesterday.toDateString();
-
-    filteredActivities.forEach(act => {
-      const d = act.timestamp ? new Date(act.timestamp) : null;
-      let dateKey = 'Earlier';
-      let sortKey = 0;
-
-      if (d && !isNaN(d.getTime())) {
-        sortKey = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-        const actDateStr = d.toDateString();
-        if (actDateStr === todayStr) {
-          dateKey = 'Today';
-        } else if (actDateStr === yesterdayStr) {
-          dateKey = 'Yesterday';
-        } else {
-          dateKey = d.toLocaleDateString(undefined, {
-            weekday: 'short',
-            day: '2-digit',
-            month: 'short',
-            year: 'numeric'
-          });
+    const q = search.trim().toLowerCase();
+    return [...activities]
+      .sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime())
+      .filter((act) => {
+        if (selectedDept !== 'all' && normalizeActivityDept(act.department) !== selectedDept) {
+          return false;
         }
-      }
+        if (!matchesActivityType(act.action, selectedType)) {
+          return false;
+        }
+        if (selectedDate && toLocalDateInputValue(act.timestamp) !== selectedDate) {
+          return false;
+        }
+        if (q) {
+          const who = String(act.performedBy || act.performed_by || act.updated_by || '').toLowerCase();
+          const jobNo = cleanJobNo(act.jobNo || '').toLowerCase();
+          const notesStr = String(act.notes || '').toLowerCase();
+          const match =
+            jobNo.includes(q) ||
+            String(act.jobNo || '').toLowerCase().includes(q) ||
+            String(act.panelName || '').toLowerCase().includes(q) ||
+            String(act.clientName || '').toLowerCase().includes(q) ||
+            who.includes(q) ||
+            String(act.action || '').toLowerCase().includes(q) ||
+            notesStr.includes(q);
+          if (!match) return false;
+        }
+        return true;
+      });
+  }, [activities, selectedDept, selectedType, selectedDate, search]);
 
-      if (!groups[dateKey]) {
-        groups[dateKey] = {
-          label: dateKey,
-          sortKey: sortKey,
-          items: []
-        };
-      }
-      groups[dateKey].items.push(act);
-    });
-
-    return Object.values(groups).sort((a, b) => b.sortKey - a.sortKey);
-  }, [filteredActivities]);
-
-  // KPI Calculations
   const stats = useMemo(() => {
-    const activeUsers = new Set();
-    const deptCounts = {};
+    const activeDepts = new Set();
+    const contributors = new Set();
 
-    activities.forEach(a => {
-      const p = a.performedBy || a.performed_by || a.updated_by;
-      if (p && p !== 'System') activeUsers.add(p);
-      const norm = normalizeDepartment(a.department);
-      deptCounts[norm] = (deptCounts[norm] || 0) + 1;
+    activities.forEach((a) => {
+      if (a.department) activeDepts.add(normalizeActivityDept(a.department));
+      const p = String(a.performedBy || a.performed_by || a.updated_by || '').trim();
+      if (p && p.toLowerCase() !== 'system') contributors.add(p.toLowerCase());
     });
-
-    const topDeptKey = Object.entries(deptCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'planning';
-    const topDeptLabel = DEPT_CONFIG[topDeptKey]?.label || topDeptKey.toUpperCase();
 
     return {
-      totalActivities: activities.length,
-      topDept: topDeptLabel,
-      activeUsersCount: activeUsers.size || 1
+      totalEvents: activities.length,
+      activeDepartments: activeDepts.size,
+      activeContributors: contributors.size
     };
   }, [activities]);
 
-  const DEPT_FILTER_BUTTONS = [
-    { key: 'all', label: 'All Departments' },
-    { key: 'planning', label: 'Planning' },
-    { key: 'production', label: 'Production' },
-    { key: 'design', label: 'Design' },
-    { key: 'mechanical', label: 'Mechanical' },
-    { key: 'purchase', label: 'Purchase' },
-    { key: 'marketing', label: 'Marketing' },
-  ];
+  const toggleExpand = (id) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   return (
-    <div className="space-y-6 pb-16 max-w-7xl mx-auto animate-in fade-in duration-200">
-      
-      {/* 1. TOP HEADER BANNER */}
-      <div className="bg-slate-900 rounded-2xl px-6 py-5 text-white shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-slate-800">
-        <div className="flex items-center gap-3.5">
-          <div className="p-2.5 rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-400 text-white shadow-md shadow-indigo-500/20">
-            <History size={24} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-extrabold tracking-tight">
-                Live Activity & Logs
-              </h1>
-              <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                Keval V Shah Oversight
-              </span>
-            </div>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Real-time audit log of department events stored in PostgreSQL (pgAdmin 4 verified)
-            </p>
-          </div>
+    <div className="max-w-6xl mx-auto space-y-3.5 pb-12 overflow-x-hidden">
+      {/* 1. Compact Header */}
+      <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
+        <div className="min-w-0">
+          <h1 className="text-base font-bold text-slate-900 tracking-tight">
+            Live Activity &amp; Logs
+          </h1>
+          <p className="text-xs text-slate-500">
+            Department activity monitoring
+          </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700/80 text-xs">
-            <span className={`w-2 h-2 rounded-full ${sseConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
-            <span className="text-slate-300 font-medium">
-              {sseConnected ? 'Live Real-Time' : 'Polling (15s)'}
-            </span>
-          </div>
-
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700">
+            <span className={`w-2 h-2 rounded-full ${sseConnected ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+            <span>{sseConnected ? 'Live' : 'Syncing'}</span>
+          </span>
           <button
+            type="button"
             onClick={fetchData}
             disabled={refreshing}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer border border-slate-700"
-            title="Refresh logs"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+            title="Refresh activity logs"
           >
-            <RefreshCw size={16} className={refreshing ? 'animate-spin text-indigo-400' : ''} />
+            <RefreshCw size={13} className={refreshing ? 'animate-spin text-[#0000AA]' : ''} />
+            <span>Refresh</span>
           </button>
         </div>
       </div>
 
-      {/* 2. STATS KPI CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Recorded Events</div>
-            <div className="text-2xl font-black text-slate-900 mt-1">{stats.totalActivities}</div>
-          </div>
-          <div className="p-3 rounded-xl bg-indigo-50 text-indigo-600">
-            <Activity size={22} />
-          </div>
+      {/* 2. Three Compact Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-2xs">
+          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Events</div>
+          <div className="text-xl font-bold text-slate-900 mt-0.5">{stats.totalEvents}</div>
         </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Most Active Department</div>
-            <div className="text-2xl font-black text-indigo-600 mt-1">{stats.topDept}</div>
-          </div>
-          <div className="p-3 rounded-xl bg-emerald-50 text-emerald-600">
-            <Layers size={22} />
-          </div>
+        <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-2xs">
+          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Active Departments</div>
+          <div className="text-xl font-bold text-[#0000AA] mt-0.5">{stats.activeDepartments}</div>
         </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Active Contributors</div>
-            <div className="text-2xl font-black text-slate-900 mt-1">{stats.activeUsersCount}</div>
-          </div>
-          <div className="p-3 rounded-xl bg-purple-50 text-purple-600">
-            <ShieldCheck size={22} />
-          </div>
+        <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-2xs">
+          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Active Contributors</div>
+          <div className="text-xl font-bold text-slate-900 mt-0.5">{stats.activeContributors}</div>
         </div>
       </div>
 
-      {/* 3. DUAL-TAB CONTROL STRIP & DEPARTMENT FILTERS */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3.5">
-        
-        {/* Top Control: Tabs & Search */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2">
+      {/* 3. Compact Responsive Filter Row */}
+      <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs flex flex-col md:flex-row md:items-center gap-2.5">
+        <div className="relative flex-1 min-w-0">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search job #, job name, company, or user..."
+            className="w-full pl-8 pr-7 h-8.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#0000AA] focus:outline-none"
+          />
+          {search && (
             <button
-              onClick={() => setActiveTab('stream')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                activeTab === 'stream'
-                  ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/20'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
+              type="button"
+              onClick={() => setSearch('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              title="Clear search"
             >
-              <Activity size={14} />
-              <span>Department Activity ({filteredActivities.length})</span>
+              <X size={13} />
             </button>
+          )}
+        </div>
 
-            <button
-              onClick={() => setActiveTab('logs')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                activeTab === 'logs'
-                  ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/20'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              <FileText size={14} />
-              <span>Logs ({filteredActivities.length})</span>
-            </button>
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 md:flex md:items-center shrink-0">
+          <select
+            value={selectedDept}
+            onChange={(e) => setSelectedDept(e.target.value)}
+            aria-label="Filter by Department"
+            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#0000AA] focus:outline-none cursor-pointer"
+          >
+            {DEPARTMENT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
 
-          {/* Search Input */}
-          <div className="relative min-w-[260px]">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <select
+            value={selectedType}
+            onChange={(e) => setSelectedType(e.target.value)}
+            aria-label="Filter by Activity Type"
+            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#0000AA] focus:outline-none cursor-pointer"
+          >
+            {ACTIVITY_TYPE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+
+          <div className="flex items-center gap-1">
             <input
-              type="text"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Search Job #, Panel, Client, or User..."
-              className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:bg-white focus:border-indigo-500 focus:outline-none transition-all"
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              aria-label="Filter by Date"
+              className="w-full h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#0000AA] focus:outline-none"
             />
-          </div>
-        </div>
-
-        {/* Department Filter Strip (Applies to both views) */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1">Department:</span>
-          {DEPT_FILTER_BUTTONS.map(dept => {
-            const isSelected = selectedDept === dept.key;
-            return (
+            {selectedDate && (
               <button
-                key={dept.key}
-                onClick={() => setSelectedDept(dept.key)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                  isSelected
-                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-500/20'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
+                type="button"
+                onClick={() => setSelectedDate('')}
+                className="h-8.5 px-2 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50 text-xs cursor-pointer"
+                title="Clear date filter"
               >
-                {dept.label}
+                <X size={13} />
               </button>
-            );
-          })}
+            )}
+          </div>
         </div>
       </div>
 
-      {/* 4. MAIN CONTENT AREA */}
-      {loading ? (
-        <div className="p-16 text-center text-xs text-slate-500 flex flex-col items-center gap-2 bg-white rounded-2xl border border-slate-200">
-          <RefreshCw size={24} className="animate-spin text-indigo-600" />
-          <span className="font-semibold">Loading Live Activity & Logs...</span>
-        </div>
-      ) : activeTab === 'stream' ? (
-        
-        /* TAB 1: DEPARTMENT-WISE ACTIVITY STREAM (CHRONOLOGICAL TIMELINE) */
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden p-5 sm:p-6 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 tracking-tight">Department-Wise Activity Feed</h2>
-              <p className="text-xs text-slate-500">Live timeline of job actions created across all departments</p>
-            </div>
-            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 self-start sm:self-auto">
-              {filteredActivities.length} Events
-            </span>
-          </div>
+      {/* 4. Simple Compact Activity Feed */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs divide-y divide-slate-100">
+        {loading ? (
+          <div className="p-8 text-center text-xs text-slate-400">Loading activity logs...</div>
+        ) : filteredActivities.length === 0 ? (
+          <div className="p-8 text-center text-xs text-slate-500">No activity logs match the selected filters.</div>
+        ) : (
+          filteredActivities.map((act, idx) => {
+            const rowId = act.id || idx;
+            const deptKey = normalizeActivityDept(act.department);
+            const deptLabel = deptLabelsMap[deptKey] || String(act.department || 'Planning');
+            const title = formatActivityTitle(deptLabel, act.action);
+            const timeLabel = formatLocalTimestamp(act.timestamp);
+            const jobNoClean = cleanJobNo(act.jobNo || '') || String(act.jobId || '');
+            const jobName = act.panelName || 'Untitled Job';
+            const company = act.clientName || '';
+            const who = act.performedBy || act.performed_by || act.updated_by || 'System';
+            const description = buildActivityDescription(act, deptLabelsMap);
+            const isLongDesc = description.length > 130;
+            const isExpanded = Boolean(expandedIds[rowId]);
 
-          {filteredActivities.length === 0 ? (
-            <div className="py-16 text-center text-xs space-y-1">
-              <p className="font-bold text-slate-700 text-sm">No activity records found.</p>
-              <p className="text-slate-400">Try changing the search or department filter.</p>
-            </div>
-          ) : (
-            <div className="space-y-8">
-              {groupedActivities.map((group) => {
-                const isCollapsed = Boolean(collapsedDates[group.label]);
-                return (
-                  <div key={group.label} className="space-y-4">
-                    {/* Date Group Heading with count badge and click-to-collapse */}
-                    <button
-                      type="button"
-                      onClick={() => toggleDateCollapse(group.label)}
-                      className="w-full flex items-center justify-between px-2 py-1.5 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors text-left select-none group/date"
-                    >
-                      <div className="flex items-center gap-2">
-                        <ChevronDown
-                          size={15}
-                          className={`text-slate-500 transition-transform duration-200 group-hover/date:text-slate-800 ${
-                            isCollapsed ? '-rotate-90 text-slate-400' : 'rotate-0 text-slate-600'
-                          }`}
-                        />
-                        <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider group-hover/date:text-indigo-700 transition-colors">
-                          {group.label}
-                        </h3>
-                      </div>
-                      <span className="text-[11px] font-bold text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200">
-                        {group.items.length} {group.items.length === 1 ? 'event' : 'events'}
-                      </span>
-                    </button>
+            return (
+              <div key={rowId} className="px-4 py-3 hover:bg-slate-50/60 transition-colors space-y-1">
+                {/* Row 1: Department Badge + Timestamp */}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/80 truncate">
+                    {deptLabel}
+                  </span>
+                  <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap shrink-0">
+                    {timeLabel}
+                  </span>
+                </div>
 
-                    {/* Chronological Vertical Timeline (Collapsible) */}
-                    {!isCollapsed && (
-                      <div className="relative pl-6 sm:pl-28 animate-in fade-in duration-150">
-                    {/* Continuous vertical guideline running down */}
-                    <div className="absolute left-[11px] sm:left-[95px] top-4 bottom-4 w-[2px] bg-slate-200" />
+                {/* Row 2: Activity Title */}
+                <div className="text-[13px] font-semibold text-slate-900 leading-snug">
+                  {title}
+                </div>
 
-                    <div className="space-y-3.5">
-                      {group.items.map((act, idx) => {
-                        const normDept = normalizeDepartment(act.department);
-                        const deptMeta = DEPT_CONFIG[normDept] || { label: normDept.toUpperCase(), badge: 'bg-slate-100 text-slate-700 border-slate-200' };
-                        const icon = ACTION_ICONS[act.action] || <Activity size={14} className="text-slate-600" />;
-                        const who = act.performedBy || act.performed_by || act.updated_by || 'Admin';
+                {/* Row 3: Job Name · Company Name */}
+                <div className="text-xs text-slate-700 truncate">
+                  {jobName}{company ? ` · ${company}` : ''}
+                </div>
 
-                        const actDate = act.timestamp ? new Date(act.timestamp) : null;
-                        const timeStr = actDate && !isNaN(actDate.getTime())
-                          ? actDate.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
-                          : '—';
-                        const fullDateStr = actDate && !isNaN(actDate.getTime())
-                          ? actDate.toLocaleString()
-                          : '—';
+                {/* Row 4: Job # · User Name */}
+                <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5">
+                  <Link
+                    to={`/admin/jobs/${act.jobId}`}
+                    className="font-semibold text-[#0000AA] hover:underline"
+                  >
+                    Job #{jobNoClean}
+                  </Link>
+                  <span>·</span>
+                  <span className="text-slate-700 font-medium">{who}</span>
+                </div>
 
-                        return (
-                          <div key={act.id || idx} className="relative group">
-                            {/* Time label on the left (visible on sm+ screens) */}
-                            <div className="hidden sm:block absolute -left-28 top-3 w-20 text-right text-[11px] font-mono text-slate-500 font-semibold select-none">
-                              {timeStr}
-                            </div>
-
-                            {/* Circular timeline node marker on the vertical line */}
-                            <div className="absolute -left-[18px] sm:-left-[22px] top-3.5 w-3 h-3 rounded-full bg-blue-600 ring-4 ring-white shadow-2xs z-10" />
-
-                            {/* Compact Horizontal Activity Card */}
-                            <div className="bg-white rounded-xl border border-slate-200/90 hover:border-slate-300 p-3.5 shadow-2xs hover:shadow-xs transition-all space-y-2">
-                              {/* Top row: Job ID, Panel, Client, Department Badge, Timestamp */}
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-2 text-xs">
-                                  <div className="p-1 rounded-md bg-slate-100 text-slate-700 shrink-0">
-                                    {icon}
-                                  </div>
-                                  <Link
-                                    to={`/jobs/${act.jobId}`}
-                                    className="font-bold text-indigo-600 hover:text-indigo-800 text-xs"
-                                  >
-                                    #{act.jobNo}
-                                  </Link>
-                                  <span className="font-semibold text-slate-900">{act.panelName || 'Panel'}</span>
-                                  {act.clientName && (
-                                    <span className="text-slate-400 text-[11px]">({act.clientName})</span>
-                                  )}
-                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wider ${deptMeta.badge}`}>
-                                    {deptMeta.label}
-                                  </span>
-                                </div>
-
-                                <span className="text-[11px] text-slate-400 font-mono flex items-center gap-1 shrink-0">
-                                  <Clock size={11} />
-                                  {fullDateStr}
-                                </span>
-                              </div>
-
-                              {/* Secondary row: Action Badge & User */}
-                              <div className="flex flex-wrap items-center gap-2 text-[11px] pl-0.5">
-                                <span className="font-extrabold text-slate-800 bg-slate-100 px-2 py-0.5 rounded-md">
-                                  {(act.action || 'ACTIVITY').replace(/_/g, ' ')}
-                                </span>
-                                <span className="text-slate-600">
-                                  <strong>User:</strong> <span className="font-bold text-slate-900">{who}</span>
-                                </span>
-                                {act.category && (
-                                  <span className="text-slate-500 font-medium">
-                                    • Reason: <strong>{act.category}</strong>
-                                  </span>
-                                )}
-                              </div>
-
-                              {/* Notes / Details */}
-                              {act.notes && (
-                                <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/70 font-mono text-[11px] text-slate-700 whitespace-pre-wrap max-w-3xl">
-                                  {act.notes}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                {/* Row 5: Short Activity Description (only if present) */}
+                {description && (
+                  <div className="pt-0.5 text-xs text-slate-600">
+                    <p className={isLongDesc && !isExpanded ? 'line-clamp-2' : 'whitespace-pre-wrap break-words'}>
+                      {description}
+                    </p>
+                    {isLongDesc && (
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(rowId)}
+                        className="text-[11px] font-semibold text-[#0000AA] hover:underline mt-0.5 cursor-pointer"
+                      >
+                        {isExpanded ? 'Show Less' : 'View Details'}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
             );
-          })}
-            </div>
-          )}
-        </div>
-      ) : (
-        
-        /* TAB 2: SYSTEM & JOB LOGS (TABULAR AUDIT LOG) */
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 tracking-tight">Comprehensive System & Job Logs</h2>
-              <p className="text-xs text-slate-500">Persistent PostgreSQL audit log table (department_activities)</p>
-            </div>
-            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-              {filteredActivities.length} Rows
-            </span>
-          </div>
-
-          {filteredActivities.length === 0 ? (
-            <div className="p-16 text-center text-xs text-slate-400">
-              No log records match your filter criteria.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3 px-4">Timestamp</th>
-                    <th className="py-3 px-4">Department</th>
-                    <th className="py-3 px-4">Action</th>
-                    <th className="py-3 px-4">Job & Panel</th>
-                    <th className="py-3 px-4">User</th>
-                    <th className="py-3 px-4">Details / Summary</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {filteredActivities.map((act, idx) => {
-                    const normDept = normalizeDepartment(act.department);
-                    const deptMeta = DEPT_CONFIG[normDept] || { label: normDept.toUpperCase(), badge: 'bg-slate-100 text-slate-700 border-slate-200' };
-                    const who = act.performedBy || act.performed_by || act.updated_by || 'Admin';
-                    const summary = act.notes || act.category || (act.newValue ? JSON.stringify(act.newValue) : '—');
-
-                    return (
-                      <tr key={act.id || idx} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3 px-4 whitespace-nowrap text-[11px] text-slate-500 font-mono">
-                          {act.timestamp ? new Date(act.timestamp).toLocaleString() : '—'}
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wider ${deptMeta.badge}`}>
-                            {deptMeta.label}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <span className="font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded text-[11px]">
-                            {(act.action || 'ACTIVITY').replace(/_/g, ' ')}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <Link
-                            to={`/jobs/${act.jobId}`}
-                            className="font-bold text-indigo-600 hover:text-indigo-800"
-                          >
-                            #{act.jobNo}
-                          </Link>
-                          <span className="text-slate-400 text-[11px] ml-1">
-                            {act.panelName ? `(${act.panelName})` : ''}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap font-medium text-slate-900">
-                          {who}
-                        </td>
-                        <td className="py-3 px-4 max-w-md truncate text-slate-600 text-[11px]" title={summary}>
-                          {summary}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
+          })
+        )}
+      </div>
     </div>
   );
 }

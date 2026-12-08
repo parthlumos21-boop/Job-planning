@@ -1,7 +1,8 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: '/api'
+  baseURL: '/api',
+  timeout: 15000
 });
 
 api.interceptors.request.use((config) => {
@@ -15,16 +16,20 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    // Automatically retry network errors or 502/504 Bad Gateway (backend starting up)
+    if (axios.isCancel(error) || error.code === 'ERR_CANCELED') {
+      return Promise.reject(error);
+    }
+
+    // Retry transient network errors or 502/504 Bad Gateway (backend starting up)
     if (!error.response || error.response.status === 502 || error.response.status === 504) {
       const config = error.config;
-      config.__retryCount = config.__retryCount || 0;
-      
-      // Retry up to 5 times, waiting 1 second between each try
-      if (config.__retryCount < 5) {
-        config.__retryCount += 1;
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        return api(config);
+      if (config) {
+        config.__retryCount = config.__retryCount || 0;
+        if (config.__retryCount < 2) {
+          config.__retryCount += 1;
+          await new Promise(resolve => setTimeout(resolve, 800));
+          return api(config);
+        }
       }
     }
 

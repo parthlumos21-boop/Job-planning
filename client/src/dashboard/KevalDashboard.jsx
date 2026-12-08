@@ -1,1069 +1,628 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import LiveTimelineChart from '../components/LiveTimelineChart';
-import JobHistoryDrawer from '../components/JobHistoryDrawer';
-import JobProgressModal from '../components/JobProgressModal';
-import DepartmentTimelineViewer from '../components/timeline/DepartmentTimelineViewer';
-import OperationalSummaryCard from '../components/timeline/OperationalSummaryCard';
-import LiveJobsTable from '../components/timeline/LiveJobsTable';
-import { ALL_DEPARTMENT_USER_OPTIONS } from '../jobs/departmentUserOptions';
-import {
-  Play, Pause, CheckCircle2, Clock, AlertTriangle, TrendingUp,
-  BarChart3, RefreshCw, Activity, X, Loader2, Search, Filter,
-  ShieldCheck, ArrowUpRight, ArrowDownRight, Layers, Users,
-  AlertOctagon, CheckCheck, Gauge, ArrowRightLeft, UserCheck,
-  Calendar, Flame, Eye, Sparkles, Bell, ExternalLink, Home
-} from 'lucide-react';
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, Legend, Cell
-} from 'recharts';
+import { isAdminUser } from '../config/authUtils';
+import { cleanJobNo } from '../config/marketingFormConfig';
+import ActiveJobTimelineDrawer from '../components/timeline/ActiveJobTimelineDrawer';
+import { Search, RefreshCw, X, Clock, ChevronLeft, ChevronRight } from 'lucide-react';
 
-const PAUSE_REASONS = [
-  'Material unavailable',
-  'Waiting for approval',
-  'Machine breakdown',
-  'Technical issue',
-  'Employee unavailable',
-  'Customer dependency',
-  'Power outage',
-  'Other'
-];
-
-const WORKER_POSITIONS = [
-  'Senior Assembly Fitter',
-  'Electrical Design Lead',
-  'Panel Wireman',
-  'Mechanical Fabrication Lead',
-  'Testing & QC Engineer',
-  'Procurement Specialist',
-  'Marketing & Sales Exec',
-  'Production Supervisor',
-  'Wiring Technician',
-  'Busbar Specialist',
-  'Automation Engineer',
-  'Project Engineer'
-];
-
-const HANDOVER_REASONS = [
-  'Shift Change',
-  'Specialized Task / Wiring',
-  'Quality Inspection Pending',
-  'Absence / Leave Coverage',
-  'Workload Balancing',
-  'Escalation / Expedited Delivery',
-  'Other'
-];
-
-const BOTTOM_TABS = [
-  { key: 'all', label: 'All Jobs' },
+const DEPT_OPTIONS = [
+  { key: 'all', label: 'All Departments' },
   { key: 'marketing', label: 'Marketing' },
-  { key: 'design', label: 'Electrical Design' },
-  { key: 'mechanical', label: 'Mechanical Design' },
+  { key: 'design', label: 'Design – Electrical' },
+  { key: 'mechanical', label: 'Design – Mechanical' },
   { key: 'purchase', label: 'Procurement' },
   { key: 'production', label: 'Production' },
-  { key: 'qc', label: 'Quality Control (QC)' },
+  { key: 'qc', label: 'Quality Control' },
   { key: 'dispatch', label: 'Dispatch' }
 ];
 
-function formatTime(totalSeconds) {
-  if (totalSeconds === null || totalSeconds === undefined || totalSeconds < 0) return '00:00:00';
-  const hrs = Math.floor(totalSeconds / 3600);
-  const mins = Math.floor((totalSeconds % 3600) / 60);
-  const secs = totalSeconds % 60;
-  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+const DEPT_LABEL_MAP = DEPT_OPTIONS.reduce((acc, d) => {
+  acc[d.key] = d.label;
+  return acc;
+}, {});
+
+function normalizeDeptKey(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return 'marketing';
+  if (s.includes('mech')) return 'mechanical';
+  if (s.includes('elect') || (s.includes('design') && !s.includes('mech'))) return 'design';
+  if (s.includes('purch') || s.includes('proc')) return 'purchase';
+  if (s.includes('qc') || s.includes('quality')) return 'qc';
+  if (s.includes('disp')) return 'dispatch';
+  if (s.includes('prod')) return 'production';
+  if (s.includes('market')) return 'marketing';
+  return s;
 }
+
+function formatDuration(totalSeconds) {
+  const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hrs = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const rem = sec % 60;
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function getStatusBadgeClass(status) {
+  const s = String(status || '').toLowerCase();
+  if (s.includes('run') || s.includes('progress')) return 'bg-[#3ea9c4]/15 text-[#0e6b82] border-[#3ea9c4]/40';
+  if (s.includes('complet') || s.includes('dispatch') || s.includes('releas')) return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  if (s.includes('hold') || s.includes('paus') || s.includes('pending') || s.includes('wait')) return 'bg-amber-50 text-amber-800 border-amber-200';
+  if (s.includes('overdue') || s.includes('delay')) return 'bg-rose-50 text-rose-700 border-rose-200';
+  return 'bg-slate-100 text-slate-700 border-slate-200';
+}
+
+function matchesTimePeriod(ts, period) {
+  if (period === 'all' || !ts) return true;
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return true;
+  const now = new Date();
+  if (period === 'shift') {
+    return now.getTime() - d.getTime() <= 12 * 3600 * 1000;
+  }
+  if (period === 'today') {
+    return d.toDateString() === now.toDateString();
+  }
+  if (period === '7d') {
+    return now.getTime() - d.getTime() <= 7 * 86400 * 1000;
+  }
+  if (period === '30d') {
+    return now.getTime() - d.getTime() <= 30 * 86400 * 1000;
+  }
+  return true;
+}
+
+const ITEMS_PER_PAGE = 15;
 
 export default function KevalDashboard() {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'admin' || user?.role === 'executive';
+  const isAdmin = isAdminUser(user);
 
   const [jobs, setJobs] = useState([]);
-  const [kpis, setKpis] = useState(null);
-  const [plannedVsActual, setPlannedVsActual] = useState([]);
-  const [workload, setWorkload] = useState([]);
-  const [bottlenecks, setBottlenecks] = useState([]);
-  const [rankings, setRankings] = useState([]);
-  const [flowVelocity, setFlowVelocity] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [actionLoading, setActionLoading] = useState(null);
-  const [sseConnected, setSseConnected] = useState(false);
+  const [connectionState, setConnectionState] = useState('reconnecting'); // connected | reconnecting | offline
+  const [lastUpdated, setLastUpdated] = useState(null);
+
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterDept, setFilterDept] = useState('all');
-  const [filterStatus, setFilterStatus] = useState('all');
-  const [filterPriority, setFilterPriority] = useState('all');
-  const [activeBottomTab, setActiveBottomTab] = useState('all');
-  const [activeKpiFilter, setActiveKpiFilter] = useState('all');
+  const [deptFilter, setDeptFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [timePeriod, setTimePeriod] = useState('30d');
+  const [currentPage, setCurrentPage] = useState(1);
 
-  // Selected Job for Live Timeline Chart
-  const [selectedJobId, setSelectedJobId] = useState(null);
-  const [timelineData, setTimelineData] = useState(null);
-  const [timelineOverviewData, setTimelineOverviewData] = useState([]);
-  const [employeesList, setEmployeesList] = useState([]);
-  const [timelineLoading, setTimelineLoading] = useState(false);
-
-  // History & Progress Modals State
-  const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
-  const [historyJobId, setHistoryJobId] = useState(null);
-  const [progressModalOpen, setProgressModalOpen] = useState(false);
-  const [progressModalJob, setProgressModalJob] = useState(null);
-
-  // Day-Wise Formula Timeline Drawer State
-  const [timelineDrawerOpen, setTimelineDrawerOpen] = useState(false);
-  const [timelineDrawerJob, setTimelineDrawerJob] = useState(null);
-
-  // Pause Modal State
-  const [pauseModalOpen, setPauseModalOpen] = useState(false);
-  const [targetJobId, setTargetJobId] = useState(null);
-  const [pauseReason, setPauseReason] = useState(PAUSE_REASONS[0]);
-  const [pauseNotes, setPauseNotes] = useState('');
-  const [expectedResumeAt, setExpectedResumeAt] = useState('');
-
-  // Handover Modal State
-  const [handoverModalOpen, setHandoverModalOpen] = useState(false);
-  const [handoverJob, setHandoverJob] = useState(null);
-  const [toWorker, setToWorker] = useState('');
-  const [toWorkerId, setToWorkerId] = useState(null);
-  const [toPosition, setToPosition] = useState(WORKER_POSITIONS[0]);
-  const [handoverReason, setHandoverReason] = useState(HANDOVER_REASONS[0]);
-  const [handoverNotes, setHandoverNotes] = useState('');
-  const [handoverWorkSummary, setHandoverWorkSummary] = useState('');
-  const [keepRunningOnHandover, setKeepRunningOnHandover] = useState(true);
-
-  // Real-time Toast Notifications
-  const [toasts, setToasts] = useState([]);
-
-  // 1-second interval ticker for local smooth elapsed time
-  const [currentTimeMs, setCurrentTimeMs] = useState(Date.now());
   const serverOffsetRef = useRef(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const addToast = (type, title, message, jobId = null) => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [
-      { id, type, title, message, jobId, timestamp: new Date().toLocaleTimeString() },
-      ...prev.slice(0, 4)
-    ]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 6500);
-  };
+  // Drawer state
+  const [selectedJob, setSelectedJob] = useState(null);
+  const [drawerLoading, setDrawerLoading] = useState(false);
+  const [timelineDetail, setTimelineDetail] = useState(null);
+  const [historyEvents, setHistoryEvents] = useState([]);
 
-  const removeToast = (id) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTimeMs(Date.now());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const fetchTimeline = async (jobId) => {
-    if (!jobId) return;
-    try {
-      setTimelineLoading(true);
-      const res = await api.get(`/job-monitoring/timeline/${jobId}`);
-      setTimelineData(res.data);
-    } catch (err) {
-      console.error('Failed to load timeline:', err);
-    } finally {
-      setTimelineLoading(false);
-    }
-  };
-
-  const fetchAllData = async (preserveSelected = true) => {
+  const fetchMonitoringData = useCallback(async () => {
     try {
       setRefreshing(true);
-      const [
-        runningRes,
-        kpisRes,
-        pvaRes,
-        workloadRes,
-        bottlenecksRes,
-        rankingsRes,
-        flowRes,
-        timelineOverviewRes,
-        usersRes
-      ] = await Promise.all([
+      const [runningRes, jobsRes] = await Promise.all([
         api.get('/job-monitoring/running'),
-        api.get('/job-analytics/kpis'),
-        api.get('/job-analytics/planned-vs-actual'),
-        api.get('/job-analytics/workload'),
-        api.get('/job-analytics/bottlenecks').catch(() => ({ data: [] })),
-        api.get('/job-analytics/performance-rankings').catch(() => ({ data: [] })),
-        api.get('/job-analytics/flow-velocity').catch(() => ({ data: [] })),
-        api.get('/job-monitoring/timeline-overview').catch(() => ({ data: { jobs: [] } })),
-        api.get('/users').catch(() => ({ data: [] }))
+        api.get('/jobs')
       ]);
 
-      const data = runningRes.data;
-      if (data.serverTime) {
-        const serverMs = new Date(data.serverTime).getTime();
-        serverOffsetRef.current = serverMs - Date.now();
+      const runData = runningRes.data || {};
+      if (runData.serverTime) {
+        serverOffsetRef.current = new Date(runData.serverTime).getTime() - Date.now();
       }
 
-      const fetchedJobs = data.jobs || [];
-      setJobs(fetchedJobs);
-      setKpis(kpisRes.data || null);
-      setPlannedVsActual(pvaRes.data || []);
-      setWorkload(workloadRes.data || []);
-      setBottlenecks(bottlenecksRes.data || []);
-      setRankings(rankingsRes.data || []);
-      setFlowVelocity(flowRes.data || []);
-      setTimelineOverviewData(timelineOverviewRes.data?.jobs || []);
+      const rawJobsList = jobsRes.data?.jobs || (Array.isArray(jobsRes.data) ? jobsRes.data : []);
+      const jobsById = new Map();
+      rawJobsList.forEach((j) => {
+        const key = j.externalId || j.id;
+        if (key !== undefined) jobsById.set(key, j);
+      });
 
-      if (usersRes.data?.length) {
-        setEmployeesList(usersRes.data);
-      }
+      const merged = (runData.jobs || []).map((rj) => {
+        const meta = jobsById.get(rj.id) || {};
+        const deptKey = normalizeDeptKey(meta.currentDepartment || meta.targetDepartment || 'marketing');
+        const deptLabel = DEPT_LABEL_MAP[deptKey] || meta.currentDepartment || 'Marketing';
+        const statusLower = String(rj.status || meta.currentWorkflowStatus || 'Draft').toLowerCase();
+        const isRunning = ['running', 'in progress', 'in_progress'].includes(statusLower);
+        const isCompleted = ['completed', 'dispatched', 'released'].includes(statusLower) || Number(rj.progressPercentage || 0) >= 100;
+        const isOnHold = statusLower.includes('paus') || statusLower.includes('hold');
+        const endRef = meta.actualEndAt || rj.actualEndAt || meta.updatedAt;
+        const isCompletedToday = isCompleted && (!endRef || new Date(endRef).toDateString() === new Date().toDateString());
+        const isPendingHandover = String(meta.currentWorkflowStatus || rj.status || '').toLowerCase().includes('pending');
 
-      // Auto-select active job for timeline chart if none selected
-      if (fetchedJobs.length > 0) {
-        setSelectedJobId((prevId) => {
-          if (preserveSelected && prevId && fetchedJobs.some((j) => j.id === prevId)) {
-            return prevId;
-          }
-          // Prioritize running / in-progress job
-          const runningJob = fetchedJobs.find((j) => j.status === 'Running' || j.status === 'In Progress');
-          return runningJob ? runningJob.id : fetchedJobs[0].id;
+        const dueRaw = rj.plannedEndAt || meta.plannedEndAt || meta.deliveryDate;
+        const isOverdue = !isCompleted && Boolean(dueRaw) && !isNaN(new Date(dueRaw).getTime()) && new Date(dueRaw).getTime() < Date.now();
+
+        // Build multi-department active worker assignments without assuming only 1 worker
+        const engineersMap = meta.engineers && typeof meta.engineers === 'object' ? meta.engineers : {};
+        const deptStatusMap = meta.departmentStatus && typeof meta.departmentStatus === 'object' ? meta.departmentStatus : {};
+        const activeAssignments = [];
+
+        Object.entries(engineersMap).forEach(([dKey, list]) => {
+          const normK = normalizeDeptKey(dKey);
+          const names = Array.isArray(list) ? list.filter(Boolean) : [];
+          if (names.length === 0) return;
+          if (String(deptStatusMap[normK] || '').toLowerCase() === 'completed' && normK !== deptKey) return;
+          const isDeptRunning = normK === deptKey && isRunning;
+          const statusLabel = isDeptRunning
+            ? 'Working Now'
+            : (isPendingHandover && normK === deptKey ? 'Waiting for Handover' : 'Assigned – Not Started');
+          activeAssignments.push({
+            deptKey: normK,
+            deptLabel: DEPT_LABEL_MAP[normK] || dKey,
+            worker: names.join(', '),
+            position: normK === deptKey ? (rj.currentWorkerPosition || 'Engineer') : 'Department Assignee',
+            statusLabel
+          });
         });
-      }
+
+        const fallbackWorkerRaw = String(rj.currentWorkerName || rj.assignedEngineer || meta.responsibleEnggName || '').trim();
+        const fallbackWorker = !fallbackWorkerRaw || fallbackWorkerRaw.toLowerCase() === 'unassigned' ? '' : fallbackWorkerRaw;
+        if (activeAssignments.length === 0 && fallbackWorker) {
+          activeAssignments.push({
+            deptKey,
+            deptLabel,
+            worker: fallbackWorker,
+            position: rj.currentWorkerPosition || 'Engineer',
+            statusLabel: isRunning ? 'Working Now' : (isPendingHandover ? 'Waiting for Handover' : 'Assigned – Not Started')
+          });
+        }
+
+        const executionStateLabel = isRunning
+          ? 'Working Now'
+          : isPendingHandover
+            ? 'Waiting for Handover'
+            : activeAssignments.length > 0
+              ? 'Assigned – Not Started'
+              : 'Unassigned';
+
+        const prevWorker = rj.previousWorkerName && rj.previousWorkerName !== '—'
+          ? rj.previousWorkerName
+          : (meta.handoverHistory?.[0]?.senderName || '—');
+
+        const latestH = meta.latestHandover || meta.handoverHistory?.[0] || null;
+        const handoverLabel = latestH
+          ? `${latestH.senderName || 'Sender'} → ${latestH.receiverName || 'Receiver'}`
+          : '—';
+        const handoverStatus = latestH?.status || meta.handoverStatus || '—';
+
+        return {
+          ...rj,
+          currentDepartmentKey: deptKey,
+          currentDepartmentLabel: deptLabel,
+          assignedWorker: fallbackWorker || 'Not Assigned',
+          activeAssignments,
+          executionStateLabel,
+          previousWorker: prevWorker,
+          handoverLabel,
+          handoverStatus,
+          isPendingHandover,
+          isRunning,
+          isCompleted,
+          isOnHold,
+          isCompletedToday,
+          isOverdue,
+          baseElapsedSeconds: Number(rj.elapsedWorkingSeconds ?? rj.elapsedSeconds ?? 0),
+          fetchedAtMs: Date.now() + serverOffsetRef.current,
+          engineers: engineersMap,
+          departmentStatus: deptStatusMap,
+          visibleToDepartments: meta.visibleToDepartments || [],
+          handoverHistory: Array.isArray(meta.handoverHistory) ? meta.handoverHistory : [],
+          activityTimestamp: rj.actualStartAt || rj.lastHandoverAt || meta.updatedAt || meta.createdAt || null
+        };
+      });
+
+      setJobs(merged);
+      setLastUpdated(new Date());
     } catch (err) {
-      console.error('Failed to fetch live monitoring data:', err);
+      console.error('Failed to load Active Jobs Monitor:', err);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, []);
 
-  // Initial load and SSE stream setup
   useEffect(() => {
-    fetchAllData(false);
+    if (!isAdmin) return;
+    fetchMonitoringData();
 
-    // Setup SSE connection
     let eventSource = null;
     const token = localStorage.getItem('token');
     if (token) {
       try {
-        const sseUrl = `/api/job-monitoring/stream?token=${encodeURIComponent(token)}`;
-        eventSource = new EventSource(sseUrl);
-
-        eventSource.onopen = () => {
-          setSseConnected(true);
-        };
-
-      eventSource.onmessage = (e) => {
-        try {
-          const payload = JSON.parse(e.data);
-          const ev = payload.event;
-          if (ev === 'JOB_STATUS_CHANGED' || ev === 'job_started' || ev === 'job_paused' || ev === 'job_resumed' || ev === 'job_completed') {
-            fetchAllData(true);
-            const status = payload.status || 'Updated';
-            const jNo = payload.jobNo || `#${payload.jobId || payload.job_id}`;
-            const desc = payload.pause_reason ? `${jNo} is ${status} (${payload.pause_reason})` : `${jNo} is now ${status}`;
-            addToast('status', `Job Status: ${status}`, desc, payload.jobId || payload.job_id);
-          } else if (ev === 'JOB_HANDOVER' || ev === 'job_handed_over') {
-            fetchAllData(true);
-            const jNo = payload.jobNo || `#${payload.jobId || payload.job_id}`;
-            addToast(
-              'handover',
-              'Worker Handover Executed',
-              `${jNo}: Transferred from ${payload.fromWorker} to ${payload.toWorker} (${payload.toPosition})`,
-              payload.jobId || payload.job_id
-            );
-          } else if (ev === 'JOB_PROGRESS_UPDATED' || ev === 'job_progress_updated') {
-            fetchAllData(true);
-            const jNo = payload.jobNo || `#${payload.jobId || payload.job_id}`;
-            addToast(
-              'progress',
-              'Progress Updated',
-              `${jNo}: Completion now ${payload.progressPercentage ?? payload.progress_percentage}%`,
-              payload.jobId || payload.job_id
-            );
-          }
-        } catch (err) {
-          // ignore heartbeat
-        }
-      };
-
-      eventSource.onerror = () => {
-        setSseConnected(false);
-      };
-      } catch (err) {
-        setSseConnected(false);
+        eventSource = new EventSource(`/api/job-monitoring/stream?token=${encodeURIComponent(token)}`);
+        eventSource.onopen = () => setConnectionState('connected');
+        eventSource.onmessage = () => fetchMonitoringData();
+        eventSource.onerror = () => setConnectionState('reconnecting');
+      } catch {
+        setConnectionState('offline');
       }
+    } else {
+      setConnectionState('offline');
     }
 
-    // Fallback polling interval every 12s
-    const pollInterval = setInterval(() => {
-      fetchAllData(true);
-    }, 12000);
-
+    const pollTimer = setInterval(fetchMonitoringData, 5000);
     return () => {
       if (eventSource) eventSource.close();
-      clearInterval(pollInterval);
+      clearInterval(pollTimer);
     };
+  }, [isAdmin, fetchMonitoringData]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowMs(Date.now() + serverOffsetRef.current);
+    }, 1000);
+    return () => clearInterval(timer);
   }, []);
 
-  // Fetch timeline whenever selectedJobId changes
-  useEffect(() => {
-    if (selectedJobId) {
-      fetchTimeline(selectedJobId);
-    }
-  }, [selectedJobId]);
-
-  // Compute live elapsed time for any job using server-synchronized time
-  const getJobElapsedSeconds = (job) => {
-    const status = job.status;
-    if (status === 'Completed') {
-      return job.actualDurationSeconds || job.elapsedSeconds || 0;
-    }
-    if (!job.actualStartAt) return 0;
-
-    const startMs = new Date(job.actualStartAt).getTime();
-    const pausedSeconds = job.totalPausedSeconds || 0;
-
-    if (status === 'Paused') {
-      const pauseMs = job.pauseStartedAt
-        ? new Date(job.pauseStartedAt).getTime()
-        : (currentTimeMs + serverOffsetRef.current);
-      const rawElapsed = Math.max(0, Math.floor((pauseMs - startMs) / 1000));
-      return Math.max(0, rawElapsed - pausedSeconds);
-    }
-
-    if (status === 'Running' || status === 'In Progress') {
-      const nowMs = currentTimeMs + serverOffsetRef.current;
-      const rawElapsed = Math.max(0, Math.floor((nowMs - startMs) / 1000));
-      return Math.max(0, rawElapsed - pausedSeconds);
-    }
-
-    return 0;
-  };
-
-  // Execution Handlers
-  const handleStart = async (jobId) => {
-    setActionLoading(`start-${jobId}`);
+  const openJobDrawer = async (job) => {
+    setSelectedJob(job);
+    setDrawerLoading(true);
+    setTimelineDetail(null);
+    setHistoryEvents([]);
     try {
-      await api.post(`/jobs/${jobId}/start`);
-      addToast('success', 'Job Started', `Execution started for Job #${jobId}`, jobId);
-      await fetchAllData(true);
-      if (selectedJobId === jobId) fetchTimeline(jobId);
-    } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to start job');
+      const [tlRes, histRes, detailRes] = await Promise.allSettled([
+        api.get(`/job-monitoring/timeline/${job.id}`),
+        api.get(`/job-monitoring/timeline/${job.id}/history`),
+        api.get(`/jobs/${job.id}`)
+      ]);
+      if (tlRes.status === 'fulfilled') setTimelineDetail(tlRes.value.data || null);
+      if (histRes.status === 'fulfilled') {
+        const events = histRes.value.data?.events || histRes.value.data?.history || (Array.isArray(histRes.value.data) ? histRes.value.data : []);
+        setHistoryEvents(events);
+      }
+      if (detailRes.status === 'fulfilled' && detailRes.value.data) {
+        const d = detailRes.value.data;
+        setSelectedJob((prev) => prev && prev.id === job.id ? {
+          ...prev,
+          handoverHistory: Array.isArray(d.handoverHistory) ? d.handoverHistory : prev.handoverHistory,
+          engineers: d.engineers || prev.engineers,
+          departmentStatus: d.departmentStatus || prev.departmentStatus
+        } : prev);
+      }
     } finally {
-      setActionLoading(null);
+      setDrawerLoading(false);
     }
   };
 
-  const openPauseModal = (jobId) => {
-    setTargetJobId(jobId);
-    setPauseReason(PAUSE_REASONS[0]);
-    setPauseNotes('');
-    setExpectedResumeAt('');
-    setPauseModalOpen(true);
-  };
+  // 5 Dynamic Operational Summary Cards (using unified overdue rule)
+  const summary = useMemo(() => {
+    return {
+      activeNow: jobs.filter((j) => j.isRunning).length,
+      waitingToStart: jobs.filter((j) => !j.isRunning && !j.isCompleted && !j.isOnHold).length,
+      completedToday: jobs.filter((j) => j.isCompletedToday).length,
+      onHold: jobs.filter((j) => j.isOnHold).length,
+      overdue: jobs.filter((j) => j.isOverdue).length
+    };
+  }, [jobs]);
 
-  const handleConfirmPause = async () => {
-    if (!targetJobId) return;
-    if (pauseReason === 'Other' && (!pauseNotes || pauseNotes.trim().length < 5)) {
-      alert("Please provide a detailed explanation when selecting 'Other' (minimum 5 characters)");
-      return;
-    }
-
-    setActionLoading(`pause-${targetJobId}`);
-    try {
-      await api.post(`/jobs/${targetJobId}/pause`, {
-        category: pauseReason,
-        reason: pauseReason,
-        detailed_reason: pauseNotes,
-        notes: pauseNotes,
-        expected_resume_at: expectedResumeAt ? new Date(expectedResumeAt).toISOString() : undefined
-      });
-      addToast('pause', 'Job Paused', `Job #${targetJobId} placed On Hold (${pauseReason})`, targetJobId);
-      setPauseModalOpen(false);
-      await fetchAllData(true);
-      if (selectedJobId === targetJobId) fetchTimeline(targetJobId);
-    } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to pause job');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleResume = async (jobId) => {
-    setActionLoading(`resume-${jobId}`);
-    try {
-      await api.post(`/jobs/${jobId}/resume`, {});
-      addToast('success', 'Job Resumed', `Execution resumed for Job #${jobId}`, jobId);
-      await fetchAllData(true);
-      if (selectedJobId === jobId) fetchTimeline(jobId);
-    } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to resume job');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleComplete = async (jobId) => {
-    if (!window.confirm(`Are you sure you want to finalize and complete job #${jobId}?`)) return;
-    setActionLoading(`complete-${jobId}`);
-    try {
-      await api.post(`/jobs/${jobId}/complete`, { notes: 'Completed from Admin Live Monitor' });
-      addToast('complete', 'Job Completed', `Job #${jobId} finalized and marked Completed!`, jobId);
-      await fetchAllData(true);
-      if (selectedJobId === jobId) fetchTimeline(jobId);
-    } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to complete job');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  // Handover Modal handlers
-  const openHandoverModal = (job) => {
-    setHandoverJob(job);
-    const initialWorker = employeesList[0] || null;
-    setToWorker(initialWorker ? initialWorker.name : (ALL_DEPARTMENT_USER_OPTIONS[0] || 'Janak'));
-    setToWorkerId(initialWorker ? initialWorker.id : 1);
-    setToPosition(WORKER_POSITIONS[0]);
-    setHandoverReason(HANDOVER_REASONS[0]);
-    setHandoverNotes('');
-    setHandoverWorkSummary('');
-    setKeepRunningOnHandover(job.status === 'Running');
-    setHandoverModalOpen(true);
-  };
-
-  const handleConfirmHandover = async () => {
-    if (!handoverJob) return;
-    setActionLoading(`handover-${handoverJob.id}`);
-    try {
-      await api.post(`/jobs/${handoverJob.id}/handover`, {
-        to_worker_id: toWorkerId,
-        to_worker_name: toWorker,
-        to_worker_position: toPosition,
-        reason: handoverReason,
-        notes: handoverNotes,
-        work_completed_summary: handoverWorkSummary,
-        keepRunning: keepRunningOnHandover
-      });
-      addToast(
-        'handover',
-        'Handover Successful',
-        `Job ${handoverJob.jobNo} assigned to ${toWorker} (${toPosition})`,
-        handoverJob.id
-      );
-      setHandoverModalOpen(false);
-      await fetchAllData(true);
-      if (selectedJobId === handoverJob.id) fetchTimeline(handoverJob.id);
-    } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to execute handover');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  // Filtered jobs according to search & 12 KPI card filters
   const filteredJobs = useMemo(() => {
-    const list = jobs.filter((j) => {
-      // 1. Text Search Filter
-      if (searchTerm) {
-        const q = searchTerm.toLowerCase();
-        const matchesJobNo = String(j.jobNo || '').toLowerCase().includes(q);
-        const matchesPanel = String(j.panelName || '').toLowerCase().includes(q);
-        const matchesClient = String(j.clientName || '').toLowerCase().includes(q);
-        const matchesEngg = String(j.assignedEngineer || '').toLowerCase().includes(q);
-        const matchesWorker = String(j.currentWorkerName || '').toLowerCase().includes(q);
-        const matchesPos = String(j.currentWorkerPosition || '').toLowerCase().includes(q);
-        if (!matchesJobNo && !matchesPanel && !matchesClient && !matchesEngg && !matchesWorker && !matchesPos) {
-          return false;
-        }
+    const q = searchTerm.trim().toLowerCase();
+    return jobs.filter((j) => {
+      if (deptFilter !== 'all' && j.currentDepartmentKey !== deptFilter) return false;
+      if (statusFilter !== 'all') {
+        const st = String(j.status || '').toLowerCase();
+        if (statusFilter === 'in_progress' && !j.isRunning) return false;
+        if (statusFilter === 'on_hold' && !st.includes('paus') && !st.includes('hold')) return false;
+        if (statusFilter === 'completed' && !j.isCompleted) return false;
+        if (statusFilter === 'overdue' && !j.isOverdue) return false;
+        if (statusFilter === 'draft' && !st.includes('draft')) return false;
+        if (statusFilter === 'scheduled' && !st.includes('sched')) return false;
       }
-
-      // 2. Department Filter (from bottom tabs or structured filter panel)
-      const targetDept = activeBottomTab !== 'all' ? activeBottomTab : filterDept;
-      if (targetDept !== 'all') {
-        const jStage = String(j.currentStage || '').toLowerCase();
-        const jDept = String(j.department || '').toLowerCase();
-        const jDeptKey = String(j.departmentKey || '').toLowerCase();
-        const matched = jStage.includes(targetDept) || jDept.includes(targetDept) || jDeptKey.includes(targetDept);
-        if (!matched) return false;
+      if (!matchesTimePeriod(j.activityTimestamp, timePeriod)) return false;
+      if (q) {
+        const matches = [
+          j.jobNo,
+          cleanJobNo(j.jobNo),
+          j.panelName,
+          j.clientName,
+          j.currentDepartmentLabel,
+          j.currentDepartmentKey,
+          j.assignedWorker,
+          j.previousWorker,
+          ...j.activeAssignments.map((a) => `${a.worker} ${a.deptLabel}`)
+        ].some((val) => String(val || '').toLowerCase().includes(q));
+        if (!matches) return false;
       }
-
-      // 3. Status Filter (from structured filter panel)
-      if (filterStatus !== 'all') {
-        const jStatus = (j.status || 'Draft').toLowerCase();
-        if (filterStatus === 'running' && !(jStatus === 'running' || jStatus === 'in progress')) return false;
-        if (filterStatus === 'paused' && jStatus !== 'paused') return false;
-        if (filterStatus === 'completed' && jStatus !== 'completed') return false;
-        if (filterStatus === 'draft' && !(jStatus === 'draft' || jStatus === 'scheduled')) return false;
-      }
-
-      // 4. Priority Filter (from structured filter panel)
-      if (filterPriority !== 'all') {
-        const jPriority = String(j.priority || 'Medium').toLowerCase();
-        if (jPriority !== filterPriority.toLowerCase()) return false;
-      }
-
-      // 5. Clickable 12 KPI Card Filter
-      const status = (j.status || 'Draft').toLowerCase();
-      const elapsed = getJobElapsedSeconds(j);
-      const est = j.estimatedDurationSeconds || 28800;
-
-      switch (activeKpiFilter) {
-        case 'running':
-          return status === 'running' || status === 'in progress';
-        case 'waiting':
-          return status === 'draft' || status === 'scheduled';
-        case 'paused':
-          return status === 'paused';
-        case 'blocked':
-          return status === 'blocked';
-        case 'overdue':
-          return !!j.isOverdue;
-        case 'completed_today':
-          return status === 'completed';
-        case 'at_risk':
-          return (elapsed > 0.85 * est && status !== 'completed') || !!j.isOverdue;
-        case 'variance':
-          return j.varianceSeconds > 0;
-        case 'active_workers':
-          return (status === 'running' || status === 'in progress') && !!j.currentWorkerName;
-        case 'all':
-        default:
-          return true;
-      }
+      return true;
     });
+  }, [jobs, deptFilter, statusFilter, timePeriod, searchTerm]);
 
-    // LIFO Ordering: Last added / highest ID jobs first
-    return [...list].sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
-  }, [jobs, searchTerm, filterDept, filterStatus, filterPriority, activeBottomTab, activeKpiFilter, currentTimeMs]);
-
-  // Centered pagination state for Live Jobs table
-  const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
-  const totalPages = Math.max(1, Math.ceil(filteredJobs.length / pageSize));
-
-  // Reset page when filter or search changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, filterDept, filterStatus, filterPriority, activeBottomTab, activeKpiFilter]);
+  }, [deptFilter, statusFilter, timePeriod, searchTerm]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredJobs.length / ITEMS_PER_PAGE));
   const paginatedJobs = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredJobs.slice(start, start + pageSize);
-  }, [filteredJobs, currentPage, pageSize]);
+    const start = (currentPage - 1) * ITEMS_PER_PAGE;
+    return filteredJobs.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredJobs, currentPage]);
 
-  // Selected Job Object
-  const currentSelectedJob = useMemo(() => {
-    return jobs.find((j) => j.id === selectedJobId) || jobs[0] || null;
-  }, [jobs, selectedJobId]);
+  const getLiveElapsed = (job) => {
+    if (!job) return 0;
+    if (!job.isRunning) return job.baseElapsedSeconds;
+    const delta = Math.max(0, Math.floor((nowMs - job.fetchedAtMs) / 1000));
+    return job.baseElapsedSeconds + delta;
+  };
 
-  if (loading && jobs.length === 0) {
+  if (!isAdmin) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-4">
-        <Loader2 className="animate-spin text-blue-600" size={40} />
-        <p className="text-slate-600 font-medium">Loading Unified Real-Time Operational Command Center...</p>
+      <div className="max-w-3xl mx-auto p-6 bg-white rounded-xl border border-slate-200 text-center text-xs text-slate-600">
+        Access restricted to administrators.
       </div>
     );
   }
 
   return (
-    <div className="space-y-8 pb-16 max-w-7xl mx-auto">
-      {/* ========================================================================= */}
-      {/* 0. BREADCRUMB & HEADER (EXACT IMAGE 1 MATCH)                             */}
-      {/* ========================================================================= */}
-      <div className="space-y-2">
-        <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
-          <Home size={14} className="text-blue-600" />
-          <Link to="/" className="text-blue-600 hover:underline">Home</Link>
-          <span className="text-slate-400">›</span>
-          <span className="text-slate-800 font-semibold">Active Jobs &amp; Planning</span>
+    <div className="max-w-7xl mx-auto space-y-3.5 pb-12 overflow-x-hidden">
+      {/* 1. Clean Header */}
+      <div className="bg-white rounded-xl border border-[#DCE4F2] px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="min-w-0">
+          <h1 className="text-base font-bold text-slate-900 tracking-tight">
+            Live monitor and analytics
+          </h1>
+          <p className="text-xs text-slate-500">
+            {new Date().toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}
+            {lastUpdated ? ` · updated ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}
+          </p>
         </div>
 
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
-          <div>
-            <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-              Active Jobs &amp; Planning Control Center
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5 font-medium">
-              Monitor active jobs, worker assignments, elapsed time and department handovers.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-              <span>Real-Time Sync: Connected</span>
-            </div>
-
-            <button
-              onClick={() => fetchAllData(true)}
-              disabled={refreshing}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-blue-600 rounded-[7px] text-xs font-bold shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
-              title="Refresh all data"
-            >
-              <RefreshCw size={13} className={`text-blue-600 ${refreshing ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* SECTION 2: DYNAMIC LIVE OPERATIONAL TIMELINE & OPERATIONAL SUMMARY        */}
-      {/* ========================================================================= */}
-      {isAdmin ? (
-        <div className="grid grid-cols-1 xl:grid-cols-4 gap-4 items-stretch">
-          {/* Left: Dynamic Live Operational Timeline (3 of 4 columns on desktop) */}
-          <div className="xl:col-span-3 min-w-0">
-            <LiveTimelineChart
-              jobs={timelineOverviewData.length > 0 ? timelineOverviewData : jobs}
-              loading={refreshing}
-              selectedJobId={selectedJobId}
-              onSelectJob={(j) => setSelectedJobId(j.id)}
-              onOpenHistory={(jId) => {
-                setHistoryJobId(jId);
-                setHistoryDrawerOpen(true);
-              }}
-              onOpenProgress={(j) => {
-                setProgressModalJob(j);
-                setProgressModalOpen(true);
-              }}
-              onOpenHandover={(j) => openHandoverModal(j)}
-              onRefresh={() => fetchAllData(true)}
-            />
-          </div>
-
-          {/* Right: Operational Summary Card (1 of 4 columns on desktop) */}
-          <div className="xl:col-span-1 min-w-0">
-            <OperationalSummaryCard jobs={jobs} />
-          </div>
-        </div>
-      ) : (
-        <div className="p-8 text-center bg-white rounded-2xl border border-slate-200 text-slate-500 text-sm">
-          Dynamic timeline tracking is restricted to Executive and Administrative roles.
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* SECTION 3: LIVE JOB ACTIVITY & HANDOVER TABLE (EXACT IMAGE 2 MATCH)       */}
-      {/* ========================================================================= */}
-      <LiveJobsTable
-        jobs={jobs}
-        selectedJobId={selectedJobId}
-        onSelectJob={(j) => setSelectedJobId(j.id)}
-        onOpenHandover={(j) => openHandoverModal(j)}
-        onOpenProgress={(j) => {
-          setProgressModalJob(j);
-          setProgressModalOpen(true);
-        }}
-        onOpenTimeline={(j) => {
-          setTimelineDrawerJob(j);
-          setTimelineDrawerOpen(true);
-        }}
-        onOpenHistory={(jId) => {
-          setHistoryJobId(jId);
-          setHistoryDrawerOpen(true);
-        }}
-        onStartJob={(jId) => handleStart(jId)}
-        onPauseJob={(jId) => openPauseModal(jId)}
-        onResumeJob={(jId) => handleResume(jId)}
-        actionLoading={actionLoading}
-        currentTimeMs={currentTimeMs}
-      />
-
-      {/* ========================================================================= */}
-      {/* SECTION 5: REAL-TIME TOAST NOTIFICATIONS (OVERLAY)                        */}
-      {/* ========================================================================= */}
-      <div className="fixed bottom-6 right-6 z-50 space-y-2 max-w-sm pointer-events-none">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            onClick={() => {
-              if (t.jobId) setSelectedJobId(t.jobId);
-            }}
-            className="pointer-events-auto bg-slate-900 text-white p-4 rounded-xl shadow-2xl border border-slate-700 flex items-start gap-3 cursor-pointer hover:border-blue-500 transition-all transform hover:-translate-y-0.5"
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {connectionState === 'connected' ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-emerald-200 bg-emerald-50 text-[11px] font-semibold text-emerald-700">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span>Live</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-rose-200 bg-rose-50 text-[11px] font-semibold text-rose-700">
+              <span className="w-2 h-2 rounded-full bg-rose-500" />
+              <span>Disconnected</span>
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={fetchMonitoringData}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#DCE4F2] bg-white hover:bg-[#F4F7FC] text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
           >
-            <div className="p-1.5 rounded-lg bg-blue-500/20 text-blue-400 mt-0.5">
-              <Bell size={16} />
-            </div>
-            <div className="flex-1">
-              <div className="flex justify-between items-start">
-                <span className="font-bold text-xs text-white">{t.title}</span>
-                <span className="text-[10px] text-slate-400">{t.timestamp}</span>
-              </div>
-              <p className="text-xs text-slate-300 mt-1">{t.message}</p>
-              {t.jobId && (
-                <span className="text-[10px] text-blue-400 font-semibold mt-1 inline-flex items-center gap-1">
-                  <span>View in timeline</span>
-                  <ExternalLink size={10} />
-                </span>
-              )}
-            </div>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                removeToast(t.id);
-              }}
-              className="text-slate-400 hover:text-white"
-            >
-              <X size={14} />
-            </button>
-          </div>
-        ))}
+            <RefreshCw size={13} className={refreshing ? 'animate-spin text-[#0000AA]' : ''} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
-      {/* ========================================================================= */}
-      {/* PAUSE MODAL                                                               */}
-      {/* ========================================================================= */}
-      {pauseModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-5">
-            <div className="flex justify-between items-center">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-lg bg-amber-100 text-amber-700">
-                  <Pause size={18} />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">Pause Job Execution</h3>
-                  <p className="text-xs text-slate-500">Record reason & stop live execution timer</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setPauseModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="space-y-4 text-xs">
-              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 flex items-center justify-between">
-                <span>Paused by: <strong>{user?.username || 'Current User'}</strong></span>
-                <span className="text-[10px] text-amber-600 font-mono">Server UTC Time</span>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1.5">
-                  Select Reason Category *
-                </label>
-                <select
-                  value={pauseReason}
-                  onChange={(e) => setPauseReason(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-amber-500 font-medium"
-                >
-                  {PAUSE_REASONS.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1.5">
-                  {pauseReason === 'Other' ? (
-                    <span className="text-rose-700 font-bold">Detailed Explanation (Mandatory for 'Other') *</span>
-                  ) : (
-                    <span>Additional Notes / Explanation (Optional)</span>
-                  )}
-                </label>
-                <textarea
-                  value={pauseNotes}
-                  onChange={(e) => setPauseNotes(e.target.value)}
-                  placeholder={pauseReason === 'Other' ? "Please explain the specific reason for pausing (min 5 characters)..." : "e.g. Awaiting revision for busbar drawing from Keyur Shah..."}
-                  rows={3}
-                  className={`w-full p-2.5 bg-slate-50 border rounded-lg text-slate-800 focus:outline-none text-xs ${
-                    pauseReason === 'Other' && !pauseNotes.trim()
-                      ? 'border-rose-300 focus:border-rose-500'
-                      : 'border-slate-200 focus:border-amber-500'
-                  }`}
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1.5">
-                  Expected Resume Time (Optional)
-                </label>
-                <input
-                  type="datetime-local"
-                  value={expectedResumeAt}
-                  onChange={(e) => setExpectedResumeAt(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-amber-500 text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                onClick={() => setPauseModalOpen(false)}
-                className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleConfirmPause}
-                disabled={actionLoading === `pause-${targetJobId}`}
-                className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
-              >
-                <Pause size={14} />
-                <span>Confirm Pause</span>
-              </button>
-            </div>
-          </div>
+      {/* 2. Five Summary Cards (2x2+1 mobile, 5 in a row desktop) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="bg-white rounded-xl border border-[#DCE4F2] px-4 py-3">
+          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Active now</div>
+          <div className="text-xl font-bold text-[#0000AA] mt-0.5">{summary.activeNow}</div>
         </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* HANDOVER MODAL                                                            */}
-      {/* ========================================================================= */}
-      {handoverModalOpen && handoverJob && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 space-y-5">
-            <div className="flex justify-between items-center">
-              <div className="flex items-center gap-2">
-                <div className="p-2.5 rounded-xl bg-indigo-100 text-indigo-700">
-                  <ArrowRightLeft size={20} />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">Worker Shift Handover</h3>
-                  <p className="text-xs text-slate-500">
-                    Job {handoverJob.jobNo} — {handoverJob.panelName || 'Panel'}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setHandoverModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Current Assignment Summary */}
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs flex justify-between items-center">
-              <div>
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Current Assigned Worker</span>
-                <span className="font-bold text-slate-900">
-                  {handoverJob.currentWorkerName || handoverJob.assignedEngineer || 'Unassigned'}
-                </span>
-                <span className="text-slate-500 block text-[11px]">
-                  {handoverJob.currentWorkerPosition || 'Operations Lead'}
-                </span>
-              </div>
-              <div className="text-right">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Session Active Time</span>
-                <span className="font-mono font-bold text-emerald-700">
-                  {formatTime(getJobElapsedSeconds(handoverJob))}
-                </span>
-              </div>
-            </div>
-
-            {/* Handover Form */}
-            <div className="space-y-3.5 text-xs">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">
-                    Transfer To Worker *
-                  </label>
-                  <select
-                    value={toWorker}
-                    onChange={(e) => {
-                      const name = e.target.value;
-                      setToWorker(name);
-                      const found = employeesList.find((emp) => emp.name === name);
-                      if (found) setToWorkerId(found.id);
-                    }}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium focus:outline-none focus:border-indigo-500"
-                  >
-                    {employeesList.length > 0
-                      ? employeesList.map((emp) => (
-                          <option key={emp.id || emp.name} value={emp.name}>
-                            {emp.name} {emp.departments?.length ? `(${emp.departments.join(', ')})` : ''}
-                          </option>
-                        ))
-                      : ALL_DEPARTMENT_USER_OPTIONS.map((name) => (
-                          <option key={name} value={name}>
-                            {name}
-                          </option>
-                        ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">
-                    New Worker Position / Role *
-                  </label>
-                  <select
-                    value={toPosition}
-                    onChange={(e) => setToPosition(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium focus:outline-none focus:border-indigo-500"
-                  >
-                    {WORKER_POSITIONS.map((pos) => (
-                      <option key={pos} value={pos}>
-                        {pos}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Reason for Handover *
-                </label>
-                <select
-                  value={handoverReason}
-                  onChange={(e) => setHandoverReason(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium focus:outline-none focus:border-indigo-500"
-                >
-                  {HANDOVER_REASONS.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Work Completed Summary
-                </label>
-                <input
-                  type="text"
-                  value={handoverWorkSummary}
-                  onChange={(e) => setHandoverWorkSummary(e.target.value)}
-                  placeholder="e.g. Busbar bending complete, ready for control wiring..."
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-indigo-500 text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Handover Notes / Instructions for Next Assignee
-                </label>
-                <textarea
-                  value={handoverNotes}
-                  onChange={(e) => setHandoverNotes(e.target.value)}
-                  placeholder="Key instructions, pending parts, or inspection points..."
-                  rows={2}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-indigo-500 text-xs"
-                />
-              </div>
-
-              {/* Execution State Toggle */}
-              <div className="pt-1">
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={keepRunningOnHandover}
-                    onChange={(e) => setKeepRunningOnHandover(e.target.checked)}
-                    className="h-4 w-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
-                  />
-                  <span className="font-semibold text-slate-800 text-xs">
-                    Keep job running with new worker immediately
-                  </span>
-                </label>
-                <p className="text-[11px] text-slate-400 ml-6">
-                  If unchecked, job status will switch to Paused awaiting the new worker to resume.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                onClick={() => setHandoverModalOpen(false)}
-                className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleConfirmHandover}
-                disabled={actionLoading === `handover-${handoverJob.id}`}
-                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
-              >
-                <ArrowRightLeft size={14} />
-                <span>Confirm Handover</span>
-              </button>
-            </div>
-          </div>
+        <div className="bg-white rounded-xl border border-[#DCE4F2] px-4 py-3">
+          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Waiting to start</div>
+          <div className="text-xl font-bold text-slate-800 mt-0.5">{summary.waitingToStart}</div>
         </div>
-      )}
+        <div className="bg-white rounded-xl border border-[#DCE4F2] px-4 py-3">
+          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Completed today</div>
+          <div className="text-xl font-bold text-emerald-600 mt-0.5">{summary.completedToday}</div>
+        </div>
+        <div className="bg-white rounded-xl border border-[#DCE4F2] px-4 py-3">
+          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">On hold</div>
+          <div className="text-xl font-bold text-amber-600 mt-0.5">{summary.onHold}</div>
+        </div>
+        <div className="bg-rose-50/70 rounded-xl border border-rose-200 px-4 py-3 col-span-2 sm:col-span-1">
+          <div className="text-[11px] font-semibold text-rose-700 uppercase tracking-wider">Overdue</div>
+          <div className="text-xl font-bold text-rose-700 mt-0.5">{summary.overdue}</div>
+        </div>
+      </div>
 
-      {/* Slide-Out History Drawer */}
-      <JobHistoryDrawer
-        jobId={historyJobId}
-        isOpen={historyDrawerOpen}
-        onClose={() => setHistoryDrawerOpen(false)}
-        onOpenHandover={(job) => {
-          setHistoryDrawerOpen(false);
-          openHandoverModal(job);
-        }}
-        onOpenProgress={(job) => {
-          setHistoryDrawerOpen(false);
-          setProgressModalJob(job);
-          setProgressModalOpen(true);
-        }}
-      />
-
-      {/* Job Progress Update Modal */}
-      <JobProgressModal
-        job={progressModalJob}
-        isOpen={progressModalOpen}
-        onClose={() => setProgressModalOpen(false)}
-        onSuccess={() => {
-          fetchAllData(true);
-          addToast('success', 'Progress Saved', `Progress saved for ${progressModalJob?.jobNo || '#' + progressModalJob?.id}`, progressModalJob?.id);
-        }}
-      />
-
-      {/* Slide-Out Day-Wise Formula Timeline Drawer */}
-      {timelineDrawerOpen && timelineDrawerJob && (
-        <div className="fixed inset-0 z-50 flex justify-end">
-          {/* Backdrop */}
-          <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-2xs transition-opacity"
-            onClick={() => setTimelineDrawerOpen(false)}
+      {/* 3. Simple Filters */}
+      <div className="bg-white rounded-xl border border-[#DCE4F2] p-3 flex flex-col lg:flex-row lg:items-center gap-2.5">
+        <div className="relative flex-1 min-w-0">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search by Job, Department, Worker, Panel, or Customer..."
+            className="w-full pl-8 pr-7 h-8.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#0000AA] focus:outline-none"
           />
-          {/* Drawer Panel - Sized so close button and headers are unclipped */}
-          <div className="relative z-10 w-full max-w-3xl sm:max-w-3xl md:max-w-4xl bg-[#f5f6f8] h-full shadow-2xl flex flex-col overflow-hidden border-l border-slate-300 animate-in slide-in-from-right duration-200 rounded-l-xl">
-            {/* Drawer Header Bar */}
-            <div className="px-5 py-3 border-b border-slate-300 flex items-center justify-between bg-slate-100 sticky top-0 z-20 shrink-0">
-              <div className="flex items-center gap-2 pr-2 truncate">
-                <span className="p-1 rounded-[3px] bg-blue-100 text-blue-700 shrink-0">
-                  <Calendar size={15} />
-                </span>
-                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider truncate">
-                  Timeline &amp; Delay Accountability — Job #{timelineDrawerJob.jobNo} ({timelineDrawerJob.panelName || 'Industrial Panel'})
-                </span>
-              </div>
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 lg:flex lg:items-center shrink-0">
+          <select
+            value={deptFilter}
+            onChange={(e) => setDeptFilter(e.target.value)}
+            aria-label="Department"
+            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#0000AA] focus:outline-none cursor-pointer"
+          >
+            {DEPT_OPTIONS.map((opt) => (
+              <option key={opt.key} value={opt.key}>{opt.label}</option>
+            ))}
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Job Status"
+            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#0000AA] focus:outline-none cursor-pointer"
+          >
+            <option value="all">All Statuses</option>
+            <option value="draft">Draft</option>
+            <option value="scheduled">Scheduled</option>
+            <option value="in_progress">In Progress</option>
+            <option value="on_hold">On Hold</option>
+            <option value="overdue">Overdue</option>
+            <option value="completed">Completed</option>
+          </select>
+
+          <select
+            value={timePeriod}
+            onChange={(e) => setTimePeriod(e.target.value)}
+            aria-label="Time Period"
+            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#0000AA] focus:outline-none cursor-pointer"
+          >
+            <option value="shift">Current Shift</option>
+            <option value="today">Today</option>
+            <option value="7d">7 Days</option>
+            <option value="30d">30 Days</option>
+            <option value="all">All Time</option>
+          </select>
+        </div>
+      </div>
+
+      {/* 4. Compact Active Jobs Table (8 Columns) */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                <th className="py-2 px-3">Job</th>
+                <th className="py-2 px-3">Current Department</th>
+                <th className="py-2 px-3">Currently Responsible</th>
+                <th className="py-2 px-3">Previous Worker</th>
+                <th className="py-2 px-3">Handover</th>
+                <th className="py-2 px-3">Status</th>
+                <th className="py-2 px-3">Live Time</th>
+                <th className="py-2 px-3">Progress</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-slate-400">
+                    Loading active jobs...
+                  </td>
+                </tr>
+              ) : paginatedJobs.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-slate-500">
+                    No jobs match the selected filters.
+                  </td>
+                </tr>
+              ) : (
+                paginatedJobs.map((job) => {
+                  const pct = Math.min(100, Math.max(0, Math.round(Number(job.progressPercentage || 0))));
+                  const liveSecs = getLiveElapsed(job);
+
+                  return (
+                    <tr
+                      key={job.id}
+                      onClick={() => openJobDrawer(job)}
+                      className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                    >
+                      <td className="py-2 px-3 max-w-[220px]">
+                        <div className="font-bold text-[#0000AA] truncate">
+                          {cleanJobNo(job.jobNo) || `#${job.id}`}
+                        </div>
+                        <div className="font-semibold text-slate-800 truncate">{job.panelName || 'Untitled Panel'}</div>
+                        <div className="text-[11px] text-slate-500 truncate">{job.clientName || '—'}</div>
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/80">
+                          {job.currentDepartmentLabel}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 max-w-[220px]">
+                        {job.activeAssignments.length > 0 ? (
+                          <div className="space-y-0.5">
+                            {job.activeAssignments.slice(0, 2).map((a, i) => (
+                              <div key={i} className="truncate">
+                                <span className="font-semibold text-slate-800">{a.worker}</span>
+                                <span className="text-[10px] text-slate-500"> · {a.position}</span>
+                              </div>
+                            ))}
+                            <div className="text-[10px] font-semibold text-[#0e6b82]">
+                              {job.executionStateLabel}
+                              {job.activeAssignments.length > 2 ? ` (+${job.activeAssignments.length - 2} more)` : ''}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 font-medium">Unassigned</span>
+                        )}
+                      </td>
+                      <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                        {job.previousWorker}
+                      </td>
+                      <td className="py-2 px-3 max-w-[190px]">
+                        <div className="font-medium text-slate-800 truncate">{job.handoverLabel}</div>
+                        <div className="text-[10px] text-slate-500 truncate">{job.handoverStatus}</div>
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeClass(job.isOverdue ? 'Overdue' : job.status)}`}>
+                          {job.isOverdue ? 'Overdue' : (job.status || 'Draft')}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 font-mono text-slate-800 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock size={12} className={job.isRunning ? 'text-[#3ea9c4]' : 'text-slate-400'} />
+                          {formatDuration(liveSecs)}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap min-w-[100px]">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                            <div className="h-full rounded-full bg-[#3ea9c4]" style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="text-[11px] font-semibold text-slate-700 w-8 text-right">{pct}%</span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className="px-4 py-2 border-t border-slate-200 bg-slate-50/60 flex items-center justify-between text-xs">
+            <span className="text-slate-500">
+              Page <strong className="text-slate-800">{currentPage}</strong> of {totalPages} ({filteredJobs.length} jobs)
+            </span>
+            <div className="flex items-center gap-1.5">
               <button
-                onClick={() => setTimelineDrawerOpen(false)}
-                className="h-7 px-2.5 flex items-center gap-1 text-slate-600 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-300 rounded-[3px] text-xs font-bold transition-colors cursor-pointer shadow-2xs shrink-0"
-                title="Close Drawer"
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="p-1.5 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
               >
-                <X size={14} />
-                <span>Close</span>
+                <ChevronLeft size={14} />
+              </button>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="p-1.5 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronRight size={14} />
               </button>
             </div>
-
-            {/* Drawer Content */}
-            <div className="flex-1 overflow-y-auto p-4 bg-[#f5f6f8]">
-              <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm">
-                <DepartmentTimelineViewer
-                  jobId={timelineDrawerJob.id}
-                  user={user}
-                  onTimelineUpdated={() => fetchAllData(true)}
-                  onClose={() => setTimelineDrawerOpen(false)}
-                />
-              </div>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
+
+      {/* Per-Job Department Timeline Monitor & Work History Drawer */}
+      <ActiveJobTimelineDrawer
+        job={selectedJob}
+        loading={drawerLoading}
+        timelineDetail={timelineDetail}
+        historyEvents={historyEvents}
+        nowMs={nowMs}
+        lastUpdated={lastUpdated}
+        connectionState={connectionState}
+        onClose={() => setSelectedJob(null)}
+      />
     </div>
   );
 }

@@ -9,9 +9,11 @@ import {
 } from 'lucide-react';
 import MarketingTaskModal from './MarketingTaskModal';
 import { isMarketingLead, cleanJobNo } from '../../config/marketingFormConfig';
+import { isKevalUser } from '../../config/authUtils';
 
 export default function MarketingMyTasksPage() {
   const { user } = useAuth();
+  const isKeval = isKevalUser(user);
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -463,13 +465,15 @@ export default function MarketingMyTasksPage() {
                           <Edit3 size={14} />
                         </button>
 
-                        <button
-                          onClick={() => handleDeleteTask(t.id)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                          title="Delete Task"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        {isKeval && (
+                          <button
+                            onClick={() => handleDeleteTask(t.id)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                            title="Delete Task (Keval V Shah only)"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

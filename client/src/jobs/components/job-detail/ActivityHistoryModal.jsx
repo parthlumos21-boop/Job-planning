@@ -7,9 +7,15 @@ export function ActivityEventItem({ evt }) {
     evt.type === 'HANDOVER' ||
     evt.action === 'JOB_HANDED_OVER' ||
     evt.action === 'HANDOVER_SUBMITTED';
+  const isComment =
+    evt.action === 'comment' ||
+    evt.action === 'clarification_comment';
   const actionLabel = isHandover
     ? 'Job Handed Over'
+    : isComment
+    ? (evt.action === 'clarification_comment' ? 'Clarification' : 'Comment')
     : (evt.action || evt.handover_type || 'Updated').replace(/_/g, ' ');
+  const commentVisibility = String(evt.newValue?.visibility || evt.visibility || 'public').toLowerCase();
   const senderName = evt.senderName || evt.updated_by || evt.performed_by || evt.performedBy || '';
   const senderDeptRaw = evt.senderDepartment || evt.fromDepartment || evt.department || '';
   const senderDept = senderDeptRaw
@@ -47,6 +53,15 @@ export function ActivityEventItem({ evt }) {
               {evt.status}
             </span>
           )}
+          {isComment && (
+            <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border shrink-0 ${
+              commentVisibility === 'private'
+                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                : 'bg-[#EEF4FF] text-[#0000AA] border-[#0000AA]/20'
+            }`}>
+              {commentVisibility === 'private' ? 'Private' : 'Public'}
+            </span>
+          )}
         </div>
         <span className="text-slate-400 shrink-0 sm:whitespace-nowrap text-[10px] pl-2.5 sm:pl-0">
           {ts
@@ -68,7 +83,11 @@ export function ActivityEventItem({ evt }) {
         <p className="text-slate-600 pl-2.5 break-words">{detailText}</p>
       )}
       {!isHandover && senderName && (
-        <p className="text-[10px] text-slate-400 pl-2.5">By {senderName}</p>
+        <p className="text-[10px] text-slate-400 pl-2.5">
+          {isComment
+            ? `From ${senderName}${receiverName ? ` → To ${receiverName}` : ''}`
+            : `By ${senderName}`}
+        </p>
       )}
     </li>
   );

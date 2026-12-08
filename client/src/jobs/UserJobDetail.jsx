@@ -13,7 +13,7 @@ import { cleanJobNo, isMarketingUser, isMarketingLead } from '../config/marketin
 import SimpleHandoverModal from './SimpleHandoverModal';
 import ReassignEngineerModal from './modals/ReassignEngineerModal';
 import ReHandoverModal from './modals/ReHandoverModal';
-import { DEPARTMENT_USER_OPTIONS } from './departmentUserOptions';
+import useMasterOptions from '../hooks/useMasterOptions';
 
 const DEPT_PROGRESS_STEPS = [
   { key: 'marketing', label: '1. Marketing' },
@@ -24,6 +24,7 @@ const DEPT_PROGRESS_STEPS = [
 ];
 
 export default function UserJobDetail({ onSwitchToAdmin }) {
+  const { usersByDepartment } = useMasterOptions();
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -266,7 +267,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
         </p>
         <div className="flex items-center justify-center gap-2 pt-2">
           <button
-            onClick={() => navigate('/my-jobs')}
+            onClick={() => navigate('/my-tasks')}
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs"
           >
             <ArrowLeft size={14} /> Back to My Jobs
@@ -310,7 +311,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
   });
 
   // Available users for direct assignment in current department
-  const deptUserCandidates = DEPARTMENT_USER_OPTIONS[currentDeptKey] || [];
+  const deptUserCandidates = usersByDepartment[currentDeptKey] || [];
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-16">
@@ -321,7 +322,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5">
           <button
-            onClick={() => navigate('/my-jobs')}
+            onClick={() => navigate('/my-tasks')}
             className="p-2 hover:bg-slate-100 rounded-xl transition-colors text-slate-500 hover:text-slate-800 shrink-0 mt-0.5"
             title="Back to My Jobs"
           >

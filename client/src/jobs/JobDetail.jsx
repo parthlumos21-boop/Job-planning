@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import {
   Loader2, AlertTriangle, Clock, BarChart3, Zap, History,
-  MessageSquare, ArrowRightLeft, Upload
+  MessageSquare, ArrowRightLeft, Upload, RotateCcw
 } from 'lucide-react';
 import { buildJobProgressData } from './jobProgress';
 import {
@@ -12,6 +12,7 @@ import {
   CorrectionModal, ReleaseModal
 } from './ControlCenterModals';
 import SimpleHandoverModal from './SimpleHandoverModal';
+import ReturnJobModal from './components/ReturnJobModal';
 import DocumentPreviewModal from '../components/DocumentPreviewModal';
 import UserJobDetail from './UserJobDetail';
 import { isMarketingUser } from '../config/marketingFormConfig';
@@ -29,6 +30,7 @@ import ElectricalDesignPanel from './components/job-detail/ElectricalDesignPanel
 import { getDepartmentRegisters } from './components/job-detail/jobDetailConfig';
 import HandoverInfoBar from './components/job-detail/HandoverInfoBar';
 import ActivityHistoryModal, { ActivityEventItem } from './components/job-detail/ActivityHistoryModal';
+import ClarificationCommentsCard from './components/job-detail/ClarificationCommentsCard';
 
 const safeFileName = (name) => String(name || '').replace(/[^a-z0-9]/gi, '_').toLowerCase();
 
@@ -54,6 +56,7 @@ export default function JobDetail() {
     releaseOpen: false
   });
   const [simpleHandoverOpen, setSimpleHandoverOpen] = useState(false);
+  const [returnModalOpen, setReturnModalOpen] = useState(false);
   const [activityModalOpen, setActivityModalOpen] = useState(false);
   const quickUploadRef = useRef(null);
 
@@ -397,6 +400,7 @@ export default function JobDetail() {
       <JobWorkflowTracker
         currentStage={currentStage}
         job={job}
+        activeDepartment={activeDeptKey}
         isAdmin={isAdmin}
         user={user}
         onJobUpdated={handleJobUpdated}
@@ -579,7 +583,7 @@ export default function JobDetail() {
               <Zap size={15} className="text-[#0000AA]" />
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Quick Actions</h3>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setModalState(prev => ({ ...prev, clarificationOpen: true }))}
@@ -607,6 +611,16 @@ export default function JobDetail() {
                 <Upload size={13} />
                 <span className="truncate">{uploadingFile ? 'Uploading...' : 'Upload Doc'}</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setReturnModalOpen(true)}
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-[11px] font-semibold transition-colors cursor-pointer"
+              >
+                <RotateCcw size={13} />
+                <span className="truncate">Return</span>
+              </button>
+
               <input
                 ref={quickUploadRef}
                 type="file"
@@ -650,6 +664,13 @@ export default function JobDetail() {
               </ul>
             )}
           </div>
+
+          {/* Clarification & Comments */}
+          <ClarificationCommentsCard
+            jobId={job?.id || id}
+            activeDeptKey={activeDeptKey}
+            onCommentAdded={fetchTimeline}
+          />
         </aside>
       </div>
 
@@ -703,6 +724,7 @@ export default function JobDetail() {
       {simpleHandoverOpen && job && (
         <SimpleHandoverModal
           job={job}
+          fromDepartment={activeDeptKey}
           isOpen={simpleHandoverOpen}
           onClose={() => setSimpleHandoverOpen(false)}
           onSuccess={(updated) => {
@@ -722,6 +744,17 @@ export default function JobDetail() {
           onClose={() => setPreviewFile(null)}
         />
       )}
+
+      <ReturnJobModal
+        isOpen={returnModalOpen}
+        jobId={job?.id || id}
+        jobNo={job?.jobNo}
+        onClose={() => setReturnModalOpen(false)}
+        onSuccess={async () => {
+          await fetchJob();
+          await fetchTimeline();
+        }}
+      />
 
       <ActivityHistoryModal
         isOpen={activityModalOpen}

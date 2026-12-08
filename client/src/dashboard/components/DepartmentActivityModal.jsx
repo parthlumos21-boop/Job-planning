@@ -49,6 +49,39 @@ export function formatLoggedDuration(act) {
   return '';
 }
 
+export function matchesDepartmentActivity(act, deptKey) {
+  if (!act || !deptKey) return false;
+  if (normalizeDepartment(act.department) === deptKey) return true;
+  const nv = act.newValue && typeof act.newValue === 'object' ? act.newValue : {};
+  const toRaw = nv.toDepartment || nv.to_department || act.toDepartment;
+  return Boolean(toRaw && normalizeDepartment(toRaw) === deptKey);
+}
+
+export function formatActivitySummary(act) {
+  if (!act) return '';
+  const actionKey = String(act.action || '').toUpperCase();
+  const nv = act.newValue && typeof act.newValue === 'object' ? act.newValue : {};
+  const performer = String(nv.senderName || act.performedBy || act.performed_by || act.updated_by || 'System').trim();
+
+  if (actionKey === 'FIELD_UPDATED' && nv.field) {
+    const val = nv.value !== undefined && nv.value !== null && String(nv.value).trim() !== '' ? nv.value : '—';
+    return `${performer} — ${nv.field}: ${val}`;
+  }
+
+  if (actionKey.includes('HAND') || actionKey.includes('RETURN') || actionKey.includes('ACCEPT')) {
+    const receiver = String(nv.receiverName || nv.responsible_engg || nv.responsibleEngineer || '').trim();
+    const toRaw = nv.toDepartment || nv.to_department || act.toDepartment || '';
+    const whoFlow = receiver ? `${performer} → ${receiver}` : performer;
+    const deptFlow = toRaw ? `${act.department || ''} → ${toRaw}` : '';
+    const note = String(act.notes || nv.remarks || nv.note || '').trim();
+    const isGenericNote = note === 'Job successfully handed over to the responsible engineer.';
+    return [whoFlow, deptFlow, !isGenericNote ? note : ''].filter(Boolean).join(' · ');
+  }
+
+  const note = String(act.notes || nv.note || nv.explanation || '').trim();
+  return note ? `${performer} — ${note}` : performer;
+}
+
 export default function DepartmentActivityModal({
   isOpen,
   onClose,
@@ -64,9 +97,9 @@ export default function DepartmentActivityModal({
   const loadFullLog = async () => {
     try {
       setLoading(true);
-      const res = await api.get(`/jobs/activities/all?department=${encodeURIComponent(deptKey)}&limit=100`);
+      const res = await api.get('/jobs/activities/all?limit=250');
       const raw = res.data?.activities || [];
-      setItems(raw.filter((a) => normalizeDepartment(a.department) === deptKey));
+      setItems(raw.filter((a) => matchesDepartmentActivity(a, deptKey)));
     } catch {
       setItems(initialActivities);
     } finally {
@@ -216,8 +249,7 @@ export default function DepartmentActivityModal({
                       )}
                     </div>
                     <p className="text-[11px] text-slate-600 break-words">
-                      <strong className="text-slate-800">{performer}</strong>
-                      {act.notes ? ` — ${act.notes}` : ''}
+                      {formatActivitySummary(act)}
                     </p>
                   </div>
 

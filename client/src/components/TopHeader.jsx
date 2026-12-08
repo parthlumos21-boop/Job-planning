@@ -6,7 +6,7 @@ import {
   PlusCircle, Layers, ArrowRightLeft, Settings, Menu
 } from 'lucide-react';
 import { DEPARTMENT_DASHBOARD_META, resolveDepartmentKey } from '../dashboard/DepartmentDashboard';
-import { isAdminUser } from '../config/authUtils';
+import { isAdminUser, isKevalUser } from '../config/authUtils';
 
 const ROUTE_PAGE_TITLES = {
   '/dashboard': 'Dashboard',
@@ -16,10 +16,7 @@ const ROUTE_PAGE_TITLES = {
   '/search-jobs': 'Search Jobs',
   '/incoming-jobs': 'Incoming Jobs',
   '/my-tasks': 'Active Tasks',
-  '/my-jobs': 'My Assigned Jobs',
   '/admin/users': 'User Management',
-  '/admin/handover': 'Planning Control Center',
-  '/admin/late-jobs': 'Job Late for Users',
   '/admin/formula-rules': 'Formula Rules',
   '/admin/jobs-track': 'Admin Jobs Track',
   '/admin/live-activity': 'Live Activity Stream',
@@ -92,7 +89,7 @@ export default function TopHeader({
   };
 
   return (
-    <header className="relative w-full h-[70px] bg-white border-b border-[#E2E8F0] px-5 sm:px-6 flex items-center justify-between z-30 select-none">
+    <header className="relative w-full h-[64px] bg-white/95 backdrop-blur-xs border-b border-[#DCE4F2] px-4 sm:px-6 flex items-center justify-between z-30 select-none">
       {/* LEFT SIDE — Mobile Menu Button + Dynamic Route Page Title */}
       <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
         {onOpenMobileMenu && (
@@ -199,14 +196,14 @@ export default function TopHeader({
 
               {/* Navigation Menu Items */}
               <div className="space-y-0.5 py-0.5">
-                {/* My Jobs */}
+                {/* Active Tasks */}
                 <button
                   type="button"
-                  onClick={() => handleNavigate('/my-jobs')}
+                  onClick={() => handleNavigate('/my-tasks')}
                   className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13.5px] font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer text-left"
                 >
                   <Layers size={17} className="text-slate-500 shrink-0" strokeWidth={1.8} />
-                  <span>My Jobs</span>
+                  <span>Active Tasks</span>
                 </button>
 
                 {/* Create Job */}
@@ -219,27 +216,8 @@ export default function TopHeader({
                   <span>Create Job</span>
                 </button>
 
-                {/* Planning Control Center (Admin Only) */}
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('/jobs/handover')}
-                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13.5px] font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer text-left"
-                  >
-                    <div className="flex items-center gap-3">
-                      <ArrowRightLeft size={17} className="text-slate-500 shrink-0" strokeWidth={1.8} />
-                      <span>Planning Control Center</span>
-                    </div>
-                    {pendingCount > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
-                        {pendingCount}
-                      </span>
-                    )}
-                  </button>
-                )}
-
-                {/* Users & Settings (Admin Only) */}
-                {isAdmin && (
+                {/* Users & Settings (Keval V Shah Only) */}
+                {isKevalUser(user) && (
                   <button
                     type="button"
                     onClick={() => handleNavigate('/admin/users')}

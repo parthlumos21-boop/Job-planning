@@ -1,12 +1,6 @@
 import React, { useState } from 'react';
 import { DEPARTMENT_PROGRESS, getAssociatedDateField } from '../jobs/jobProgress';
-import {
-  CUSTOMER_NAME_OPTIONS,
-  INDUSTRY_OPTIONS,
-  PANEL_NAME_OPTIONS,
-  PANEL_TYPE_OPTIONS
-} from '../jobs/jobDropdownOptions';
-import { ALL_DEPARTMENT_USER_OPTIONS, DEPARTMENT_USER_OPTIONS } from '../jobs/departmentUserOptions';
+import useMasterOptions from '../hooks/useMasterOptions';
 import api from '../services/api';
 
 const isDateField = (fieldLabel) => /date|submission|received|release|complete|start|end|inspection|dispatch|packing/i.test(fieldLabel) || /^Rev R\d+ PDF$/i.test(fieldLabel);
@@ -19,13 +13,13 @@ const isDepartmentUserField = (field, label) => {
   return field === 'responsibleEnggName' || isPersonField;
 };
 
-const optionsForField = (field, label) => {
-  if (field === 'clientName' || field === 'Customer Name') return CUSTOMER_NAME_OPTIONS;
-  if (field === 'panelName' || field === 'Name of Panel') return PANEL_NAME_OPTIONS;
-  if (field === 'typeOfIndustries' || field === 'Type of Industries') return INDUSTRY_OPTIONS;
-  if (field === 'typeOfPanel') return PANEL_TYPE_OPTIONS;
-  if (field === 'responsibleEnggName' || field === 'Responsible Engg. Name') return DEPARTMENT_USER_OPTIONS.marketing;
-  if (isDepartmentUserField(field, label)) return ALL_DEPARTMENT_USER_OPTIONS;
+const optionsForField = (field, label, masterOptions) => {
+  if (field === 'clientName' || field === 'Customer Name') return masterOptions.customers;
+  if (field === 'panelName' || field === 'Name of Panel') return masterOptions.panels;
+  if (field === 'typeOfIndustries' || field === 'Type of Industries') return masterOptions.industries;
+  if (field === 'typeOfPanel') return masterOptions.panelTypes;
+  if (field === 'responsibleEnggName' || field === 'Responsible Engg. Name') return masterOptions.usersByDepartment.marketing;
+  if (isDepartmentUserField(field, label)) return masterOptions.allUsers;
   return null;
 };
 
@@ -41,6 +35,7 @@ const displayFieldValue = (value, fieldLabel) => {
 };
 
 export default function ExcelTable({ jobs, onJobUpdated, user, hideActions = false, onRowClick, filterDepartments }) {
+  const masterOptions = useMasterOptions();
   const [editingCell, setEditingCell] = useState(null); // { jobId, department, field }
   const [editValue, setEditValue] = useState('');
 
@@ -227,7 +222,7 @@ export default function ExcelTable({ jobs, onJobUpdated, user, hideActions = fal
                       >
                         {isEditing ? (
                           <div className="flex h-full w-full">
-                            {optionsForField(field, label) ? (
+                            {optionsForField(field, label, masterOptions) ? (
                               <select
                                 autoFocus
                                 value={editValue}
@@ -241,7 +236,7 @@ export default function ExcelTable({ jobs, onJobUpdated, user, hideActions = fal
                                 className="w-full h-full p-2 outline-none bg-transparent text-xs"
                               >
                                 <option value="">Select...</option>
-                                {optionsForField(field, label).map(opt => (
+                                {optionsForField(field, label, masterOptions).map(opt => (
                                   <option key={opt} value={opt}>{opt}</option>
                                 ))}
                               </select>

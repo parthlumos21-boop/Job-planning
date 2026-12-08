@@ -1782,7 +1782,7 @@ export default function AdminOversightDashboard() {
                       )}
                     </div>
 
-                    <div className="grid grid-cols-3 gap-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                       <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
                         <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">Original Date</span>
                         <strong className="text-slate-900 text-xs mt-1 block">

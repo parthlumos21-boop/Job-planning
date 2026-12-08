@@ -125,20 +125,15 @@ export default function Layout() {
       : []),
 
     { section: 'MY WORKSPACE' },
-    { to: '/incoming-jobs', label: 'Incoming Jobs', icon: <Inbox size={18} strokeWidth={1.8} /> },
-    { to: '/my-tasks', label: 'Active Tasks', icon: <CheckSquare size={18} strokeWidth={1.8} /> },
-    ...(!isAdmin ? [{ to: `/my-jobs?department=${userDeptKey}`, label: 'My Jobs', icon: <UserCheck size={18} strokeWidth={1.8} /> }] : []),
+    { to: isAdmin ? '/admin/incoming-jobs' : '/incoming-jobs', label: 'Incoming Jobs', icon: <Inbox size={18} strokeWidth={1.8} /> },
+    { to: isAdmin ? '/admin/my-tasks' : '/my-tasks', label: 'Active Tasks', icon: <CheckSquare size={18} strokeWidth={1.8} /> },
   ];
 
   if (isAdmin) {
     navItems.push({ section: 'MANAGEMENT & AUDIT' });
-    navItems.push({ to: '/admin/users', label: 'User Management', icon: <Users size={18} strokeWidth={1.8} /> });
-    navItems.push({ to: '/admin/handover', label: 'Planning Control Center', icon: <ArrowRightLeft size={18} strokeWidth={1.8} />, badge: pendingHandoverCount });
-    navItems.push({ 
-      to: '/admin/late-jobs', 
-      label: 'Job Late for Users', 
-      icon: <ShieldCheck size={18} strokeWidth={1.8} />
-    });
+    if (isKeval) {
+      navItems.push({ to: '/admin/users', label: 'User Management', icon: <Users size={18} strokeWidth={1.8} /> });
+    }
     if (isKeval) {
       navItems.push({ to: '/admin/live-activity', label: 'Live Activity', icon: <History size={18} strokeWidth={1.8} /> });
     }
@@ -164,13 +159,12 @@ export default function Layout() {
     if (path === '/admin/dashboard') {
       return (location.pathname === '/admin/dashboard' || location.pathname === '/') && !currentParams.get('department');
     }
-    if (path === '/admin/late-jobs') return location.pathname === '/admin/late-jobs' || location.pathname === '/admin-oversight' || location.pathname === '/admin/oversight';
     if (path === '/') return location.pathname === '/';
     return location.pathname.startsWith(targetPathname);
   };
 
   return (
-    <div className="min-h-screen flex bg-[#FFFFFF]">
+    <div className="min-h-screen flex bg-[#F4F7FC] overflow-x-hidden">
       <Sidebar
         user={user}
         deptName={deptName}
@@ -182,7 +176,7 @@ export default function Layout() {
         onCloseMobile={() => setIsMobileOpen(false)}
       />
       
-      <main className="relative flex-1 min-w-0 flex flex-col h-screen overflow-hidden bg-[#FFFFFF]">
+      <main className="relative flex-1 min-w-0 flex flex-col h-screen overflow-hidden bg-[#F4F7FC]">
 
         {/* Top Header */}
         <TopHeader
@@ -192,7 +186,7 @@ export default function Layout() {
         />
 
         {/* Page Content */}
-        <div className="relative flex-1 p-4 sm:p-5 md:p-6 overflow-auto z-10 bg-[#FFFFFF]">
+        <div className="relative flex-1 p-3 sm:p-4 md:p-5 overflow-y-auto overflow-x-hidden z-10 bg-[#F4F7FC]">
           <Outlet />
         </div>
       </main>

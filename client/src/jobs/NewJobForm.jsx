@@ -5,23 +5,13 @@ import api from '../services/api';
 import { ArrowLeft, Save, Loader2, Plus, Minus, CheckSquare, X } from 'lucide-react';
 import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
 import { isAdminUser } from '../config/authUtils';
-import {
-  DEPARTMENT_USER_OPTIONS,
-  FABRICATOR_VENDOR_OPTIONS,
-  mergeCanonicalOptions
-} from './departmentUserOptions';
+import { mergeCanonicalOptions } from './departmentUserOptions';
 import SearchableUserSelect from './SearchableUserSelect';
 import SearchableJobSelect from './SearchableJobSelect';
-import {
-  CUSTOMER_NAME_OPTIONS,
-  INDUSTRY_OPTIONS,
-  PANEL_NAME_OPTIONS,
-  PANEL_TYPE_OPTIONS
-} from './jobDropdownOptions';
+import SearchableCreatableSelect from '../components/common/SearchableCreatableSelect';
+import useMasterOptions, { clearMasterOptionsCache } from '../hooks/useMasterOptions';
 import { getAssociatedDateField } from './jobProgress';
 import SimpleHandoverModal from './SimpleHandoverModal';
-const TRANSPORT_OPTIONS = ['Inclusive', 'Exclusive', 'Others'];
-const PACKING_OPTIONS = ['Polythene', 'Crate Wooden', 'Sea Worthy', 'Export', 'Others'];
 
 const FIELD_DEPARTMENT_MAP = {
   marketing: ['Transportation', 'Packing', 'Inspection Call Required', 'Inspection Call date', 'Contact Number', 'Marketing Remarks'],
@@ -279,6 +269,16 @@ const REQUIRED_DEPARTMENT_FIELDS = {
 };
 
 export default function NewJobForm() {
+  const {
+    customers: CUSTOMER_NAME_OPTIONS,
+    panels: PANEL_NAME_OPTIONS,
+    panelTypes: PANEL_TYPE_OPTIONS,
+    industries: INDUSTRY_OPTIONS,
+    fabricators: FABRICATOR_VENDOR_OPTIONS,
+    packingTypes: PACKING_OPTIONS,
+    transports: TRANSPORT_OPTIONS,
+    usersByDepartment: DEPARTMENT_USER_OPTIONS
+  } = useMasterOptions();
   const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -614,6 +614,8 @@ export default function NewJobForm() {
         savedJobId = res.data?.id || res.data?.external_id;
       }
 
+      clearMasterOptionsCache();
+
       if (shouldSubmitHandover && savedJobId) {
         await api.post(`/jobs/${savedJobId}/handover/submit`, {
           targetDepartment: 'planning',
@@ -625,11 +627,11 @@ export default function NewJobForm() {
           },
           notes: 'Submitted for Planning from Job Form'
         });
-        navigate('/jobs/handover');
+        navigate(isAdmin ? '/admin/dashboard' : '/my-tasks');
       } else if (savedJobId) {
-        navigate(`/jobs/${savedJobId}`);
+        navigate(isAdmin ? `/admin/jobs/${savedJobId}` : `/jobs/${savedJobId}`);
       } else {
-        navigate('/my-jobs');
+        navigate(isAdmin ? '/admin/dashboard' : '/my-tasks');
       }
     } catch (err) {
       console.error(err);
@@ -639,11 +641,11 @@ export default function NewJobForm() {
     }
   };
 
-  const inputClass = "mt-1 block w-full h-[38px] rounded-[7px] border-slate-300 text-slate-800 text-[13px] px-3 shadow-2xs border bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors";
-  const selectClass = "mt-1 block w-full h-[38px] rounded-[7px] border-slate-300 text-slate-800 text-[13px] px-3 shadow-2xs border bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors";
-  const textareaClass = "mt-1 block w-full h-[64px] rounded-[7px] border-slate-300 text-slate-800 text-[13px] p-2.5 shadow-2xs border bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors resize-none";
-  const labelClass = "block text-[12px] font-semibold text-slate-700 tracking-tight";
-  const requiredLabelClass = (id) => `block text-[12px] font-semibold tracking-tight ${submitAttempted && missingRequired.has(id) ? 'text-red-700' : 'text-slate-700'}`;
+  const inputClass = "mt-1 block w-full h-8 rounded-[7px] border-slate-300 text-slate-800 text-xs px-2.5 shadow-2xs border bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors";
+  const selectClass = "mt-1 block w-full h-8 rounded-[7px] border-slate-300 text-slate-800 text-xs px-2.5 shadow-2xs border bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors";
+  const textareaClass = "mt-1 block w-full h-14 rounded-[7px] border-slate-300 text-slate-800 text-xs p-2 shadow-2xs border bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors resize-none";
+  const labelClass = "block text-[11px] font-semibold text-slate-700 tracking-tight";
+  const requiredLabelClass = (id) => `block text-[11px] font-semibold tracking-tight ${submitAttempted && missingRequired.has(id) ? 'text-red-700' : 'text-slate-700'}`;
   const isRequiredDeptMissing = (field, aliases = []) => !hasValue(firstValue(deptFields[field], valueByAliases(deptFields, aliases)));
   const requiredDeptLabelClass = (field, aliases = []) => `block text-[12px] font-semibold tracking-tight ${submitAttempted && isRequiredDeptMissing(field, aliases) ? 'text-red-700' : 'text-slate-700'}`;
   const requiredDeptSelectClass = (field, aliases = []) => `${selectClass} ${submitAttempted && isRequiredDeptMissing(field, aliases) ? 'border-red-400 ring-1 ring-red-200' : ''}`;
@@ -731,13 +733,17 @@ export default function NewJobForm() {
       </div>
       <div>
         <label className={canEditCore ? requiredLabelClass('core:panelName') : labelClass}>
-          Panel Name {canEditCore && requiredMark}
+          Panel Name (Name of Panel) {canEditCore && requiredMark}
         </label>
         {canEditCore ? (
-          <select required value={core.panelName} onChange={e => handleCoreChange('panelName', e.target.value)} className={selectClass}>
-            <option value="">Select...</option>
-            {PANEL_NAME_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-          </select>
+          <SearchableCreatableSelect
+            required
+            value={core.panelName}
+            onChange={val => handleCoreChange('panelName', val)}
+            options={PANEL_NAME_OPTIONS}
+            placeholder="Select or type panel name..."
+            className={inputClass}
+          />
         ) : (
           <input type="text" readOnly value={core.panelName || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
         )}
@@ -755,10 +761,14 @@ export default function NewJobForm() {
           Industry Type {canEditCore && requiredMark}
         </label>
         {canEditCore ? (
-          <select required value={core.typeOfIndustries} onChange={e => handleCoreChange('typeOfIndustries', e.target.value)} className={selectClass}>
-            <option value="">Select...</option>
-            {INDUSTRY_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-          </select>
+          <SearchableCreatableSelect
+            required
+            value={core.typeOfIndustries}
+            onChange={val => handleCoreChange('typeOfIndustries', val)}
+            options={INDUSTRY_OPTIONS}
+            placeholder="Select or type industry type..."
+            className={inputClass}
+          />
         ) : (
           <input type="text" readOnly value={core.typeOfIndustries || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
         )}
@@ -774,12 +784,15 @@ export default function NewJobForm() {
         )}
       </div>
       <div>
-        <label className={labelClass}>Customer Name</label>
+        <label className={labelClass}>Customer Name (Client)</label>
         {canEditCore ? (
-          <select value={core.clientName} onChange={e => handleCoreChange('clientName', e.target.value)} className={selectClass}>
-            <option value="">Select...</option>
-            {CUSTOMER_NAME_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-          </select>
+          <SearchableCreatableSelect
+            value={core.clientName}
+            onChange={val => handleCoreChange('clientName', val)}
+            options={CUSTOMER_NAME_OPTIONS}
+            placeholder="Select or enter customer name..."
+            className={inputClass}
+          />
         ) : (
           <input type="text" readOnly value={core.clientName || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
         )}
@@ -787,10 +800,13 @@ export default function NewJobForm() {
       <div>
         <label className={labelClass}>Panel Type</label>
         {canEditCore ? (
-          <select value={core.typeOfPanel} onChange={e => handleCoreChange('typeOfPanel', e.target.value)} className={selectClass}>
-            <option value="">Select...</option>
-            {PANEL_TYPE_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-          </select>
+          <SearchableCreatableSelect
+            value={core.typeOfPanel}
+            onChange={val => handleCoreChange('typeOfPanel', val)}
+            options={PANEL_TYPE_OPTIONS}
+            placeholder="Select or type panel type..."
+            className={inputClass}
+          />
         ) : (
           <input type="text" readOnly value={core.typeOfPanel || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none`} />
         )}
@@ -839,7 +855,7 @@ export default function NewJobForm() {
             />
           </div>
         ) : (
-          <div className="mt-1 flex items-center gap-2 px-3 h-[38px] bg-gray-100 border border-slate-300 rounded-[7px] text-[13px] text-gray-800 font-medium cursor-not-allowed">
+          <div className="mt-1 flex items-center gap-2 px-2.5 h-8 bg-gray-100 border border-slate-300 rounded-[7px] text-xs text-gray-800 font-medium cursor-not-allowed">
             <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
             <span>{core.responsibleEnggName || 'Not Assigned'}</span>
           </div>
@@ -865,14 +881,14 @@ export default function NewJobForm() {
   );
 
   return (
-    <div className="max-w-6xl mx-auto space-y-4 pb-12">
+    <div className="w-full space-y-3 pb-8">
       {/* Header */}
       <div className="flex items-center space-x-3">
         <button onClick={() => navigate('/')} className="text-gray-500 hover:text-gray-700">
           <ArrowLeft size={20} />
         </button>
         <div>
-          <h1 className="text-xl font-bold text-gray-900 capitalize">New Job</h1>
+          <h1 className="text-lg font-bold text-gray-900 capitalize">New Job</h1>
           <p className="text-gray-500 text-xs mt-0.5">Fill all details to initialize a new job for your department</p>
         </div>
       </div>
@@ -920,12 +936,12 @@ export default function NewJobForm() {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-3">
 
         {/* 1. Core Job Details (Shown separately for Admin & non-Marketing users; merged into Marketing card for Marketing users) */}
         {!isUnifiedMarketingUser && (
-        <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-visible">
+          <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50 rounded-t-[9px] flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">Core Job Details</h3>
             <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
               canEditCore ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
@@ -966,16 +982,16 @@ export default function NewJobForm() {
 
         {/* 2. Marketing Department Details */}
         {(isAdmin ? activeFormDept === 'marketing' : isMarketing) && (
-        <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-slate-200 bg-blue-50/70 flex items-center justify-between">
+        <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-visible">
+          <div className="px-4 py-2.5 border-b border-slate-200 bg-blue-50/70 rounded-t-[9px] flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">Marketing Department Details</h3>
             <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white text-[#0000AA] border border-[#0000AA]/20">
               Commercial &amp; Delivery
             </span>
           </div>
-          <div className="p-4 sm:p-5 space-y-4">
-            {isUnifiedMarketingUser && renderCoreFieldsGrid()}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3.5">
+          <div className="p-3.5 sm:p-4 space-y-3">
+            {renderCoreFieldsGrid()}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <label className={labelClass}>Purchase Order Number</label>
               <input value={core.poNo} onChange={e => handleCoreChange('poNo', e.target.value)} className={inputClass} />
@@ -998,17 +1014,23 @@ export default function NewJobForm() {
             </div>
             <div>
               <label className={labelClass}>Transportation Details</label>
-              <select value={deptFields['Transportation'] || ''} onChange={e => handleDeptChange('Transportation', e.target.value)} className={selectClass}>
-                <option value="">Select...</option>
-                {TRANSPORT_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-              </select>
+              <SearchableCreatableSelect
+                value={deptFields['Transportation'] || ''}
+                onChange={val => handleDeptChange('Transportation', val)}
+                options={TRANSPORT_OPTIONS}
+                placeholder="Select or type transportation..."
+                className={inputClass}
+              />
             </div>
             <div>
               <label className={labelClass}>Packing Requirements</label>
-              <select value={deptFields['Packing'] || ''} onChange={e => handleDeptChange('Packing', e.target.value)} className={selectClass}>
-                <option value="">Select...</option>
-                {PACKING_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-              </select>
+              <SearchableCreatableSelect
+                value={deptFields['Packing'] || ''}
+                onChange={val => handleDeptChange('Packing', val)}
+                options={PACKING_OPTIONS}
+                placeholder="Select or type packing..."
+                className={inputClass}
+              />
             </div>
             <div>
               <label className={labelClass}>Inspection Call Required</label>
@@ -1154,7 +1176,7 @@ export default function NewJobForm() {
               </div>
             </div>
 
-            <div className="p-4 sm:p-5 space-y-4">
+            <div className="p-3.5 sm:p-4 space-y-3">
               {['GA', 'SLD', 'BOQ', 'CONTROL'].map(doc => {
                 const revs = docRevisions[doc] || [0];
                 const maxRev = Math.max(...revs, 0);
@@ -1427,7 +1449,7 @@ export default function NewJobForm() {
                 <label className={requiredDeptLabelClass('AS BUILT PREPARED BY ENGINEER (PRODUCTION)', ['As Built Prepared By'])}>AS BUILT PREPARED BY ENGINEER (PRODUCTION) {requiredMark}</label>
                 <select value={deptFields['AS BUILT PREPARED BY ENGINEER (PRODUCTION)'] || deptFields['As Built Prepared By'] || ''} onChange={e => handleDeptChange('AS BUILT PREPARED BY ENGINEER (PRODUCTION)', e.target.value)} className={requiredDeptSelectClass('AS BUILT PREPARED BY ENGINEER (PRODUCTION)', ['As Built Prepared By'])}>
                   <option value="">-- Select --</option>
-                  {mergeCanonicalOptions(DEPARTMENT_USER_OPTIONS.production, ['MEET']).map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                  {DEPARTMENT_USER_OPTIONS.production.map(opt => <option key={opt} value={opt}>{opt}</option>)}
                 </select>
               </div>
               <div>
