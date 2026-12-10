@@ -5,7 +5,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from typing import Any
 from app.db.session import get_db
 from app.api.deps import get_current_user
-from app.models import Job, Client, User, Account, JobFieldOption, DepartmentAssignment, DepartmentActivity, DepartmentTask, JobHandover
+from app.models import Job, Client, User, Account, JobFieldOption, DepartmentAssignment, DepartmentActivity, DepartmentTask, JobHandover, SystemConfig
 from app.schemas import (
     UserPayload, FieldUpdateRequest, StatusUpdateRequest,
     BulkSelectRequest, SingleSelectRequest
@@ -872,6 +872,99 @@ async def get_marketing_dashboard(
         "isLead": is_mkt_lead,
         "recentActivity": activities
     }
+
+
+PROJECT_MASTER_CONFIG_KEY = "project_masters_v1"
+
+
+async def _load_project_masters(db: AsyncSession) -> dict[str, dict]:
+    res = await db.execute(select(SystemConfig).where(SystemConfig.key == PROJECT_MASTER_CONFIG_KEY))
+    cfg = res.scalars().first()
+    if cfg and isinstance(cfg.field_defs, dict):
+        return dict(cfg.field_defs)
+    return {}
+
+
+async def _save_project_masters(db: AsyncSession, masters: dict[str, dict]) -> None:
+    res = await db.execute(select(SystemConfig).where(SystemConfig.key == PROJECT_MASTER_CONFIG_KEY))
+    cfg = res.scalars().first()
+    if not cfg:
+        cfg = SystemConfig(key=PROJECT_MASTER_CONFIG_KEY, departments=[], field_defs=masters)
+        db.add(cfg)
+    else:
+        cfg.field_defs = masters
+        flag_modified(cfg, "field_defs")
+    await db.commit()
+
+
+# GET /api/jobs/projects
+@router.get("/projects")
+async def list_projects(
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user)
+):
+    masters = await _load_project_masters(db)
+    jobs_res = await db.execute(select(Job).order_by(desc(Job.id)))
+    all_jobs = list(jobs_res.scalars().all())
+
+    projects_map: dict[str, dict] = {}
+    for norm_k, meta in masters.items():
+        if isinstance(meta, dict) and meta.get("name"):
+            projects_map[norm_k] = {
+                "name": meta.get("name", ""),
+                "description": meta.get("description", ""),
+                "startDate": meta.get("startDate", ""),
+                "endDate": meta.get("endDate", ""),
+                "status": meta.get("status", "Active"),
+                "jobCount": 0,
+            }
+
+    for j in all_jobs:
+        p_name = (j.project_name or "").strip()
+        if not p_name:
+            continue
+        norm_k = p_name.lower()
+        if norm_k not in projects_map:
+            projects_map[norm_k] = {
+                "name": p_name,
+                "description": "",
+                "startDate": "",
+                "endDate": "",
+                "status": "Active",
+                "jobCount": 0,
+            }
+        projects_map[norm_k]["jobCount"] += 1
+
+    return {"projects": sorted(projects_map.values(), key=lambda p: p["name"].lower())}
+
+
+# POST /api/jobs/projects
+@router.post("/projects")
+async def upsert_project(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user)
+):
+    body = await request.json()
+    name = str(body.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Project Name is required")
+
+    norm_k = name.lower()
+    masters = await _load_project_masters(db)
+    is_edit = bool(body.get("isEdit"))
+    if not is_edit and norm_k in masters:
+        raise HTTPException(status_code=409, detail=f"Project '{name}' already exists.")
+
+    masters[norm_k] = {
+        "name": name,
+        "description": str(body.get("description") or "").strip(),
+        "startDate": str(body.get("startDate") or "").strip(),
+        "endDate": str(body.get("endDate") or "").strip(),
+        "status": str(body.get("status") or "Active").strip() or "Active",
+    }
+    await _save_project_masters(db, masters)
+    return {"ok": True, "project": masters[norm_k]}
 
 
 # POST /api/jobs

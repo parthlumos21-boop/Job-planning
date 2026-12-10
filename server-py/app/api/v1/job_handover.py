@@ -2971,22 +2971,22 @@ async def get_department_my_tasks(
         user_name_needle = (user.name or user.username or "").strip().lower()
         if req_dept:
             req_dept_norm = normalize_dept_key(req_dept)
+            allowed_depts = [req_dept_norm] if (not user_depts or req_dept_norm in user_depts) else user_depts
             stmt = stmt.where(
                 or_(
-                    DepartmentTask.department == req_dept,
-                    DepartmentTask.department == req_dept_norm,
-                    func.lower(DepartmentTask.department).like(f"%{req_dept_norm}%"),
-                    func.lower(func.coalesce(DepartmentTask.assigned_user_name, "")).like(f"%{user_name_needle}%")
+                    *(func.lower(DepartmentTask.department).like(f"%{d}%") for d in allowed_depts)
                 )
             )
         elif user_depts:
-            dept_conds = [
-                func.lower(DepartmentTask.department).like(f"%{d}%")
-                for d in user_depts
-            ]
-            if user_name_needle:
-                dept_conds.append(func.lower(func.coalesce(DepartmentTask.assigned_user_name, "")).like(f"%{user_name_needle}%"))
-            stmt = stmt.where(or_(*dept_conds))
+            stmt = stmt.where(
+                or_(
+                    *(func.lower(DepartmentTask.department).like(f"%{d}%") for d in user_depts)
+                )
+            )
+        elif user_name_needle:
+            stmt = stmt.where(
+                func.lower(func.coalesce(DepartmentTask.assigned_user_name, "")).like(f"%{user_name_needle}%")
+            )
 
     if status and status.lower() != "all":
         stmt = stmt.where(DepartmentTask.status == status)
@@ -3036,7 +3036,7 @@ async def get_department_my_tasks(
             "responsibleEngineer": j.responsible_engg_name or ""
         })
 
-    return {"tasks": tasks, "total": len(tasks), "department": allowed_dept or "all"}
+    return {"tasks": tasks, "total": len(tasks), "department": req_dept or (user_depts[0] if not is_admin and user_depts else "all")}
 
 # POST /api/jobs/{id}/workflow/handover
 @router.post("/{id}/workflow/handover")

@@ -343,20 +343,20 @@ export default function SearchJobsSection({
             </div>
 
             {/* Desktop Table View (lg+) */}
-            <div className="hidden lg:block overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+            <div className="hidden lg:block overflow-x-hidden">
+              <table className="w-full table-fixed text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
-                    <th className="py-3 px-3.5 whitespace-nowrap text-slate-400 font-bold w-12 text-center">No</th>
-                    <th className="py-3 px-3.5 whitespace-nowrap">Job Number</th>
-                    <th className="py-3 px-3.5 whitespace-nowrap">Project Name</th>
-                    <th className="py-3 px-3.5 whitespace-nowrap">Customer</th>
-                    <th className="py-3 px-3.5 whitespace-nowrap">Panel Name</th>
-                    <th className="py-3 px-3.5 whitespace-nowrap">Engineer</th>
-                    <th className="py-3 px-3.5 whitespace-nowrap">Expected Date</th>
-                    <th className="py-3 px-3.5 whitespace-nowrap">Status</th>
-                    <th className="py-3 px-3.5 whitespace-nowrap">Next Action</th>
-                    <th className="py-3 px-3.5 text-right whitespace-nowrap">View</th>
+                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10.5px]">
+                    <th className="py-2.5 px-2 text-slate-400 font-bold w-[4%] text-center">No</th>
+                    <th className="py-2.5 px-2 w-[8%]">Job No</th>
+                    <th className="py-2.5 px-2 w-[11%]">Project Name</th>
+                    <th className="py-2.5 px-2 w-[12%]">Customer</th>
+                    <th className="py-2.5 px-2 w-[13%]">Panel Name</th>
+                    <th className="py-2.5 px-2 w-[12%]">Engineer</th>
+                    <th className="py-2.5 px-2 w-[9%]">Exp. Date</th>
+                    <th className="py-2.5 px-2 w-[10%]">Status</th>
+                    <th className="py-2.5 px-2 w-[10%]">Next Action</th>
+                    <th className="py-2.5 px-2 text-right w-[11%]">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -370,45 +370,46 @@ export default function SearchJobsSection({
                         onClick={() => navigate(isAdmin ? `/admin/jobs/${job.id}` : `/jobs/${job.id}`)}
                         className="hover:bg-blue-50/40 transition-colors cursor-pointer"
                       >
-                        <td className="py-3 px-3.5 whitespace-nowrap font-mono text-slate-400 text-xs text-center font-medium">
+                        <td className="py-2.5 px-2 font-mono text-slate-400 text-xs text-center font-medium">
                           {(currentPage - 1) * ITEMS_PER_PAGE + idx + 1}
                         </td>
-                        <td className="py-3 px-3.5 whitespace-nowrap font-black text-[#0000AA] hover:text-[#000088] text-xs">
+                        <td className="py-2.5 px-2 font-black text-[#0000AA] hover:text-[#000088] text-xs truncate overflow-hidden" title={cleanJobNo(job.jobNo)}>
                           {cleanJobNo(job.jobNo)}
                         </td>
-                        <td className="py-3 px-3.5 text-slate-700 max-w-[170px] truncate" title={job.projectName}>
+                        <td className="py-2.5 px-2 text-slate-700 truncate overflow-hidden" title={job.projectName}>
                           {job.projectName || '—'}
                         </td>
-                        <td className="py-3 px-3.5 font-bold text-slate-900 max-w-[170px] truncate" title={job.clientName}>
+                        <td className="py-2.5 px-2 font-bold text-slate-900 truncate overflow-hidden" title={job.clientName}>
                           {job.clientName || 'General Client'}
                         </td>
-                        <td className="py-3 px-3.5 font-semibold text-slate-800 max-w-[170px] truncate" title={job.panelName}>
+                        <td className="py-2.5 px-2 font-semibold text-slate-800 truncate overflow-hidden" title={job.panelName}>
                           {job.panelName || 'Standard Panel'}
                         </td>
-                        <td className="py-3 px-3.5 whitespace-nowrap text-slate-700 font-medium">
+                        <td className="py-2.5 px-2 text-slate-700 font-medium truncate overflow-hidden" title={job.responsibleEnggName || 'Not Assigned'}>
                           {job.responsibleEnggName ? (
-                            <span className="inline-flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                              {job.responsibleEnggName}
+                            <span className="inline-flex items-center gap-1 max-w-full">
+                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0"></span>
+                              <span className="truncate">{job.responsibleEnggName}</span>
                             </span>
                           ) : (
                             <span className="text-slate-400 italic">Not Assigned</span>
                           )}
                         </td>
-                        <td className="py-3 px-3.5 text-slate-900 font-bold whitespace-nowrap">
+                        <td className="py-2.5 px-2 text-slate-900 font-bold truncate overflow-hidden" title={formattedExpDate}>
                           {formattedExpDate}
                         </td>
-                        <td className="py-3 px-3.5 whitespace-nowrap">
-                          <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black ${statusPill.cls}`}>
-                            <StatusIcon size={11} /> {statusPill.label}
+                        <td className="py-2.5 px-2 overflow-hidden">
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black max-w-full truncate ${statusPill.cls}`}>
+                            <StatusIcon size={11} className="shrink-0" />
+                            <span className="truncate">{statusPill.label}</span>
                           </span>
                         </td>
-                        <td className="py-3 px-3.5 whitespace-nowrap">
-                          <span className={`px-2.5 py-1 rounded-lg border font-bold text-xs inline-flex items-center gap-1 ${nextAction.badge}`}>
-                            {nextAction.label}
+                        <td className="py-2.5 px-2 overflow-hidden">
+                          <span className={`px-2 py-0.5 rounded-lg border font-bold text-[11px] inline-flex items-center gap-1 max-w-full truncate ${nextAction.badge}`} title={nextAction.label}>
+                            <span className="truncate">{nextAction.label}</span>
                           </span>
                         </td>
-                        <td className="py-3 px-3.5 text-right whitespace-nowrap">
+                        <td className="py-2.5 px-2 text-right whitespace-nowrap relative z-10">
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <button
                               onClick={(e) => {

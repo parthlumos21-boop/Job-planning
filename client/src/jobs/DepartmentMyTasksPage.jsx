@@ -9,6 +9,7 @@ import MyTasksTopBar from './components/my-tasks/MyTasksTopBar';
 import MyTasksEffortStrip from './components/my-tasks/MyTasksEffortStrip';
 import MyTaskCard from './components/my-tasks/MyTaskCard';
 import MyTaskProgressModal from './components/my-tasks/MyTaskProgressModal';
+import IncomingJobsPage from './IncomingJobsPage';
 
 export default function DepartmentMyTasksPage() {
   const { user } = useAuth();
@@ -35,7 +36,20 @@ export default function DepartmentMyTasksPage() {
     user?.role === 'admin' ||
     user?.role === 'executive' ||
     user?.username?.toLowerCase() === 'keval v shah';
-  const effectiveDept = selectedDept || 'all';
+  const primaryUserDept = useMemo(() => {
+    if (isAdmin) return 'all';
+    const raw = Array.isArray(user?.departments) && user.departments.length > 0
+      ? String(user.departments[0] || '').trim().toLowerCase()
+      : '';
+    if (!raw) return 'all';
+    if (raw.includes('mech')) return 'mechanical';
+    if (raw.includes('elect') || raw.includes('design')) return 'design';
+    if (raw.includes('purch') || raw.includes('proc')) return 'purchase';
+    if (raw.includes('prod') || raw.includes('qc') || raw.includes('disp')) return 'production';
+    if (raw.includes('market')) return 'marketing';
+    return raw;
+  }, [isAdmin, user?.departments]);
+  const effectiveDept = isAdmin ? (selectedDept || 'all') : primaryUserDept;
   const todayStr = new Date().toISOString().split('T')[0];
 
   const fetchTasks = async () => {
@@ -264,6 +278,11 @@ export default function DepartmentMyTasksPage() {
 
       {/* 2. Slim Effort Summary Strip */}
       <MyTasksEffortStrip effortSummary={effortSummary} filterCounts={filterCounts} />
+
+      {/* 2B. Incoming Jobs (Login-wise Pending Handovers) */}
+      <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 sm:p-5">
+        <IncomingJobsPage />
+      </div>
 
       {/* 3. Department Tasks Section (hidden in All view when 0 tasks) */}
       {(viewMode === 'tasks' || (viewMode === 'all' && (loading || filteredTasks.length > 0))) && (

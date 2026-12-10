@@ -1,9 +1,25 @@
 import { useEffect, useState, useCallback } from 'react';
 import api from '../services/api';
+import { EXCEL_PANEL_OPTIONS } from '../config/excelPanelOptions';
+
+function mergeUniqueStrings(primary = [], secondary = []) {
+  const seen = new Set();
+  const result = [];
+  for (const raw of [...primary, ...secondary]) {
+    const val = String(raw || '').trim();
+    if (!val) continue;
+    const key = val.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(val);
+    }
+  }
+  return result;
+}
 
 const EMPTY_OPTIONS = {
   customers: [],
-  panels: [],
+  panels: EXCEL_PANEL_OPTIONS,
   panelTypes: [],
   industries: [],
   fabricators: [],
@@ -45,7 +61,7 @@ export default function useMasterOptions() {
       const data = await inFlightPromise;
       const normalized = {
         customers: Array.isArray(data.customers) ? data.customers : [],
-        panels: Array.isArray(data.panels) ? data.panels : [],
+        panels: mergeUniqueStrings(Array.isArray(data.panels) ? data.panels : [], EXCEL_PANEL_OPTIONS),
         panelTypes: Array.isArray(data.panelTypes) ? data.panelTypes : [],
         industries: Array.isArray(data.industries) ? data.industries : [],
         fabricators: Array.isArray(data.fabricators) ? data.fabricators : [],

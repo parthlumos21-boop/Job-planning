@@ -16,7 +16,6 @@ import AdminOversightDashboard from './dashboard/AdminOversightDashboard';
 import LiveActivityDashboard from './dashboard/LiveActivityDashboard';
 import SearchJobsPage from './jobs/SearchJobsPage';
 import DepartmentMyTasksPage from './jobs/DepartmentMyTasksPage';
-import IncomingJobsPage from './jobs/IncomingJobsPage';
 import UserManagementPage from './users/UserManagementPage';
 import FormulaRulesPage from './pages/FormulaRulesPage';
 import AdminJobsTrackPage from './pages/AdminJobsTrackPage';
@@ -59,7 +58,7 @@ function App() {
 
             {/* User & Shared Routes */}
             <Route path="dashboard" element={<Dashboard />} />
-            <Route path="incoming-jobs" element={<IncomingJobsPage />} />
+            <Route path="incoming-jobs" element={<Navigate to="/my-tasks" replace />} />
             <Route path="my-tasks" element={<DepartmentMyTasksPage />} />
             <Route path="my-jobs" element={<Navigate to="/my-tasks" replace />} />
             <Route path="jobs" element={<JobsRoute />} />
@@ -70,7 +69,7 @@ function App() {
 
             {/* Canonical Admin Routes (/admin/*) */}
             <Route path="admin/dashboard" element={<AdminOnlyRoute><Dashboard /></AdminOnlyRoute>} />
-            <Route path="admin/incoming-jobs" element={<AdminOnlyRoute><IncomingJobsPage /></AdminOnlyRoute>} />
+            <Route path="admin/incoming-jobs" element={<AdminOnlyRoute><Navigate to="/admin/my-tasks" replace /></AdminOnlyRoute>} />
             <Route path="admin/my-tasks" element={<AdminOnlyRoute><DepartmentMyTasksPage /></AdminOnlyRoute>} />
             <Route path="admin/jobs" element={<AdminOnlyRoute><JobsRoute /></AdminOnlyRoute>} />
             <Route path="admin/jobs/:id" element={<AdminOnlyRoute><JobDetail /></AdminOnlyRoute>} />

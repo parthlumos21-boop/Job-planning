@@ -125,7 +125,6 @@ export default function Layout() {
       : []),
 
     { section: 'MY WORKSPACE' },
-    { to: isAdmin ? '/admin/incoming-jobs' : '/incoming-jobs', label: 'Incoming Jobs', icon: <Inbox size={18} strokeWidth={1.8} /> },
     { to: isAdmin ? '/admin/my-tasks' : '/my-tasks', label: 'Active Tasks', icon: <CheckSquare size={18} strokeWidth={1.8} /> },
   ];
 

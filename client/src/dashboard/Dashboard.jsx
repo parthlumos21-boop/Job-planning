@@ -17,6 +17,7 @@ import { isMarketingUser } from '../config/marketingFormConfig';
 import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
 import MarketingJobDashboard from './MarketingJobDashboard';
 import DepartmentDashboard, { resolveDepartmentKey } from './DepartmentDashboard';
+import ProjectJobPlanningView from './components/job-planning/ProjectJobPlanningView';
 
 const TRACKED_DEPTS = TRACKED_DEPARTMENTS.map((d) => d.key);
 
@@ -305,6 +306,9 @@ export default function Dashboard() {
 
       {/* Job Workflow Roadmap */}
       <WorkflowRoadmap jobs={jobs} stats={stats} />
+
+      {/* Project Job Planning (Clean Tree + Planning Details + Planning List) */}
+      <ProjectJobPlanningView jobs={jobs} isAdmin={isAdmin} onRefresh={fetchData} />
 
       {/* Main Content Grid: Jobs Register + Live Activity & Quick Reports */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
