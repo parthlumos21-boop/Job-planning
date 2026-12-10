@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FolderKanban, Briefcase, CalendarCheck2, Clock, Plus } from 'lucide-react';
-import { getProjectName, deriveJobPlanStatus } from './jobPlanningUtils';
+import { Plus } from 'lucide-react';
 import ProjectJobTree from './ProjectJobTree';
 import JobPlanningDetailsPanel from './JobPlanningDetailsPanel';
 import JobPlanningListTable from './JobPlanningListTable';
 import NewJobPlanModal from './NewJobPlanModal';
 import AddJobsToProjectModal from './AddJobsToProjectModal';
+import JobDetailsModal from './JobDetailsModal';
 
 export default function ProjectJobPlanningView({ jobs = [], isAdmin = false, onRefresh }) {
   const navigate = useNavigate();
@@ -14,26 +14,7 @@ export default function ProjectJobPlanningView({ jobs = [], isAdmin = false, onR
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [editingJob, setEditingJob] = useState(null);
   const [addJobsProject, setAddJobsProject] = useState('');
-
-  const summary = useMemo(() => {
-    const projectSet = new Set();
-    let plannedCount = 0;
-    let inProgressCount = 0;
-
-    jobs.forEach((job) => {
-      projectSet.add(getProjectName(job));
-      const st = deriveJobPlanStatus(job);
-      if (st === 'Planned') plannedCount += 1;
-      if (st === 'In Progress') inProgressCount += 1;
-    });
-
-    return {
-      totalProjects: projectSet.size,
-      totalJobs: jobs.length,
-      plannedJobs: plannedCount,
-      inProgressJobs: inProgressCount
-    };
-  }, [jobs]);
+  const [detailJob, setDetailJob] = useState(null);
 
   const activeSelectedJob = useMemo(() => {
     if (!selectedJob) return null;
@@ -41,8 +22,7 @@ export default function ProjectJobPlanningView({ jobs = [], isAdmin = false, onR
   }, [jobs, selectedJob]);
 
   const handleViewDetails = (job) => {
-    const dept = encodeURIComponent((job.currentDepartment || job.targetDepartment || 'marketing').toLowerCase());
-    navigate(isAdmin ? `/admin/jobs/${job.id}?department=${dept}` : `/jobs/${job.id}?department=${dept}`);
+    setDetailJob(job);
   };
 
   const handleEditPlan = (job) => {
@@ -66,64 +46,10 @@ export default function ProjectJobPlanningView({ jobs = [], isAdmin = false, onR
             <Plus size={14} />
             <span>New Job</span>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setEditingJob(null);
-              setPlanModalOpen(true);
-            }}
-            className="h-8 px-3.5 rounded-lg bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus size={14} />
-            <span>New Job Plan</span>
-          </button>
         </div>
       </div>
 
-      {/* 2. Project Overview (4 Compact Cards) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-semibold text-slate-500 block">Total Projects</span>
-            <span className="text-xl font-bold text-slate-900 mt-0.5 block">{summary.totalProjects}</span>
-          </div>
-          <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center">
-            <FolderKanban size={16} />
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-semibold text-slate-500 block">Total Jobs</span>
-            <span className="text-xl font-bold text-slate-900 mt-0.5 block">{summary.totalJobs}</span>
-          </div>
-          <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#0000AA] flex items-center justify-center">
-            <Briefcase size={16} />
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-semibold text-slate-500 block">Planned Jobs</span>
-            <span className="text-xl font-bold text-slate-900 mt-0.5 block">{summary.plannedJobs}</span>
-          </div>
-          <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center">
-            <CalendarCheck2 size={16} />
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-semibold text-slate-500 block">In Progress Jobs</span>
-            <span className="text-xl font-bold text-[#0000AA] mt-0.5 block">{summary.inProgressJobs}</span>
-          </div>
-          <div className="w-8 h-8 rounded-lg bg-[#EEF4FF] text-[#0000AA] flex items-center justify-center">
-            <Clock size={16} />
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Main Two-Column Layout */}
+      {/* 2. Main Two-Column Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         <div className="lg:col-span-5 min-w-0">
           <ProjectJobTree
@@ -171,6 +97,18 @@ export default function ProjectJobPlanningView({ jobs = [], isAdmin = false, onR
         projectName={addJobsProject}
         existingJobs={jobs}
         onSaved={onRefresh}
+      />
+
+      {/* 7. Job Details Pop-Up */}
+      <JobDetailsModal
+        isOpen={Boolean(detailJob)}
+        onClose={() => setDetailJob(null)}
+        job={detailJob}
+        onOpenFullPage={(j) => {
+          const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || 'marketing').toLowerCase());
+          setDetailJob(null);
+          navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
+        }}
       />
     </div>
   );

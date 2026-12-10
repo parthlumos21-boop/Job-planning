@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { X, Briefcase, ExternalLink } from 'lucide-react';
 import { getJobPlanningMeta, getPlanStatusBadgeClass } from './jobPlanningUtils';
 
@@ -13,6 +13,15 @@ function InfoItem({ label, value }) {
 }
 
 export default function JobDetailsModal({ isOpen, onClose, job = null, onOpenFullPage }) {
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !job) return null;
 
   const meta = getJobPlanningMeta(job);
@@ -22,8 +31,17 @@ export default function JobDetailsModal({ isOpen, onClose, job = null, onOpenFul
   );
 
   return (
-    <div className="fixed inset-0 z-[105] bg-slate-900/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Job Details: ${meta.jobNo}`}
+      onClick={onClose}
+      className="fixed inset-0 z-[999] bg-slate-900/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden"
+      >
         <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Briefcase size={16} className="text-[#0000AA] shrink-0" />
