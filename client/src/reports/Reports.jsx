@@ -5,6 +5,7 @@ import api from '../services/api';
 import ExcelTable from '../components/ExcelTable';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import OverdueAnalyticsCharts from './OverdueAnalyticsCharts';
 
 const DEPARTMENTS = [
   { key: 'marketing', name: 'Marketing', color: 'bg-yellow-500', colorText: 'text-yellow-700' },
@@ -17,7 +18,7 @@ const DEPARTMENTS = [
 const REPORT_DEPARTMENTS = [
   { key: 'marketing', name: 'Marketing', color: 'bg-red-300', colorText: 'text-red-800', rgb: [252, 165, 165] },
   { key: 'design', name: 'Design - Electrical', color: 'bg-purple-300', colorText: 'text-purple-800', rgb: [216, 180, 254] },
-  { key: 'mechanical', name: 'Design - Mechanical', color: 'bg-blue-300', colorText: 'text-blue-800', rgb: [147, 197, 253] },
+  { key: 'mechanical', name: 'Design - Mechanical', color: 'bg-blue-300', colorText: 'text-red-800', rgb: [147, 197, 253] },
   { key: 'purchase', name: 'Procurement', color: 'bg-green-300', colorText: 'text-green-800', rgb: [134, 239, 172] },
   { key: 'production', name: 'Production & QC', color: 'bg-cyan-300', colorText: 'text-cyan-800', rgb: [103, 232, 249] },
   { key: 'dispatch', name: 'Dispatch', color: 'bg-cyan-300', colorText: 'text-cyan-800', rgb: [103, 232, 249] },
@@ -263,12 +264,12 @@ export default function Reports() {
               <button
                 onClick={() => downloadExcel('')}
                 disabled={!!downloading}
-                className="flex items-center space-x-3 p-4 rounded-lg border-2 border-gray-200 hover:border-blue-300 hover:bg-blue-50 transition-all text-left"
+                className="flex items-center space-x-3 p-4 rounded-lg border-2 border-gray-200 hover:border-red-300 hover:bg-red-50 transition-all text-left"
               >
                 {downloading === 'excel-all' ? (
-                  <Loader2 className="animate-spin text-blue-600" size={24} />
+                  <Loader2 className="animate-spin text-[#C8102E]" size={24} />
                 ) : (
-                  <FileSpreadsheet size={24} className="text-blue-600" />
+                  <FileSpreadsheet size={24} className="text-[#C8102E]" />
                 )}
                 <div>
                   <div className="font-medium text-gray-900">All Departments</div>
@@ -281,10 +282,10 @@ export default function Reports() {
                 key={dept.key}
                 onClick={() => downloadExcel(dept.key)}
                 disabled={!!downloading}
-                className="flex items-center space-x-3 p-4 rounded-lg border-2 border-gray-200 hover:border-blue-300 hover:bg-blue-50 transition-all text-left"
+                className="flex items-center space-x-3 p-4 rounded-lg border-2 border-gray-200 hover:border-red-300 hover:bg-red-50 transition-all text-left"
               >
                 {downloading === `excel-${dept.key}` ? (
-                  <Loader2 className="animate-spin text-blue-600" size={24} />
+                  <Loader2 className="animate-spin text-[#C8102E]" size={24} />
                 ) : (
                   <div className={`w-6 h-6 rounded ${dept.color}`} />
                 )}
@@ -326,7 +327,14 @@ export default function Reports() {
           </div>
         </div>
       </div>
-      
+
+      <div className="pt-2">
+        <h2 className="text-lg font-bold text-slate-900 mb-3">
+          Overdue &amp; Department Timeline Analytics
+        </h2>
+        <OverdueAnalyticsCharts isAdmin={isAdmin} />
+      </div>
+
     </div>
   );
 }

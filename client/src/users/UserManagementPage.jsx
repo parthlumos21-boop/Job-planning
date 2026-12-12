@@ -1,7 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { isKevalUser } from '../config/authUtils';
+import { normalizeDepartmentKey } from '../config/workflowConfig';
 import {
   Users, UserPlus, Search, X, CheckCircle2, AlertCircle,
   Eye, EyeOff, Loader2, Check, Pencil, Trash2, Mail
@@ -13,11 +15,24 @@ export default function UserManagementPage() {
   const { user: currentUser } = useAuth();
   const canManageUsers = isKevalUser(currentUser);
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const [usersList, setUsersList] = useState([]);
   const [departmentsList, setDepartmentsList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [deptFilter, setDeptFilter] = useState('all');
+  const rawDeptParam = searchParams.get('department');
+  const deptFilter = rawDeptParam ? normalizeDepartmentKey(rawDeptParam) : 'all';
+
+  const setDeptFilter = (nextDept) => {
+    const clean = !nextDept || nextDept === 'all' ? 'all' : normalizeDepartmentKey(nextDept);
+    const next = new URLSearchParams(searchParams);
+    if (clean === 'all') {
+      next.delete('department');
+    } else {
+      next.set('department', clean);
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   // Password visibility map: { [uniqueKey]: boolean }
   const [showPasswordMap, setShowPasswordMap] = useState({});
@@ -86,15 +101,15 @@ export default function UserManagementPage() {
   // Department counts
   const deptUserCounts = useMemo(() => {
     const counts = { total: usersList.length };
-    AVAILABLE_DEPTS_OPTIONS.forEach(d => { counts[d.key] = 0; });
+    AVAILABLE_DEPTS_OPTIONS.forEach(d => { counts[normalizeDepartmentKey(d.key)] = 0; });
     usersList.forEach(u => {
       (u.departments || []).forEach(dept => {
-        const clean = dept.toLowerCase();
+        const clean = normalizeDepartmentKey(dept);
         if (counts[clean] !== undefined) counts[clean]++;
       });
     });
     return counts;
-  }, [usersList]);
+  }, [usersList, AVAILABLE_DEPTS_OPTIONS]);
 
   // Filtered users
   const filteredUsers = useMemo(() => {
@@ -109,10 +124,12 @@ export default function UserManagementPage() {
           const dk = String(d || '').toLowerCase();
           return dk.includes(q) || (DEPT_DISPLAY_NAMES[dk] || '').toLowerCase().includes(q);
         });
-      const deptMatch = deptFilter === 'all' || (u.departments || []).some(d => d.toLowerCase() === deptFilter.toLowerCase());
+      const deptMatch =
+        deptFilter === 'all' ||
+        (u.departments || []).some(d => normalizeDepartmentKey(d) === deptFilter);
       return nameMatch && deptMatch;
     });
-  }, [usersList, searchTerm, deptFilter]);
+  }, [usersList, searchTerm, deptFilter, DEPT_DISPLAY_NAMES]);
 
   // Reset to page 1 whenever filters change
   useEffect(() => {
@@ -300,7 +317,7 @@ export default function UserManagementPage() {
       {/* Header Banner */}
       <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-[#0000AA] shadow-2xs shrink-0">
+          <div className="w-11 h-11 rounded-xl bg-red-50 border border-red-200 flex items-center justify-center text-[#C8102E] shadow-2xs shrink-0">
             <Users size={22} />
           </div>
           <div>
@@ -317,7 +334,7 @@ export default function UserManagementPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               onClick={handleOpenCreate}
-              className="inline-flex items-center gap-2 bg-[#0000AA] hover:bg-[#000088] text-white font-semibold px-4 py-2 rounded-[7px] text-xs shadow-xs hover:shadow transition-all shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-2 bg-[#C8102E] hover:bg-[#9E0B22] text-white font-semibold px-4 py-2 rounded-[7px] text-xs shadow-xs hover:shadow transition-all shrink-0 cursor-pointer"
             >
               <UserPlus size={15} />
               <span>+ Add User to Job Planning</span>
@@ -360,7 +377,7 @@ export default function UserManagementPage() {
             placeholder="Search by name, @username, or department..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full h-[36px] pl-9 pr-8 text-xs bg-white border border-slate-300 rounded-[7px] focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] font-medium text-slate-800"
+            className="w-full h-[36px] pl-9 pr-8 text-xs bg-white border border-slate-300 rounded-[7px] focus:outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E] font-medium text-slate-800"
           />
           {searchTerm && (
             <button
@@ -383,26 +400,29 @@ export default function UserManagementPage() {
           >
             All ({deptUserCounts.total})
           </button>
-          {AVAILABLE_DEPTS_OPTIONS.map(d => (
-            <button
-              key={d.key}
-              onClick={() => setDeptFilter(d.key)}
-              className={`px-2.5 py-1.5 rounded-[7px] text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
-                deptFilter === d.key
-                  ? 'bg-[#0000AA] text-white shadow-2xs'
-                  : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              {d.tabLabel || d.label} ({deptUserCounts[d.key] || 0})
-            </button>
-          ))}
+          {AVAILABLE_DEPTS_OPTIONS.map(d => {
+            const normKey = normalizeDepartmentKey(d.key);
+            return (
+              <button
+                key={d.key}
+                onClick={() => setDeptFilter(normKey)}
+                className={`px-2.5 py-1.5 rounded-[7px] text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
+                  deptFilter === normKey
+                    ? 'bg-[#C8102E] text-white shadow-2xs'
+                    : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {d.tabLabel || d.label} ({deptUserCounts[normKey] || 0})
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {/* Responsive Cards Grid */}
       {loading ? (
         <div className="bg-white rounded-[9px] border border-slate-200 p-12 text-center text-slate-400 text-xs flex items-center justify-center gap-2">
-          <Loader2 size={16} className="animate-spin text-[#0000AA]" />
+          <Loader2 size={16} className="animate-spin text-[#C8102E]" />
           <span>Loading Job Planning team members...</span>
         </div>
       ) : paginatedUsers.length > 0 ? (
@@ -421,12 +441,12 @@ export default function UserManagementPage() {
             return (
               <div
                 key={safeKey}
-                className="bg-white rounded-[9px] border border-slate-200 p-4 shadow-2xs hover:shadow-xs hover:border-[#0000AA]/50 transition-all flex flex-col justify-between"
+                className="bg-white rounded-[9px] border border-slate-200 p-4 shadow-2xs hover:shadow-xs hover:border-[#C8102E]/50 transition-all flex flex-col justify-between"
               >
                 <div>
                   {/* Top: Avatar, Name, @username */}
                   <div className="flex items-center gap-3 mb-3">
-                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#0000AA] to-indigo-800 text-white flex items-center justify-center font-bold text-sm shadow-2xs shrink-0">
+                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#C8102E] to-[#9E0B22] text-white flex items-center justify-center font-bold text-sm shadow-2xs shrink-0">
                       {initial}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -437,7 +457,7 @@ export default function UserManagementPage() {
                         @{user.username || user.name}
                       </p>
                       {user.email && (
-                        <p className="text-[11px] text-[#0000AA] font-medium truncate inline-flex items-center gap-1 max-w-full" title={user.email}>
+                        <p className="text-[11px] text-[#C8102E] font-medium truncate inline-flex items-center gap-1 max-w-full" title={user.email}>
                           <Mail size={10} className="shrink-0" />
                           <span className="truncate">{user.email}</span>
                         </p>
@@ -475,7 +495,7 @@ export default function UserManagementPage() {
                       <button
                         type="button"
                         onClick={() => togglePassword(user.uniqueKey)}
-                        className="p-1 text-slate-400 hover:text-[#0000AA] rounded hover:bg-blue-50 transition-colors cursor-pointer shrink-0"
+                        className="p-1 text-slate-400 hover:text-[#C8102E] rounded hover:bg-red-50 transition-colors cursor-pointer shrink-0"
                         title={isRevealed ? "Hide password" : "Show real password from PostgreSQL"}
                       >
                         {isRevealed ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -499,7 +519,7 @@ export default function UserManagementPage() {
                       <button
                         type="button"
                         onClick={() => handleOpenEdit(user)}
-                        className="p-1.5 text-slate-400 hover:text-[#0000AA] hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                        className="p-1.5 text-slate-400 hover:text-[#C8102E] hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                         title={`Edit ${user.name}`}
                       >
                         <Pencil size={15} />
@@ -541,7 +561,7 @@ export default function UserManagementPage() {
                 onClick={() => setCurrentPage(pageNum)}
                 className={`min-w-[32px] h-[32px] px-2 rounded-[7px] font-semibold text-xs transition-colors cursor-pointer ${
                   currentPage === pageNum
-                    ? 'bg-[#0000AA] text-white shadow-2xs'
+                    ? 'bg-[#C8102E] text-white shadow-2xs'
                     : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50'
                 }`}
               >
@@ -567,7 +587,7 @@ export default function UserManagementPage() {
           <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-150">
             <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="p-1.5 rounded-lg bg-[#0000AA] text-white">
+                <div className="p-1.5 rounded-lg bg-[#C8102E] text-white">
                   {editingUserId ? <Pencil size={16} /> : <UserPlus size={16} />}
                 </div>
                 <div>
@@ -601,7 +621,7 @@ export default function UserManagementPage() {
                   placeholder="e.g. Ramesh Patel"
                   value={newUserName}
                   onChange={(e) => setNewUserName(e.target.value)}
-                  className="w-full h-[38px] px-3 rounded-[7px] border border-slate-300 text-xs font-semibold text-slate-800 outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA]"
+                  className="w-full h-[38px] px-3 rounded-[7px] border border-slate-300 text-xs font-semibold text-slate-800 outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E]"
                 />
               </div>
 
@@ -614,7 +634,7 @@ export default function UserManagementPage() {
                   placeholder="e.g. jay@swatiswitchgears.com"
                   value={newUserEmail}
                   onChange={(e) => setNewUserEmail(e.target.value)}
-                  className="w-full h-[38px] px-3 rounded-[7px] border border-slate-300 text-xs font-medium text-slate-800 outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA]"
+                  className="w-full h-[38px] px-3 rounded-[7px] border border-slate-300 text-xs font-medium text-slate-800 outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E]"
                 />
               </div>
 
@@ -637,7 +657,7 @@ export default function UserManagementPage() {
                               setNewUserDepts(prev => prev.filter(d => d !== dept.key));
                             }
                           }}
-                          className="rounded border-slate-300 text-[#0000AA] focus:ring-[#0000AA]"
+                          className="rounded border-slate-300 text-[#C8102E] focus:ring-[#C8102E]"
                         />
                         <span>{dept.label}</span>
                       </label>
@@ -654,7 +674,7 @@ export default function UserManagementPage() {
                   <select
                     value={newUserRole}
                     onChange={(e) => setNewUserRole(e.target.value)}
-                    className="w-full h-[38px] px-3 rounded-[7px] border border-slate-300 text-xs font-semibold text-slate-800 outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] bg-white cursor-pointer"
+                    className="w-full h-[38px] px-3 rounded-[7px] border border-slate-300 text-xs font-semibold text-slate-800 outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E] bg-white cursor-pointer"
                   >
                     <option value="user">User</option>
                     <option value="admin">Administrator</option>
@@ -672,7 +692,7 @@ export default function UserManagementPage() {
                       required
                       value={newUserPassword}
                       onChange={(e) => setNewUserPassword(e.target.value)}
-                      className="w-full h-[38px] pl-3 pr-8 rounded-[7px] border border-slate-300 text-xs font-semibold text-slate-800 outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] font-mono"
+                      className="w-full h-[38px] pl-3 pr-8 rounded-[7px] border border-slate-300 text-xs font-semibold text-slate-800 outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E] font-mono"
                     />
                     <button
                       type="button"
@@ -696,7 +716,7 @@ export default function UserManagementPage() {
                 <button
                   type="submit"
                   disabled={submittingUser}
-                  className="px-5 py-2 bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-semibold rounded-[7px] shadow-xs disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer"
+                  className="px-5 py-2 bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-semibold rounded-[7px] shadow-xs disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer"
                 >
                   {submittingUser ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
                   <span>{submittingUser ? 'Saving...' : (editingUserId ? 'Save Changes' : 'Add User')}</span>

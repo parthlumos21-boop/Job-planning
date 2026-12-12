@@ -220,7 +220,7 @@ export default function ProjectMasterModal({
   };
 
   const inputCls =
-    'mt-1 w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:border-[#0000AA] focus:outline-none';
+    'mt-1 w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:border-[#C8102E] focus:outline-none';
   const labelCls = 'block text-[11px] font-semibold text-slate-600';
   const reqMark = <span className="text-rose-500">*</span>;
 
@@ -231,7 +231,7 @@ export default function ProjectMasterModal({
       } max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden`}>
         <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <FolderPlus size={16} className="text-[#0000AA]" />
+            <FolderPlus size={16} className="text-[#C8102E]" />
             <h2 className="text-sm font-bold text-slate-900">
               {initialProject ? `Edit Project: ${initialProject.name}` : 'Create New Project (Project Master)'}
             </h2>
@@ -308,7 +308,7 @@ export default function ProjectMasterModal({
                   value={form.projectDescription}
                   onChange={(e) => setField('projectDescription', e.target.value)}
                   placeholder="Brief project scope..."
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0000AA] focus:outline-none"
+                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#C8102E] focus:outline-none"
                 />
               </div>
             </div>
@@ -558,7 +558,7 @@ export default function ProjectMasterModal({
                   value={form.deliveryAddress}
                   onChange={(e) => setField('deliveryAddress', e.target.value)}
                   placeholder="Enter delivery address..."
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0000AA] focus:outline-none"
+                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#C8102E] focus:outline-none"
                 />
               </div>
               <div className="md:col-span-2">
@@ -568,7 +568,7 @@ export default function ProjectMasterModal({
                   value={form.marketingRemarks}
                   onChange={(e) => setField('marketingRemarks', e.target.value)}
                   placeholder="Enter marketing remarks..."
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0000AA] focus:outline-none"
+                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#C8102E] focus:outline-none"
                 />
               </div>
             </div>
@@ -587,7 +587,7 @@ export default function ProjectMasterModal({
             <button
               type="submit"
               disabled={saving}
-              className="h-8 px-4 rounded-md bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="h-8 px-4 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
               <span>{saving ? 'Saving...' : 'Save Project'}</span>

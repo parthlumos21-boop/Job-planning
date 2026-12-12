@@ -78,7 +78,7 @@ const getJobRowMeta = (job) => {
     ? { label: 'Returned', cls: 'bg-amber-100 text-amber-800', Icon: AlertTriangle }
     : isHandedOver
     ? { label: 'In Review', cls: 'bg-indigo-100 text-indigo-800', Icon: ArrowRightLeft }
-    : { label: 'In Progress', cls: 'bg-blue-100 text-blue-800', Icon: Clock };
+    : { label: 'In Progress', cls: 'bg-red-100 text-red-800', Icon: Clock };
 
   return {
     formattedExpDate,
@@ -172,7 +172,7 @@ export default function SearchJobsSection({
           <h2 className="text-base font-bold text-slate-900 tracking-tight">
             Jobs Register
           </h2>
-          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/15">
+          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/15">
             {jobs.length}
           </span>
         </div>
@@ -180,8 +180,8 @@ export default function SearchJobsSection({
         {/* Search Input & Compact Department Filter */}
         <div className="flex flex-wrap items-center gap-2">
           {isAdmin ? (
-            <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#F0F0FF] border border-[#0000AA]/20 rounded-full text-[11.5px] font-medium text-slate-800 shrink-0">
-              <Filter size={12} className="text-[#0000AA] shrink-0" />
+            <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#F8FAFC] border border-[#C8102E]/20 rounded-full text-[11.5px] font-medium text-slate-800 shrink-0">
+              <Filter size={12} className="text-[#C8102E] shrink-0" />
               <select
                 value={selectedDept}
                 onChange={(e) => onDeptChange && onDeptChange(e.target.value)}
@@ -196,7 +196,7 @@ export default function SearchJobsSection({
             </div>
           ) : (
             userDeptName && (
-              <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#F0F0FF] text-[#0000AA] rounded-full text-[11.5px] font-semibold border border-[#0000AA]/20 shrink-0">
+              <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#F8FAFC] text-[#C8102E] rounded-full text-[11.5px] font-semibold border border-[#C8102E]/20 shrink-0">
                 <Building2 size={12} />
                 <span>{userDeptName}</span>
               </div>
@@ -211,7 +211,7 @@ export default function SearchJobsSection({
               placeholder="Search jobs, customer..."
               value={inputVal}
               onChange={(e) => setInputVal(e.target.value)}
-              className="w-full pl-8 pr-7 h-8 bg-slate-50 border border-slate-200/90 rounded-full text-[11.5px] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] transition-all font-medium text-slate-800 placeholder-slate-400"
+              className="w-full pl-8 pr-7 h-8 bg-slate-50 border border-slate-200/90 rounded-full text-[11.5px] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E] transition-all font-medium text-slate-800 placeholder-slate-400"
             />
             {inputVal && (
               <button
@@ -229,7 +229,7 @@ export default function SearchJobsSection({
       {inputVal && (
         <div className="flex items-center justify-between pb-1">
           <span className="text-xs text-slate-500 font-medium">
-            Showing results matching: <strong className="text-[#0000AA] font-bold">"{inputVal}"</strong>
+            Showing results matching: <strong className="text-[#C8102E] font-bold">"{inputVal}"</strong>
           </span>
           <span className="text-xs text-slate-400">
             Found <strong>{jobs.length}</strong> matching records
@@ -241,12 +241,12 @@ export default function SearchJobsSection({
       <div className="border border-slate-200 rounded-xl overflow-hidden">
         {loading ? (
           <div className="py-20 text-center text-slate-400 text-sm">
-            <RefreshCw size={26} className="animate-spin mx-auto mb-2 text-[#0000AA]" />
+            <RefreshCw size={26} className="animate-spin mx-auto mb-2 text-[#C8102E]" />
             Loading job records...
           </div>
         ) : jobs.length === 0 ? (
           <div className="py-16 px-4 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-[#0000AA]/5 text-[#0000AA] flex items-center justify-center mx-auto mb-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#C8102E]/5 text-[#C8102E] flex items-center justify-center mx-auto mb-3">
               <Search size={22} />
             </div>
             <p className="text-sm font-bold text-slate-800">
@@ -255,7 +255,7 @@ export default function SearchJobsSection({
             {inputVal && (
               <button
                 onClick={handleClear}
-                className="mt-4 px-4 py-2 bg-[#0000AA]/5 text-[#0000AA] hover:bg-[#0000AA]/15 rounded-[7px] text-xs font-bold transition-all cursor-pointer"
+                className="mt-4 px-4 py-2 bg-[#C8102E]/5 text-[#C8102E] hover:bg-[#C8102E]/15 rounded-[7px] text-xs font-bold transition-all cursor-pointer"
               >
                 Clear Search
               </button>
@@ -273,11 +273,11 @@ export default function SearchJobsSection({
                   <div
                     key={job.id}
                     onClick={() => navigate(isAdmin ? `/admin/jobs/${job.id}` : `/jobs/${job.id}`)}
-                    className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 hover:border-[#0000AA]/50 shadow-2xs transition-all cursor-pointer"
+                    className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 hover:border-[#C8102E]/50 shadow-2xs transition-all cursor-pointer"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="font-mono text-sm font-black text-[#0000AA]">
+                        <span className="font-mono text-sm font-black text-[#C8102E]">
                           {cleanJobNo(job.jobNo)}
                         </span>
                         <p className="text-xs font-bold text-slate-900 truncate mt-0.5" title={job.projectName}>
@@ -319,7 +319,7 @@ export default function SearchJobsSection({
                             e.stopPropagation();
                             navigate(isAdmin ? `/admin/jobs/${job.id}` : `/jobs/${job.id}`);
                           }}
-                          className="px-2.5 py-1 rounded-md bg-[#0000AA] hover:bg-[#000088] text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Eye size={11} />
                           <span>View</span>
@@ -368,12 +368,12 @@ export default function SearchJobsSection({
                       <tr
                         key={job.id}
                         onClick={() => navigate(isAdmin ? `/admin/jobs/${job.id}` : `/jobs/${job.id}`)}
-                        className="hover:bg-blue-50/40 transition-colors cursor-pointer"
+                        className="hover:bg-red-50/40 transition-colors cursor-pointer"
                       >
                         <td className="py-2.5 px-2 font-mono text-slate-400 text-xs text-center font-medium">
                           {(currentPage - 1) * ITEMS_PER_PAGE + idx + 1}
                         </td>
-                        <td className="py-2.5 px-2 font-black text-[#0000AA] hover:text-[#000088] text-xs truncate overflow-hidden" title={cleanJobNo(job.jobNo)}>
+                        <td className="py-2.5 px-2 font-black text-[#C8102E] hover:text-[#9E0B22] text-xs truncate overflow-hidden" title={cleanJobNo(job.jobNo)}>
                           {cleanJobNo(job.jobNo)}
                         </td>
                         <td className="py-2.5 px-2 text-slate-700 truncate overflow-hidden" title={job.projectName}>
@@ -388,7 +388,7 @@ export default function SearchJobsSection({
                         <td className="py-2.5 px-2 text-slate-700 font-medium truncate overflow-hidden" title={job.responsibleEnggName || 'Not Assigned'}>
                           {job.responsibleEnggName ? (
                             <span className="inline-flex items-center gap-1 max-w-full">
-                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0"></span>
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#C8102E] shrink-0"></span>
                               <span className="truncate">{job.responsibleEnggName}</span>
                             </span>
                           ) : (
@@ -416,7 +416,7 @@ export default function SearchJobsSection({
                                 e.stopPropagation();
                                 navigate(isAdmin ? `/admin/jobs/${job.id}` : `/jobs/${job.id}`);
                               }}
-                              className="px-3 py-1 rounded-[7px] bg-[#0000AA] hover:bg-[#000088] text-white font-bold transition-all text-xs shadow-2xs hover:shadow-xs inline-flex items-center gap-1 cursor-pointer"
+                              className="px-3 py-1 rounded-[7px] bg-[#C8102E] hover:bg-[#9E0B22] text-white font-bold transition-all text-xs shadow-2xs hover:shadow-xs inline-flex items-center gap-1 cursor-pointer"
                               title="View Full Job Detail"
                             >
                               <Eye size={12} />
@@ -484,7 +484,7 @@ export default function SearchJobsSection({
                         onClick={() => setCurrentPage(p)}
                         className={`w-7 h-7 rounded-[7px] font-black transition-all cursor-pointer ${
                           currentPage === p
-                            ? 'bg-[#0000AA] text-white shadow-xs'
+                            ? 'bg-[#C8102E] text-white shadow-xs'
                             : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                         }`}
                       >

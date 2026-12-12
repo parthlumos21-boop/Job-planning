@@ -12,7 +12,7 @@ import ProjectDetailsModal from '../dashboard/components/job-planning/ProjectDet
 import JobDetailsModal from '../dashboard/components/job-planning/JobDetailsModal';
 import AddJobsToProjectModal from '../dashboard/components/job-planning/AddJobsToProjectModal';
 import { getProjectName, deriveJobPlanStatus } from '../dashboard/components/job-planning/jobPlanningUtils';
-import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
+import { TRACKED_DEPARTMENTS, getNextTargetCompletionLabel } from '../config/workflowConfig';
 import { isAdminUser } from '../config/authUtils';
 import { mergeCanonicalOptions } from './departmentUserOptions';
 import SearchableUserSelect from './SearchableUserSelect';
@@ -340,7 +340,18 @@ export default function NewJobForm() {
   const isMarketingOrAdmin = isAdmin || isMarketing;
   const canEditCore = isMarketingOrAdmin;
   const isUnifiedMarketingUser = isMarketing && !isAdmin;
+  const showMarketingSelection = isAdmin ? activeFormDept === 'marketing' : isMarketing;
   const showAllForms = isAdmin;
+  const appliedUrlJobIdRef = useRef(false);
+  const handleJobSelectRef = useRef(null);
+
+  useEffect(() => {
+    const urlJobId = searchParams.get('jobId');
+    if (!id && urlJobId && !appliedUrlJobIdRef.current && jobs.length > 0) {
+      appliedUrlJobIdRef.current = true;
+      handleJobSelectRef.current?.(urlJobId);
+    }
+  }, [id, searchParams, jobs]);
 
   useEffect(() => {
     if (isAdmin && (location.pathname === '/jobs/new' || location.pathname.startsWith('/jobs/edit/'))) {
@@ -391,6 +402,7 @@ export default function NewJobForm() {
             setMyTask({
               estimatedEffortHours: job.fields.myTask.estimatedEffortHours || '',
               taskStartDate: job.fields.myTask.taskStartDate || new Date().toISOString().split('T')[0],
+              taskEndDate: job.fields.myTask.taskEndDate || '',
               taskTargetCompletionDate: job.fields.myTask.taskTargetCompletionDate || ''
             });
           }
@@ -477,19 +489,31 @@ export default function NewJobForm() {
     return () => { active = false; };
   }, [id]);
 
-  // My Task Planning State (Regular Department Users)
+  // My Task Planning State (Regular Department Users & Admin)
   const [myTask, setMyTask] = useState({
     estimatedEffortHours: '',
     taskStartDate: new Date().toISOString().split('T')[0],
+    taskEndDate: '',
     taskTargetCompletionDate: ''
   });
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [taskModalDraft, setTaskModalDraft] = useState({
     estimatedEffortHours: '',
     taskStartDate: new Date().toISOString().split('T')[0],
+    taskEndDate: '',
     taskTargetCompletionDate: ''
   });
   const [taskModalError, setTaskModalError] = useState('');
+  const [isTaskConfigured, setIsTaskConfigured] = useState(Boolean(id));
+
+  useEffect(() => {
+    if (!isTaskModalOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setIsTaskModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isTaskModalOpen]);
 
   const handleAddDocRevision = (docType) => {
     const currentList = docRevisions[docType] || [0];
@@ -655,6 +679,13 @@ export default function NewJobForm() {
   const handleSubmit = async (e, shouldSubmitHandover = false) => {
     if (e && e.preventDefault) e.preventDefault();
     if (submittingRef.current || saving) return;
+    if (!id && !isTaskConfigured) {
+      setError('Please complete Planning / Task first before creating a job.');
+      setTaskModalError('');
+      setTaskModalDraft({ ...myTask });
+      setIsTaskModalOpen(true);
+      return;
+    }
     setSubmitAttempted(true);
     setError('');
     if (!validateRequiredFields()) return;
@@ -693,7 +724,7 @@ export default function NewJobForm() {
           date: new Date().toISOString().split('T')[0],
           targetDepartment,
           allDepartmentsData,
-          myTask: (myTask.estimatedEffortHours || myTask.taskTargetCompletionDate) ? myTask : undefined
+          myTask: (myTask.taskStartDate || myTask.taskEndDate || myTask.taskTargetCompletionDate || myTask.estimatedEffortHours) ? myTask : undefined
         };
 
         if (jobNoList.length > 1) {
@@ -739,9 +770,9 @@ export default function NewJobForm() {
     }
   };
 
-  const inputClass = "mt-1 block w-full h-8 rounded-[7px] border-slate-300 text-slate-800 text-xs px-2.5 shadow-2xs border bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors";
-  const selectClass = "mt-1 block w-full h-8 rounded-[7px] border-slate-300 text-slate-800 text-xs px-2.5 shadow-2xs border bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors";
-  const textareaClass = "mt-1 block w-full h-14 rounded-[7px] border-slate-300 text-slate-800 text-xs p-2 shadow-2xs border bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors resize-none";
+  const inputClass = "mt-1 block w-full h-8 rounded-[7px] border-slate-300 text-slate-800 text-xs px-2.5 shadow-2xs border bg-white focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E] transition-colors";
+  const selectClass = "mt-1 block w-full h-8 rounded-[7px] border-slate-300 text-slate-800 text-xs px-2.5 shadow-2xs border bg-white focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E] transition-colors";
+  const textareaClass = "mt-1 block w-full h-14 rounded-[7px] border-slate-300 text-slate-800 text-xs p-2 shadow-2xs border bg-white focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E] transition-colors resize-none";
   const labelClass = "block text-[11px] font-semibold text-slate-700 tracking-tight";
   const requiredLabelClass = (id) => `block text-[11px] font-semibold tracking-tight ${submitAttempted && missingRequired.has(id) ? 'text-red-700' : 'text-slate-700'}`;
   const isRequiredDeptMissing = (field, aliases = []) => !hasValue(firstValue(deptFields[field], valueByAliases(deptFields, aliases)));
@@ -806,6 +837,7 @@ export default function NewJobForm() {
         setMyTask({
           estimatedEffortHours: job.fields.myTask.estimatedEffortHours || '',
           taskStartDate: job.fields.myTask.taskStartDate || new Date().toISOString().split('T')[0],
+          taskEndDate: job.fields.myTask.taskEndDate || '',
           taskTargetCompletionDate: job.fields.myTask.taskTargetCompletionDate || ''
         });
       }
@@ -816,8 +848,9 @@ export default function NewJobForm() {
       setLoading(false);
     }
   };
+  handleJobSelectRef.current = handleJobSelect;
 
-  const renderCoreFieldsGrid = () => (
+  const renderCoreFieldsGrid = (extraFields = null) => (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 [&>*]:min-w-0">
       <div>
         <label className={canEditCore ? requiredLabelClass('core:jobNo') : labelClass}>
@@ -983,6 +1016,7 @@ export default function NewJobForm() {
           <input type="text" readOnly value={core.dataGivenToDesign || '—'} className={`${inputClass} bg-gray-100 text-gray-800 cursor-not-allowed outline-none`} />
         )}
       </div>
+      {extraFields}
     </div>
   );
 
@@ -1016,21 +1050,23 @@ export default function NewJobForm() {
               One Project Name &rarr; Multiple Job Numbers &rarr; Individual Department Details &amp; Job Planning
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedJobId('');
-                setCore(buildDefaultCore());
-                setDeptFields(buildDefaultDeptFields());
-                setCurrentJob(null);
-              }}
-              className="h-8 px-3 rounded-lg border border-[#0000AA]/30 bg-[#F0F0FF] hover:bg-[#E4E4FF] text-[#0000AA] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus size={13} />
-              <span>Add New Job</span>
-            </button>
-          </div>
+          {showMarketingSelection && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedJobId('');
+                  setCore(buildDefaultCore());
+                  setDeptFields(buildDefaultDeptFields());
+                  setCurrentJob(null);
+                }}
+                className="h-8 px-3 rounded-lg border border-[#C8102E]/30 bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[#C8102E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus size={13} />
+                <span>Add New Job</span>
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -1047,9 +1083,9 @@ export default function NewJobForm() {
             });
             const cards = [
               { label: 'Total Projects', value: projSet.size, Icon: FolderKanban, cls: 'bg-slate-100 text-slate-700' },
-              { label: 'Total Jobs', value: list.length, Icon: Briefcase, cls: 'bg-blue-50 text-[#0000AA]' },
+              { label: 'Total Jobs', value: list.length, Icon: Briefcase, cls: 'bg-red-50 text-[#C8102E]' },
               { label: 'Planned Jobs', value: planned, Icon: CalendarCheck2, cls: 'bg-slate-100 text-slate-700' },
-              { label: 'In Progress Jobs', value: inProg, Icon: Clock, cls: 'bg-[#EEF4FF] text-[#0000AA]' }
+              { label: 'In Progress Jobs', value: inProg, Icon: Clock, cls: 'bg-[#F1F5F9] text-[#C8102E]' }
             ];
             return cards.map(({ label, value, Icon, cls }) => (
               <div key={label} className="rounded-lg border border-slate-200/80 bg-slate-50/50 px-3 py-2.5 flex items-center justify-between">
@@ -1082,7 +1118,8 @@ export default function NewJobForm() {
         </div>
       )}
 
-      {/* Existing Project Master & Job Selection Card (Before Form, Controlled by Checkbox Toggle) */}
+      {/* Existing Project Master & Job Selection Card (Marketing Only) */}
+      {showMarketingSelection && (
       <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-visible relative z-30">
         <div className={`px-4 py-2.5 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
           showExistingProjectSelection ? 'border-b border-slate-200 rounded-t-[9px]' : 'rounded-[9px]'
@@ -1092,7 +1129,7 @@ export default function NewJobForm() {
               type="checkbox"
               checked={showExistingProjectSelection}
               onChange={(e) => setShowExistingProjectSelection(e.target.checked)}
-              className="mt-0.5 sm:mt-0 w-4 h-4 rounded border-slate-300 text-[#0000AA] focus:ring-[#0000AA] cursor-pointer"
+              className="mt-0.5 sm:mt-0 w-4 h-4 rounded border-slate-300 text-[#C8102E] focus:ring-[#C8102E] cursor-pointer"
             />
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-slate-800 block">
@@ -1107,7 +1144,7 @@ export default function NewJobForm() {
             <button
               type="button"
               onClick={() => setShowPlanningModal(true)}
-              className="h-7 px-2.5 rounded-md border border-[#0000AA]/30 bg-[#F0F0FF] hover:bg-[#E4E4FF] text-[#0000AA] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+              className="h-7 px-2.5 rounded-md border border-[#C8102E]/30 bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[#C8102E] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
             >
               <FolderKanban size={12} />
               <span>Project Planning</span>
@@ -1122,7 +1159,7 @@ export default function NewJobForm() {
                   setCurrentJob(null);
                   setShowExistingProjectSelection(false);
                 }}
-                className="text-[11px] text-[#0000AA] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
+                className="text-[11px] text-[#C8102E] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
               >
                 + Switch to Create New Job (Blank)
               </button>
@@ -1145,7 +1182,7 @@ export default function NewJobForm() {
                       key={proj.name}
                       className={`w-full rounded-lg border p-3 flex flex-col justify-between gap-2.5 transition-colors ${
                         isActiveProj
-                          ? 'border-[#0000AA] bg-[#F0F0FF]/60 ring-1 ring-[#0000AA]/30'
+                          ? 'border-[#C8102E] bg-[#F8FAFC]/60 ring-1 ring-[#C8102E]/30'
                           : 'border-slate-200 bg-slate-50/70'
                       }`}
                     >
@@ -1171,7 +1208,7 @@ export default function NewJobForm() {
                             setModalSelectedJob(childJobs[0] || null);
                             setShowPlanningModal(true);
                           }}
-                          className="flex-1 min-w-[96px] h-7 px-2.5 rounded bg-[#0000AA] hover:bg-[#000088] text-white text-[11px] font-bold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                          className="flex-1 min-w-[96px] h-7 px-2.5 rounded bg-[#C8102E] hover:bg-[#9E0B22] text-white text-[11px] font-bold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
                         >
                           Add Job
                         </button>
@@ -1202,6 +1239,7 @@ export default function NewJobForm() {
           </div>
         )}
       </div>
+      )}
 
       <form ref={formTopRef} onSubmit={handleSubmit} className="space-y-4">
 
@@ -1211,7 +1249,7 @@ export default function NewJobForm() {
           <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50 rounded-t-[9px] flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">Core Job Details</h3>
             <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-              canEditCore ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
+              canEditCore ? 'bg-red-50 text-[#9E0B22] border border-red-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
             }`}>
               {canEditCore ? 'Editable (Admin Only)' : 'Read-Only (Admin Only)'}
             </span>
@@ -1235,8 +1273,8 @@ export default function NewJobForm() {
                     onClick={() => setActiveFormDept(dept.key)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 ${
                       isSelected
-                        ? 'bg-[#0000AA] text-white shadow-xs'
-                        : 'bg-slate-50 text-slate-600 hover:bg-[#F0F0FF] hover:text-[#0000AA] border border-slate-200/80'
+                        ? 'bg-[#C8102E] text-white shadow-xs'
+                        : 'bg-slate-50 text-slate-600 hover:bg-[#F8FAFC] hover:text-[#C8102E] border border-slate-200/80'
                     }`}
                   >
                     {dept.label}
@@ -1247,74 +1285,62 @@ export default function NewJobForm() {
           </div>
         )}
 
-        {/* Planning / Task Section (Inline & Compact) */}
-        <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
-          <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        {/* Planning / Task Step 1 Bar + Saved Summary (Must be completed before Form) */}
+        <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2">
-              <CheckSquare size={16} className="text-blue-600" />
+              <CheckSquare size={15} className="text-[#C8102E] shrink-0" />
               <h3 className="text-sm font-bold text-slate-900">Planning / Task</h3>
+              <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full border ${
+                isTaskConfigured
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-slate-100 text-[#C8102E] border-[#C8102E]/30'
+              }`}>
+                {isTaskConfigured ? 'Completed' : 'Step 1 Required'}
+              </span>
             </div>
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-              Task Planning
-            </span>
+            {isTaskConfigured ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                <span>
+                  <strong className="text-slate-800">Start Date:</strong> {myTask.taskStartDate || '-'}
+                </span>
+                <span>
+                  <strong className="text-slate-800">End Date:</strong> {myTask.taskEndDate || '-'}
+                </span>
+                <span>
+                  <strong className="text-slate-800">{getNextTargetCompletionLabel(isAdmin ? activeFormDept : primaryDept)}:</strong>{' '}
+                  {myTask.taskTargetCompletionDate || '-'}
+                </span>
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-500">
+                Complete Planning / Task first (Start Date, End Date &amp; Target Completion) to unlock and start the form.
+              </p>
+            )}
           </div>
-
-          <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-4 [&>*]:min-w-0">
-            <div>
-              <label className={labelClass}>
-                Estimated Effort (Hours)
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                min="0.1"
-                placeholder="e.g. 8"
-                value={myTask.estimatedEffortHours}
-                onChange={(e) => setMyTask(prev => ({ ...prev, estimatedEffortHours: e.target.value }))}
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label className={labelClass}>
-                Start Date
-              </label>
-              <input
-                type="date"
-                value={myTask.taskStartDate}
-                onChange={(e) => setMyTask(prev => ({ ...prev, taskStartDate: e.target.value }))}
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label className={labelClass}>
-                Target Completion for Electrical Design
-              </label>
-              <select
-                value={myTask.taskTargetCompletionDate}
-                onChange={(e) => setMyTask(prev => ({ ...prev, taskTargetCompletionDate: e.target.value }))}
-                className={selectClass}
-              >
-                <option value="">Select target week...</option>
-                {myTask.taskTargetCompletionDate && !ALL_YEAR_WEEK_OPTIONS.includes(myTask.taskTargetCompletionDate) && (
-                  <option value={myTask.taskTargetCompletionDate}>{myTask.taskTargetCompletionDate}</option>
-                )}
-                {ALL_YEAR_WEEK_OPTIONS.map((wLabel) => (
-                  <option key={wLabel} value={wLabel}>{wLabel}</option>
-                ))}
-              </select>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setTaskModalError('');
+              setTaskModalDraft({ ...myTask });
+              setIsTaskModalOpen(true);
+            }}
+            className="h-8 px-3.5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <CheckSquare size={13} />
+            <span>{isTaskConfigured ? 'Edit Planning / Task' : 'Set Planning / Task'}</span>
+          </button>
         </div>
 
+        {isTaskConfigured && (
+        <>
         {/* Marketing New Form (First Priority — hidden when Existing Project/Job checkbox is checked) */}
         {(isAdmin ? activeFormDept === 'marketing' : isMarketing) && !showExistingProjectSelection && (
         <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-visible">
           <button
             type="button"
             onClick={() => setMarketingExpanded((p) => !p)}
-            className="w-full px-4 py-2.5 border-b border-slate-200 bg-blue-50/70 rounded-t-[9px] flex items-center justify-between cursor-pointer"
+            className="w-full px-4 py-2.5 border-b border-slate-200 bg-slate-50 rounded-t-[9px] flex items-center justify-between cursor-pointer"
           >
             <div className="flex items-center gap-2">
               {marketingExpanded ? <ChevronDown size={15} className="text-slate-600" /> : <ChevronRight size={15} className="text-slate-600" />}
@@ -1323,72 +1349,63 @@ export default function NewJobForm() {
           </button>
 
           {marketingExpanded && (
-          <div className="p-4 sm:p-5 space-y-4">
-            {/* Core Commercial Fields */}
-            <div className="rounded-lg bg-slate-50/70 border border-slate-200/80 p-3.5 sm:p-4">
-              {renderCoreFieldsGrid()}
-            </div>
-
-            {/* Groups D–H (2-column desktop, 1-column mobile, equal height cards) */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-              {/* D. Purchase Order Information */}
-              <div className="rounded-lg bg-slate-50/70 border border-slate-200/80 p-3.5 sm:p-4 space-y-3 h-full flex flex-col">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Purchase Order Information</h4>
-                <div className="min-w-0">
+          <div className="p-4 sm:p-5">
+            {renderCoreFieldsGrid(
+              <>
+                <div>
                   <label className={labelClass}>Purchase Order Number</label>
                   <input value={core.poNo} onChange={e => handleCoreChange('poNo', e.target.value)} className={inputClass} />
                 </div>
-              </div>
-
-              {/* G. Contact Information */}
-              <div className="rounded-lg bg-slate-50/70 border border-slate-200/80 p-3.5 sm:p-4 space-y-3 h-full flex flex-col">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Contact Information</h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 [&>*]:min-w-0">
-                  <div>
-                    <label className={labelClass}>Contact Person</label>
-                    <input value={core.contactPerson} onChange={e => handleCoreChange('contactPerson', e.target.value)} className={inputClass} />
-                  </div>
-                  <div>
-                    <label className={labelClass}>Contact Number</label>
-                    <input value={deptFields['Contact Number'] || ''} onChange={e => handleDeptChange('Contact Number', e.target.value)} className={inputClass} />
-                  </div>
+                <div>
+                  <label className={labelClass}>Contact Person</label>
+                  <input value={core.contactPerson} onChange={e => handleCoreChange('contactPerson', e.target.value)} className={inputClass} />
                 </div>
-              </div>
-
-              {/* E. Delivery and Transportation */}
-              <div className="rounded-lg bg-slate-50/70 border border-slate-200/80 p-3.5 sm:p-4 space-y-3 h-full flex flex-col">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Delivery and Transportation</h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 [&>*]:min-w-0">
-                  <div>
-                    <label className={labelClass}>Delivery Period</label>
-                    <input value={core.deliveryPeriod} onChange={e => handleCoreChange('deliveryPeriod', e.target.value)} className={inputClass} />
-                  </div>
-                  <div>
-                    <label className={labelClass}>Delivery Date</label>
-                    <input type="date" value={core.deliveryDate} onChange={e => handleCoreChange('deliveryDate', e.target.value)} className={inputClass} />
-                  </div>
-                  <div>
-                    <label className={labelClass}>Transportation Details</label>
-                    <SearchableCreatableSelect
-                      value={deptFields['Transportation'] || ''}
-                      onChange={val => handleDeptChange('Transportation', val)}
-                      options={TRANSPORT_OPTIONS}
-                      placeholder="Select or type transportation..."
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelClass}>Packing Requirements</label>
-                    <SearchableCreatableSelect
-                      value={deptFields['Packing'] || ''}
-                      onChange={val => handleDeptChange('Packing', val)}
-                      options={PACKING_OPTIONS}
-                      placeholder="Select or type packing..."
-                      className={inputClass}
-                    />
-                  </div>
+                <div>
+                  <label className={labelClass}>Contact Number</label>
+                  <input value={deptFields['Contact Number'] || ''} onChange={e => handleDeptChange('Contact Number', e.target.value)} className={inputClass} />
                 </div>
-                <div className="min-w-0">
+                <div>
+                  <label className={labelClass}>Delivery Period</label>
+                  <input value={core.deliveryPeriod} onChange={e => handleCoreChange('deliveryPeriod', e.target.value)} className={inputClass} />
+                </div>
+                <div>
+                  <label className={labelClass}>Delivery Date</label>
+                  <input type="date" value={core.deliveryDate} onChange={e => handleCoreChange('deliveryDate', e.target.value)} className={inputClass} />
+                </div>
+                <div>
+                  <label className={labelClass}>Transportation Details</label>
+                  <SearchableCreatableSelect
+                    value={deptFields['Transportation'] || ''}
+                    onChange={val => handleDeptChange('Transportation', val)}
+                    options={TRANSPORT_OPTIONS}
+                    placeholder="Select or type transportation..."
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Packing Requirements</label>
+                  <SearchableCreatableSelect
+                    value={deptFields['Packing'] || ''}
+                    onChange={val => handleDeptChange('Packing', val)}
+                    options={PACKING_OPTIONS}
+                    placeholder="Select or type packing..."
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Inspection Call Required</label>
+                  <select value={deptFields['Inspection Call Required'] || ''} onChange={e => handleDeptChange('Inspection Call Required', e.target.value)} className={selectClass}>
+                    <option value="">Select...</option>
+                    <option value="Yes">Yes</option>
+                    <option value="No">No</option>
+                    <option value="Pending">Pending</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClass}>Inspection Call Date</label>
+                  <input type="date" value={deptFields['Inspection Call date'] || ''} onChange={e => handleDeptChange('Inspection Call date', e.target.value)} className={inputClass} />
+                </div>
+                <div className="sm:col-span-2">
                   <label className={labelClass}>Delivery Address</label>
                   <textarea
                     rows={2}
@@ -1398,27 +1415,7 @@ export default function NewJobForm() {
                     placeholder="Enter delivery address..."
                   />
                 </div>
-              </div>
-
-              {/* F. Inspection Information & H. Marketing Remarks */}
-              <div className="rounded-lg bg-slate-50/70 border border-slate-200/80 p-3.5 sm:p-4 space-y-3 h-full flex flex-col">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Inspection Information &amp; Marketing Remarks</h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 [&>*]:min-w-0">
-                  <div>
-                    <label className={labelClass}>Inspection Call Required</label>
-                    <select value={deptFields['Inspection Call Required'] || ''} onChange={e => handleDeptChange('Inspection Call Required', e.target.value)} className={selectClass}>
-                      <option value="">Select...</option>
-                      <option value="Yes">Yes</option>
-                      <option value="No">No</option>
-                      <option value="Pending">Pending</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={labelClass}>Inspection Call Date</label>
-                    <input type="date" value={deptFields['Inspection Call date'] || ''} onChange={e => handleDeptChange('Inspection Call date', e.target.value)} className={inputClass} />
-                  </div>
-                </div>
-                <div>
+                <div className="sm:col-span-2">
                   <label className={labelClass}>Marketing Remarks</label>
                   <textarea
                     rows={2}
@@ -1428,8 +1425,8 @@ export default function NewJobForm() {
                     placeholder="Enter marketing remarks..."
                   />
                 </div>
-              </div>
-            </div>
+              </>
+            )}
           </div>
           )}
         </div>
@@ -1988,12 +1985,14 @@ export default function NewJobForm() {
             type="button"
             onClick={(e) => handleSubmit(e, false)}
             disabled={saving}
-            className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-5 py-2 bg-[#0000AA] hover:bg-[#000088] text-white rounded-[7px] text-xs font-semibold disabled:opacity-50 transition-all shadow-xs cursor-pointer"
+            className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-5 py-2 bg-[#C8102E] hover:bg-[#9E0B22] text-white rounded-[7px] text-xs font-semibold disabled:opacity-50 transition-all shadow-xs cursor-pointer"
           >
             {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
             <span>{saving ? 'Creating Job...' : 'Create Job'}</span>
           </button>
         </div>
+        </>
+        )}
       </form>
 
       {/* Simple & Unique Handover Modal */}
@@ -2008,81 +2007,96 @@ export default function NewJobForm() {
         />
       )}
 
-      {/* ⭐ MY TASK POP-UP MODAL (Contains ONLY 3 required task fields) */}
+      {/* Planning / Task Pop-Up Modal */}
       {isTaskModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Planning / Task"
+          onClick={() => setIsTaskModalOpen(false)}
+          className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-[1px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-t-2xl sm:rounded-xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden"
+          >
             {/* Modal Header */}
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 rounded-lg bg-indigo-600 text-white">
-                  <CheckSquare size={18} />
+            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-1.5 rounded-lg bg-[#C8102E] text-white shrink-0">
+                  <CheckSquare size={16} />
                 </div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-900 tracking-tight uppercase">
-                    My Task Planning
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 truncate">
+                    Planning / Task
                   </h3>
-                  <p className="text-[11px] text-slate-500 font-medium">
-                    Configure effort and timeline for your own task execution
+                  <p className="text-[11px] text-slate-500 font-medium truncate">
+                    Configure start date, end week &amp; target completion
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsTaskModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/50 transition-colors"
+                aria-label="Close"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/50 transition-colors cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
 
-            {/* Modal Body: ONLY 3 Required Fields */}
-            <div className="p-6 space-y-4">
+            {/* Modal Body */}
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto">
               {taskModalError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs font-semibold">
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-700 text-xs font-semibold">
                   {taskModalError}
                 </div>
               )}
 
-              {/* 1. Estimated Effort (Hours) */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Estimated Effort (Hours) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.1"
-                  placeholder="e.g. 16.0"
-                  value={taskModalDraft.estimatedEffortHours}
-                  onChange={(e) => setTaskModalDraft(prev => ({ ...prev, estimatedEffortHours: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                />
-                <span className="text-[11px] text-slate-400 mt-1 block">Planned total working hours for this task</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 [&>*]:min-w-0">
+                {/* 1. Start Date */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Start Date <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={taskModalDraft.taskStartDate}
+                    onChange={(e) => setTaskModalDraft(prev => ({ ...prev, taskStartDate: e.target.value }))}
+                    className="w-full h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-[#C8102E]"
+                  />
+                </div>
+
+                {/* 2. End Date (Week Dropdown) */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    End Date <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={taskModalDraft.taskEndDate || ''}
+                    onChange={(e) => setTaskModalDraft(prev => ({ ...prev, taskEndDate: e.target.value }))}
+                    className="w-full h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-[#C8102E]"
+                  >
+                    <option value="">Select end week...</option>
+                    {taskModalDraft.taskEndDate && !ALL_YEAR_WEEK_OPTIONS.includes(taskModalDraft.taskEndDate) && (
+                      <option value={taskModalDraft.taskEndDate}>{taskModalDraft.taskEndDate}</option>
+                    )}
+                    {ALL_YEAR_WEEK_OPTIONS.map((wLabel) => (
+                      <option key={wLabel} value={wLabel}>{wLabel}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
-              {/* 2. Task Start Date */}
+              {/* 3. Dynamic Target Completion Week */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Task Start Date <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="date"
-                  value={taskModalDraft.taskStartDate}
-                  onChange={(e) => setTaskModalDraft(prev => ({ ...prev, taskStartDate: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                />
-              </div>
-
-              {/* 3. Task Target Completion Date */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Target Completion for Electrical Design <span className="text-rose-500">*</span>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  {getNextTargetCompletionLabel(isAdmin ? activeFormDept : primaryDept)} <span className="text-rose-500">*</span>
                 </label>
                 <select
                   value={taskModalDraft.taskTargetCompletionDate}
                   onChange={(e) => setTaskModalDraft(prev => ({ ...prev, taskTargetCompletionDate: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  className="w-full h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-[#C8102E]"
                 >
                   <option value="">Select target week...</option>
                   {taskModalDraft.taskTargetCompletionDate && !ALL_YEAR_WEEK_OPTIONS.includes(taskModalDraft.taskTargetCompletionDate) && (
@@ -2097,38 +2111,34 @@ export default function NewJobForm() {
             </div>
 
             {/* Modal Actions */}
-            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setIsTaskModalOpen(false)}
-                className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold rounded-xl transition-all"
+                className="h-8 px-4 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-lg transition-all cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  const est = parseFloat(taskModalDraft.estimatedEffortHours);
-                  if (isNaN(est) || est <= 0) {
-                    setTaskModalError('Estimated effort (hours) is required and must be greater than 0.');
+                  if (!taskModalDraft.taskStartDate) {
+                    setTaskModalError('Start Date is required.');
                     return;
                   }
-                  if (!taskModalDraft.taskStartDate) {
-                    setTaskModalError('Task Start Date is required.');
+                  if (!taskModalDraft.taskEndDate) {
+                    setTaskModalError('End Date week is required.');
                     return;
                   }
                   if (!taskModalDraft.taskTargetCompletionDate) {
-                    setTaskModalError('Task Target Completion Date is required.');
-                    return;
-                  }
-                  if (/^\d{4}-\d{2}-\d{2}$/.test(taskModalDraft.taskTargetCompletionDate) && taskModalDraft.taskTargetCompletionDate < taskModalDraft.taskStartDate) {
-                    setTaskModalError('Task Target Completion Date cannot be earlier than Task Start Date.');
+                    setTaskModalError('Target Completion week is required.');
                     return;
                   }
                   setMyTask({ ...taskModalDraft });
+                  setIsTaskConfigured(true);
                   setIsTaskModalOpen(false);
                 }}
-                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs"
+                className="h-8 px-5 bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold rounded-lg transition-all shadow-xs cursor-pointer"
               >
                 Save Task Info
               </button>
@@ -2143,7 +2153,7 @@ export default function NewJobForm() {
           <div className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[94vh] sm:max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <FolderKanban size={16} className="text-[#0000AA] shrink-0" />
+                <FolderKanban size={16} className="text-[#C8102E] shrink-0" />
                 <h2 className="text-sm font-bold text-slate-900 truncate">
                   Project Job Planning
                 </h2>
@@ -2157,7 +2167,7 @@ export default function NewJobForm() {
                       setDeptFields(buildDefaultDeptFields(modalSelectedJob.allDepartmentsData?.[primaryDept] || modalSelectedJob.fields?.[primaryDept] || {}));
                       setShowPlanningModal(false);
                     }}
-                    className="h-7 px-3 rounded-md bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-bold cursor-pointer"
+                    className="h-7 px-3 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold cursor-pointer"
                   >
                     Use as Template
                   </button>

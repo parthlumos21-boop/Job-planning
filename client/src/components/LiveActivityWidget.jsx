@@ -78,7 +78,7 @@ export default function LiveActivityWidget({
     <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
       <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
             <Activity size={14} strokeWidth={2.2} />
           </div>
           <h3 className="text-sm font-bold text-slate-900 truncate">Live Activity</h3>
@@ -91,7 +91,7 @@ export default function LiveActivityWidget({
         </div>
         <Link
           to={viewAllPath}
-          className="text-[11px] font-semibold text-[#0000AA] hover:text-[#000088] inline-flex items-center gap-1 shrink-0"
+          className="text-[11px] font-semibold text-[#C8102E] hover:text-[#9E0B22] inline-flex items-center gap-1 shrink-0"
         >
           <span>View All</span>
           <ArrowRight size={12} />
@@ -119,7 +119,7 @@ export default function LiveActivityWidget({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {jobLabel && (
-                        <span className="text-[11px] font-bold text-[#0000AA] bg-[#F0F0FF] px-1.5 py-0.5 rounded">
+                        <span className="text-[11px] font-bold text-[#C8102E] bg-[#F8FAFC] px-1.5 py-0.5 rounded">
                           {jobLabel}
                         </span>
                       )}

@@ -189,7 +189,7 @@ export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated, requ
             {isReq && <span className="text-rose-600 ml-0.5" title="Required">*</span>}
           </label>
           {isSaving ? (
-            <Loader2 size={11} className="animate-spin text-[#0000AA] shrink-0" />
+            <Loader2 size={11} className="animate-spin text-[#C8102E] shrink-0" />
           ) : isSaved ? (
             <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-600 shrink-0">
               <Check size={10} />
@@ -210,7 +210,7 @@ export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated, requ
                 focusNextField(e.currentTarget);
               }
             }}
-            className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA] disabled:opacity-60 disabled:cursor-not-allowed"
+            className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E] disabled:opacity-60 disabled:cursor-not-allowed"
           >
             <option value="">-- Select --</option>
             {selectOptions.map((name) => (
@@ -230,7 +230,7 @@ export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated, requ
                 focusNextField(e.currentTarget);
               }
             }}
-            className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA] disabled:opacity-60 disabled:cursor-not-allowed"
+            className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E] disabled:opacity-60 disabled:cursor-not-allowed"
           />
         ) : (
           <input
@@ -263,7 +263,7 @@ export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated, requ
               }
             }}
             placeholder={`Enter ${label}`}
-            className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA] disabled:opacity-60 disabled:cursor-not-allowed"
+            className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E] disabled:opacity-60 disabled:cursor-not-allowed"
           />
         )}
       </div>
@@ -303,7 +303,7 @@ export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated, requ
             <h4 className="text-xs font-bold text-slate-900 truncate" title={track.title}>
               {track.title}
             </h4>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20 shrink-0">
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 shrink-0">
               Revisions: {indices.map((r) => `R${r}`).join(', ')}
             </span>
           </div>
@@ -332,7 +332,7 @@ export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated, requ
                   }))
                 }
                 disabled={count >= 10}
-                className="w-6 h-6 rounded-md bg-[#0000AA] hover:bg-[#000088] disabled:opacity-40 flex items-center justify-center text-white cursor-pointer"
+                className="w-6 h-6 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] disabled:opacity-40 flex items-center justify-center text-white cursor-pointer"
                 title={`Add revision to ${track.title}`}
               >
                 <Plus size={12} />
@@ -346,7 +346,7 @@ export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated, requ
           <div className="grid grid-flow-col auto-cols-[minmax(210px,1fr)] gap-3">
             {indices.map((r) => (
               <div key={r} className="rounded-lg border border-slate-200/80 bg-slate-50/60 p-3 space-y-2 min-w-[210px]">
-                <span className="inline-block text-[11px] font-bold text-[#0000AA]">
+                <span className="inline-block text-[11px] font-bold text-[#C8102E]">
                   Rev R{r}
                 </span>
                 <div className="grid grid-cols-1 gap-2">

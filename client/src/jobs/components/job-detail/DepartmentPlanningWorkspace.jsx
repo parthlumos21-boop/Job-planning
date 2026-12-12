@@ -46,7 +46,7 @@ export default function DepartmentPlanningWorkspace({
     <section className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 sm:p-5 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2.5 border-b border-slate-100">
         <div className="flex items-center gap-2 min-w-0">
-          <FileText size={15} className="text-[#0000AA] shrink-0" />
+          <FileText size={15} className="text-[#C8102E] shrink-0" />
           <h3 className="text-sm font-bold text-slate-900 truncate">
             Job Planning Summary
           </h3>
@@ -62,7 +62,7 @@ export default function DepartmentPlanningWorkspace({
                 onClick={() => setActiveTab(tab.key)}
                 className={`pb-1.5 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
                   active
-                    ? 'border-[#0000AA] text-[#0000AA]'
+                    ? 'border-[#C8102E] text-[#C8102E]'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -93,13 +93,13 @@ export default function DepartmentPlanningWorkspace({
               {readinessCount} / {readinessChecks.length}
             </span>
             <div className="w-full h-1.5 bg-slate-100 rounded-full mt-1 overflow-hidden">
-              <div className="h-full bg-[#0000AA] rounded-full" style={{ width: `${readinessPercent}%` }} />
+              <div className="h-full bg-[#C8102E] rounded-full" style={{ width: `${readinessPercent}%` }} />
             </div>
           </div>
 
           <div>
             <span className="text-[11px] text-slate-500 flex items-center gap-1">
-              <CheckSquare size={11} className="text-[#0000AA]" /> Checklist
+              <CheckSquare size={11} className="text-[#C8102E]" /> Checklist
             </span>
             <span className="font-bold text-slate-900 mt-1 block">
               {checklistVerifiedCount} / {CHECKLIST_ITEMS.length}
@@ -108,7 +108,7 @@ export default function DepartmentPlanningWorkspace({
 
           <div>
             <span className="text-[11px] text-slate-500 flex items-center gap-1">
-              <UserCheck size={11} className="text-[#0000AA]" /> Responsibility Chain
+              <UserCheck size={11} className="text-[#C8102E]" /> Responsibility Chain
             </span>
             <span className="font-bold text-slate-900 mt-1 block truncate">
               {job?.planningOwnerName || job?.responsibleEnggName || '—'}
@@ -117,7 +117,7 @@ export default function DepartmentPlanningWorkspace({
 
           <div>
             <span className="text-[11px] text-slate-500 flex items-center gap-1">
-              <History size={11} className="text-[#0000AA]" /> Activity &amp; Audit
+              <History size={11} className="text-[#C8102E]" /> Activity &amp; Audit
             </span>
             <span className="font-bold text-slate-900 mt-1 block">
               {timelineEvents.length} event{timelineEvents.length !== 1 ? 's' : ''}
@@ -126,7 +126,7 @@ export default function DepartmentPlanningWorkspace({
 
           <div>
             <span className="text-[11px] text-slate-500 flex items-center gap-1">
-              <Paperclip size={11} className="text-[#0000AA]" /> Documents
+              <Paperclip size={11} className="text-[#C8102E]" /> Documents
             </span>
             <span className="font-bold text-slate-900 mt-1 block">
               {docCount}

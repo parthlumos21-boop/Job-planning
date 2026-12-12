@@ -51,7 +51,7 @@ export default function Sidebar({
             setHoveredItemKey(null);
           }
         }}
-        className={`fixed top-0 left-0 h-screen flex flex-col bg-white border-r border-[#DCE4F2] text-[#0F172A] z-40 transition-all duration-200 ease-in-out ${
+        className={`fixed top-0 left-0 h-screen flex flex-col bg-white border-r border-[#E5E7EB] text-[#0F172A] z-40 transition-all duration-200 ease-in-out ${
           isExpanded ? 'w-[13.5rem]' : 'w-[4rem]'
         } ${
           isMobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'
@@ -62,7 +62,7 @@ export default function Sidebar({
         }`}
       >
         {/* Top Header: Brand Logo & Collapse Toggle (Prominent & Balanced) */}
-        <div className="px-3.5 py-2.5 border-b border-[#DCE4F2] flex items-center justify-between gap-2 min-h-[4.25rem]">
+        <div className="px-3.5 py-2.5 border-b border-[#E5E7EB] flex items-center justify-between gap-2 min-h-[4.25rem]">
           {isExpanded ? (
             <div className="flex items-center gap-2.5 overflow-hidden flex-1">
               <img
@@ -74,7 +74,7 @@ export default function Sidebar({
                 <div className="text-[13px] font-bold text-[#1E293B] tracking-tight leading-tight">
                   Job Planning
                 </div>
-                <div className="text-[10px] text-[#0000AA] font-bold uppercase tracking-wider">
+                <div className="text-[10px] text-[#C8102E] font-bold uppercase tracking-wider">
                   Tracking System
                 </div>
               </div>
@@ -89,7 +89,7 @@ export default function Sidebar({
               <button
                 onClick={onToggleCollapse}
                 title="Expand Sidebar"
-                className="h-5 w-5 rounded-[4px] bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-blue-700 flex items-center justify-center transition-colors cursor-pointer border border-slate-200 shadow-2xs"
+                className="h-5 w-5 rounded-[4px] bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-[#9E0B22] flex items-center justify-center transition-colors cursor-pointer border border-slate-200 shadow-2xs"
               >
                 <ChevronRight size={13} strokeWidth={2.2} />
               </button>
@@ -150,15 +150,15 @@ export default function Sidebar({
                     to={item.to}
                     className={`group relative flex items-center gap-2.5 px-2.5 py-2 rounded-[8px] text-[13px] transition-all min-h-[38px] ${
                       active
-                        ? 'bg-[#EBF0FF] text-[#0000AA] font-semibold'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-[#F4F7FC] font-medium'
+                        ? 'bg-[#F8FAFC] text-[#C8102E] font-semibold'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-[#F9FAFB] font-medium'
                     } ${!isExpanded ? 'justify-center' : ''}`}
                   >
                     {/* Outline icon */}
                     <span
                       className={`shrink-0 flex items-center justify-center transition-colors ${
                         active
-                          ? 'text-[#0000AA]'
+                          ? 'text-[#C8102E]'
                           : 'text-slate-400 group-hover:text-slate-600'
                       }`}
                     >
@@ -178,7 +178,7 @@ export default function Sidebar({
                         className={`rounded-full font-bold transition-all ${
                           isExpanded
                             ? 'px-2 py-0.2 text-[10px] bg-slate-100 text-slate-700 border border-slate-200/90 ml-auto'
-                            : 'absolute top-1 right-1 w-4 h-4 p-0 flex items-center justify-center bg-[#0000AA] text-white text-[9px] shadow-2xs ring-2 ring-white'
+                            : 'absolute top-1 right-1 w-4 h-4 p-0 flex items-center justify-center bg-[#C8102E] text-white text-[9px] shadow-2xs ring-2 ring-white'
                         }`}
                       >
                         {item.badge}
@@ -191,7 +191,7 @@ export default function Sidebar({
                     <div className="absolute left-[calc(100%+10px)] top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-medium rounded-lg shadow-xl whitespace-nowrap z-50 pointer-events-none flex items-center gap-2 animate-in fade-in-50 duration-150">
                       <span>{item.label}</span>
                       {item.badge !== undefined && item.badge > 0 && (
-                        <span className="px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-[#0000AA] text-white">
+                        <span className="px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-[#C8102E] text-white">
                           {item.badge}
                         </span>
                       )}

@@ -22,6 +22,7 @@ import {
   getMissingMarketingFields
 } from '../config/marketingFormConfig';
 import { normalizeDepartment } from './LiveActivityDashboard';
+import OverdueMonitoringSection from './components/OverdueMonitoringSection';
 
 export const DEPARTMENT_DASHBOARD_META = {
   marketing: {
@@ -366,7 +367,7 @@ export default function DepartmentDashboard({ departmentKey }) {
       {/* 1. Simplified Department Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="w-1.5 h-6 rounded-full bg-[#0000AA] shrink-0" />
+          <span className="w-1.5 h-6 rounded-full bg-[#C8102E] shrink-0" />
           <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
             {meta.title}
           </h2>
@@ -379,14 +380,14 @@ export default function DepartmentDashboard({ departmentKey }) {
             disabled={refreshing}
             className="h-[34px] px-3 rounded-lg flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-60"
           >
-            <RefreshCw size={13} className={refreshing ? 'animate-spin text-[#0000AA]' : 'text-slate-500'} />
+            <RefreshCw size={13} className={refreshing ? 'animate-spin text-[#C8102E]' : 'text-slate-500'} />
             <span>Refresh</span>
           </button>
 
           <button
             type="button"
             onClick={() => navigate('/admin/jobs/new')}
-            className="h-[34px] px-3.5 rounded-lg flex items-center gap-1.5 text-xs font-bold text-white bg-[#0000AA] hover:bg-[#000088] transition-colors cursor-pointer"
+            className="h-[34px] px-3.5 rounded-lg flex items-center gap-1.5 text-xs font-bold text-white bg-[#C8102E] hover:bg-[#9E0B22] transition-colors cursor-pointer"
           >
             <PlusCircle size={14} />
             <span>Create Job</span>
@@ -401,7 +402,7 @@ export default function DepartmentDashboard({ departmentKey }) {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <h3 className="text-sm sm:text-base font-bold text-slate-900">{meta.tableTitle}</h3>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20">
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20">
                 {filteredAndSortedJobs.length}
               </span>
             </div>
@@ -416,7 +417,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full h-8 pl-8 pr-7 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA]"
+                className="w-full h-8 pl-8 pr-7 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E]"
               />
               {searchQuery && (
                 <button
@@ -436,7 +437,7 @@ export default function DepartmentDashboard({ departmentKey }) {
           <div className="border border-slate-200 rounded-xl overflow-hidden min-w-0">
             {loading ? (
               <div className="py-14 text-center text-xs text-slate-400">
-                <RefreshCw size={22} className="animate-spin text-[#0000AA] mx-auto mb-2" />
+                <RefreshCw size={22} className="animate-spin text-[#C8102E] mx-auto mb-2" />
                 Loading {meta.name} jobs...
               </div>
             ) : fetchError ? (
@@ -448,7 +449,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                     setLoading(true);
                     fetchDepartmentData();
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-bold cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold cursor-pointer"
                 >
                   Retry
                 </button>
@@ -471,11 +472,11 @@ export default function DepartmentDashboard({ departmentKey }) {
                       <div
                         key={job.id}
                         onClick={() => navigate(`/admin/jobs/${job.id}?department=${meta.key}`)}
-                        className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 hover:border-[#0000AA]/50 shadow-2xs transition-all cursor-pointer"
+                        className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 hover:border-[#C8102E]/50 shadow-2xs transition-all cursor-pointer"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <span className="font-mono text-sm font-bold text-[#0000AA]">
+                            <span className="font-mono text-sm font-bold text-[#C8102E]">
                               {cleanJobNo(job.jobNo) || '—'}
                             </span>
                             <p className="text-xs font-bold text-slate-900 truncate mt-0.5" title={job.projectName}>
@@ -550,7 +551,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                               e.stopPropagation();
                               navigate(`/admin/jobs/${job.id}?department=${meta.key}`);
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] font-semibold text-[11px] border border-[#0000AA]/20 transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F8FAFC] hover:bg-red-100 text-[#C8102E] font-semibold text-[11px] border border-[#C8102E]/20 transition-colors cursor-pointer"
                           >
                             <Eye size={12} />
                             <span>View</span>
@@ -619,7 +620,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                               {/* 1. Job & Panel */}
                               <td className="py-2.5 px-3 min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-mono font-bold text-[#0000AA]">
+                                  <span className="font-mono font-bold text-[#C8102E]">
                                     {jobNo || '—'}
                                   </span>
                                   <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${qty ? 'bg-slate-100 text-slate-700' : 'bg-rose-50 text-rose-600'}`}>
@@ -656,7 +657,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                                   <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold capitalize ${complexity ? 'bg-slate-100 text-slate-700' : 'bg-rose-50 text-rose-600'}`}>
                                     {complexity || 'No Complexity'}
                                   </span>
-                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold capitalize ${priority ? 'bg-[#F0F0FF] text-[#0000AA]' : 'bg-rose-50 text-rose-600'}`}>
+                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold capitalize ${priority ? 'bg-[#F8FAFC] text-[#C8102E]' : 'bg-rose-50 text-rose-600'}`}>
                                     {priority || 'No Priority'}
                                   </span>
                                 </div>
@@ -701,7 +702,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                                 <button
                                   type="button"
                                   onClick={() => navigate(`/admin/jobs/${job.id}?department=${meta.key}`)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] font-semibold text-[11px] border border-[#0000AA]/20 transition-colors cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F8FAFC] hover:bg-red-100 text-[#C8102E] font-semibold text-[11px] border border-[#C8102E]/20 transition-colors cursor-pointer"
                                 >
                                   <Eye size={12} />
                                   <span>View</span>
@@ -742,7 +743,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                           const due = job.stageDueDate || job.plannedEndAt || job.deliveryDate;
                           return (
                             <tr key={job.id} className="hover:bg-slate-50/80 transition-colors">
-                              <td className="py-2.5 px-3 font-mono font-bold text-[#0000AA] whitespace-nowrap">
+                              <td className="py-2.5 px-3 font-mono font-bold text-[#C8102E] whitespace-nowrap">
                                 {cleanJobNo(job.jobNo) || '—'}
                               </td>
                               <td className="py-2.5 px-3 font-medium text-slate-800 max-w-[150px] truncate" title={job.clientName}>
@@ -769,7 +770,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                                 <button
                                   type="button"
                                   onClick={() => navigate(`/admin/jobs/${job.id}?department=${meta.key}`)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F0F0FF] hover:bg-blue-100 text-[#0000AA] font-semibold text-[11px] border border-[#0000AA]/20 transition-colors cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F8FAFC] hover:bg-red-100 text-[#C8102E] font-semibold text-[11px] border border-[#C8102E]/20 transition-colors cursor-pointer"
                                 >
                                   <Eye size={12} />
                                   <span>View</span>
@@ -820,7 +821,7 @@ export default function DepartmentDashboard({ departmentKey }) {
           <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center shrink-0">
+                <div className="w-7 h-7 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
                   <Activity size={14} />
                 </div>
                 <div className="min-w-0">
@@ -831,7 +832,7 @@ export default function DepartmentDashboard({ departmentKey }) {
               <button
                 type="button"
                 onClick={() => setShowActivityModal(true)}
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0000AA] hover:underline shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C8102E] hover:underline shrink-0 cursor-pointer"
               >
                 <span>View All</span>
                 <ArrowRight size={12} />
@@ -865,12 +866,12 @@ export default function DepartmentDashboard({ departmentKey }) {
                                 <button
                                   type="button"
                                   onClick={() => navigate(`/admin/jobs/${act.jobId}?department=${encodeURIComponent(meta.key)}`)}
-                                  className="text-[11px] font-bold text-[#0000AA] bg-[#F0F0FF] hover:bg-[#E2E2FF] px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                                  className="text-[11px] font-bold text-[#C8102E] bg-[#F8FAFC] hover:bg-[#E2E2FF] px-1.5 py-0.5 rounded cursor-pointer transition-colors"
                                 >
                                   {cleanJobNo(act.jobNo)}
                                 </button>
                               ) : (
-                                <span className="text-[11px] font-bold text-[#0000AA] bg-[#F0F0FF] px-1.5 py-0.5 rounded">
+                                <span className="text-[11px] font-bold text-[#C8102E] bg-[#F8FAFC] px-1.5 py-0.5 rounded">
                                   {cleanJobNo(act.jobNo)}
                                 </span>
                               )
@@ -907,7 +908,7 @@ export default function DepartmentDashboard({ departmentKey }) {
           {/* Department Reports & Export */}
           <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
             <div className="flex items-center gap-2 pb-2.5 border-b border-slate-100">
-              <div className="w-7 h-7 rounded-lg bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
                 <FileSpreadsheet size={14} />
               </div>
               <h3 className="text-sm font-bold text-slate-900 truncate">{meta.reportsTitle}</h3>
@@ -920,7 +921,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                 type="button"
                 onClick={handleExportExcel}
                 disabled={exportingExcel}
-                className="h-9 rounded-lg bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                className="h-9 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
               >
                 <FileSpreadsheet size={14} />
                 <span>{exportingExcel ? 'Exporting...' : 'Excel Export'}</span>
@@ -928,7 +929,7 @@ export default function DepartmentDashboard({ departmentKey }) {
               <button
                 type="button"
                 onClick={handleExportPDF}
-                className="h-9 rounded-lg bg-white hover:bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="h-9 rounded-lg bg-white hover:bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <FileText size={14} />
                 <span>PDF Report</span>
@@ -937,6 +938,9 @@ export default function DepartmentDashboard({ departmentKey }) {
           </div>
         </aside>
       </div>
+
+      {/* Department Scoped Overdue Tracking & Delay Reason Submission */}
+      <OverdueMonitoringSection isAdmin={false} />
 
       <DepartmentActivityModal
         isOpen={showActivityModal}

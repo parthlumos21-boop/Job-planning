@@ -89,7 +89,7 @@ export default function TopHeader({
   };
 
   return (
-    <header className="relative w-full h-[64px] bg-white/95 backdrop-blur-xs border-b border-[#DCE4F2] px-4 sm:px-6 flex items-center justify-between z-30 select-none">
+    <header className="relative w-full h-[64px] bg-white/95 backdrop-blur-xs border-b border-[#E5E7EB] px-4 sm:px-6 flex items-center justify-between z-30 select-none">
       {/* LEFT SIDE — Mobile Menu Button + Dynamic Route Page Title */}
       <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
         {onOpenMobileMenu && (
@@ -134,7 +134,7 @@ export default function TopHeader({
             placeholder="Search..."
             value={headerSearch}
             onChange={(e) => setHeaderSearch(e.target.value)}
-            className="w-full h-full pl-9 pr-3 bg-slate-50/80 hover:bg-white focus:bg-white border border-slate-200 rounded-full text-[12.5px] text-slate-800 placeholder-slate-400 font-medium focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] transition-all shadow-2xs"
+            className="w-full h-full pl-9 pr-3 bg-slate-50/80 hover:bg-white focus:bg-white border border-slate-200 rounded-full text-[12.5px] text-slate-800 placeholder-slate-400 font-medium focus:outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E] transition-all shadow-2xs"
           />
         </form>
 
@@ -146,7 +146,7 @@ export default function TopHeader({
             className="flex items-center gap-2.5 sm:gap-3 p-1 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer group text-left"
           >
             {/* Avatar */}
-            <div className="w-[38px] h-[38px] rounded-full bg-gradient-to-br from-[#0000AA] to-indigo-700 text-white flex items-center justify-center font-bold text-[13px] shadow-2xs shrink-0 ring-1 ring-slate-200/80">
+            <div className="w-[38px] h-[38px] rounded-full bg-gradient-to-br from-[#C8102E] to-indigo-700 text-white flex items-center justify-center font-bold text-[13px] shadow-2xs shrink-0 ring-1 ring-slate-200/80">
               {initial}
             </div>
 
@@ -176,7 +176,7 @@ export default function TopHeader({
               {/* User Identity Header */}
               <div className="flex items-center gap-3 px-1 py-1">
                 {/* Circular Avatar in Primary Color */}
-                <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#0000AA] to-indigo-700 text-white flex items-center justify-center font-bold text-sm shadow-xs shrink-0 ring-2 ring-white">
+                <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#C8102E] to-indigo-700 text-white flex items-center justify-center font-bold text-sm shadow-xs shrink-0 ring-2 ring-white">
                   {initial}
                 </div>
 

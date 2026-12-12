@@ -7,21 +7,21 @@ export default function StatsCard({
   subtitle
 }) {
   return (
-    <div className="bg-white rounded-xl border border-slate-200/90 px-3 py-2 sm:px-3.5 sm:py-2.5 shadow-2xs hover:border-[#0000AA]/30 transition-all flex flex-col justify-between min-h-[68px]">
+    <div className="bg-white rounded-xl border border-slate-200/90 px-3 py-2 shadow-2xs hover:border-[#C8102E]/30 transition-all flex flex-col justify-between h-full">
       {/* Top Header: Title & Stylized Icon Badge */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 tracking-wider uppercase select-none truncate">
+        <span className="text-[10px] font-bold text-slate-500 tracking-wider uppercase select-none truncate">
           {title}
         </span>
         {icon && (
-          <div className="w-7 h-7 rounded-lg bg-[#F0F0FF] border border-[#0000AA]/15 text-[#0000AA] flex items-center justify-center shrink-0">
+          <div className="w-6 h-6 rounded-md bg-[#F8FAFC] border border-[#C8102E]/15 text-[#C8102E] flex items-center justify-center shrink-0">
             {icon}
           </div>
         )}
       </div>
 
       {/* Main KPI Value */}
-      <div className="mt-1 text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 leading-none">
+      <div className="mt-1 text-base sm:text-lg font-extrabold tracking-tight text-slate-900 leading-none">
         {value !== undefined && value !== null ? value : 0}
       </div>
 

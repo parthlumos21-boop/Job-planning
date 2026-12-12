@@ -38,7 +38,7 @@ function CommentItemCard({ c }) {
         <div className="flex items-center gap-1.5 flex-wrap min-w-0 text-[11px]">
           <span className="font-bold text-slate-900 truncate">From: {sender}</span>
           {c.receiverName && (
-            <span className="font-semibold text-[#0000AA] truncate">
+            <span className="font-semibold text-[#C8102E] truncate">
               → To: {c.receiverName}
             </span>
           )}
@@ -162,15 +162,15 @@ export default function ClarificationCommentsCard({
   const recentComments = comments.slice(0, 3);
 
   return (
-    <div className="bg-white rounded-xl border border-[#DCE4F2] shadow-2xs p-4 space-y-3">
+    <div className="bg-white rounded-xl border border-[#E5E7EB] shadow-2xs p-4 space-y-3">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
         <div className="flex items-center gap-2 min-w-0">
-          <MessageSquare size={15} className="text-[#0000AA] shrink-0" />
+          <MessageSquare size={15} className="text-[#C8102E] shrink-0" />
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 truncate">
             Clarification &amp; Comments
           </h3>
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EEF4FF] text-[#0000AA] border border-[#0000AA]/20 shrink-0">
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F1F5F9] text-[#C8102E] border border-[#C8102E]/20 shrink-0">
             {totalCount} {totalCount === 1 ? 'Comment' : 'Comments'}
           </span>
         </div>
@@ -178,7 +178,7 @@ export default function ClarificationCommentsCard({
           <button
             type="button"
             onClick={() => setViewAllOpen(true)}
-            className="text-[11px] font-bold text-[#0000AA] hover:underline shrink-0 cursor-pointer"
+            className="text-[11px] font-bold text-[#C8102E] hover:underline shrink-0 cursor-pointer"
           >
             View All
           </button>
@@ -230,7 +230,7 @@ export default function ClarificationCommentsCard({
       <form onSubmit={handleSubmit} className="space-y-2 pt-2 border-t border-slate-100">
         {isKeval && (
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-            <div className="sm:col-span-7 flex items-center gap-1.5 bg-[#F4F7FC] border border-[#DCE4F2] rounded-lg px-2 h-8">
+            <div className="sm:col-span-7 flex items-center gap-1.5 bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg px-2 h-8">
               <span className="text-[11px] font-bold text-slate-600 shrink-0">To :</span>
               <select
                 value={receiverValue}
@@ -252,7 +252,7 @@ export default function ClarificationCommentsCard({
               </select>
             </div>
 
-            <div className="sm:col-span-5 flex items-center rounded-lg border border-[#DCE4F2] bg-[#F4F7FC] p-0.5 h-8">
+            <div className="sm:col-span-5 flex items-center rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-0.5 h-8">
               {[
                 { key: 'public', label: 'Public', Icon: Globe },
                 { key: 'private', label: 'Private', Icon: Lock }
@@ -268,7 +268,7 @@ export default function ClarificationCommentsCard({
                       active
                         ? opt.key === 'private'
                           ? 'bg-amber-600 text-white'
-                          : 'bg-[#0000AA] text-white'
+                          : 'bg-[#C8102E] text-white'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -286,13 +286,13 @@ export default function ClarificationCommentsCard({
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           placeholder="Write a clarification or comment..."
-          className="w-full px-3 py-2 bg-slate-50 border border-[#DCE4F2] rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] resize-none"
+          className="w-full px-3 py-2 bg-slate-50 border border-[#E5E7EB] rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E] resize-none"
         />
         <div className="flex justify-end">
           <button
             type="submit"
             disabled={submitting || !message.trim()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
           >
             <Send size={12} />
             <span>{submitting ? 'Adding...' : 'Add Comment'}</span>
@@ -308,12 +308,12 @@ export default function ClarificationCommentsCard({
             onClick={() => setViewAllOpen(false)}
           >
             <div
-              className="bg-white rounded-2xl border border-[#DCE4F2] shadow-xl max-w-xl w-full max-h-[82vh] flex flex-col overflow-hidden"
+              className="bg-white rounded-2xl border border-[#E5E7EB] shadow-xl max-w-xl w-full max-h-[82vh] flex flex-col overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <MessageSquare size={15} className="text-[#0000AA]" />
+                  <MessageSquare size={15} className="text-[#C8102E]" />
                   <h4 className="text-sm font-bold text-slate-900">
                     All Clarifications &amp; Comments ({totalCount})
                   </h4>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import api from '../services/api';
 import { Loader2, Trash2 } from 'lucide-react';
 import JobChart from './JobChart';
+import OverdueAnalyticsCharts from './OverdueAnalyticsCharts';
 import { buildJobProgressData, DEPARTMENT_PROGRESS } from '../jobs/jobProgress';
 
 export default function ChartPage() {
@@ -53,7 +54,7 @@ export default function ChartPage() {
   if (loading && jobs.length === 0 && trackedIds.length > 0) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 className="animate-spin text-blue-600" size={32} />
+        <Loader2 className="animate-spin text-[#C8102E]" size={32} />
       </div>
     );
   }
@@ -117,6 +118,13 @@ export default function ChartPage() {
           })}
         </div>
       )}
+
+      <div className="pt-4 border-t border-slate-200">
+        <h2 className="text-lg font-bold text-slate-900 mb-3">
+          Overdue &amp; Delay Analytics (Live Data)
+        </h2>
+        <OverdueAnalyticsCharts isAdmin={true} />
+      </div>
     </div>
   );
 }

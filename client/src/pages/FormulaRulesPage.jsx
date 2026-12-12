@@ -79,10 +79,10 @@ export default function FormulaRulesPage() {
             <span className="text-slate-400">&gt;</span>
             <span>Job Planning</span>
             <span className="text-slate-400">&gt;</span>
-            <span className="text-blue-700 font-bold">Formula Rules</span>
+            <span className="text-[#9E0B22] font-bold">Formula Rules</span>
           </div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <Settings2 size={19} className="text-blue-700" />
+            <Settings2 size={19} className="text-[#9E0B22]" />
             <span>Day-Wise Dynamic Planning Rules Manager</span>
           </h1>
         </div>
@@ -97,7 +97,7 @@ export default function FormulaRulesPage() {
             <button
               type="button"
               onClick={handleClearJob}
-              className="text-[11px] text-[#0000AA] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
+              className="text-[11px] text-[#C8102E] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
             >
               + Switch to Global Master Rules (All Jobs)
             </button>

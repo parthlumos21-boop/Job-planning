@@ -19,7 +19,7 @@ export default function JobCollapsibleSection({
       >
         <div className="flex items-center gap-2.5 min-w-0">
           {Icon && (
-            <span className="p-1.5 rounded-lg bg-[#F0F0FF] text-[#0000AA] shrink-0">
+            <span className="p-1.5 rounded-lg bg-[#F8FAFC] text-[#C8102E] shrink-0">
               <Icon size={15} />
             </span>
           )}

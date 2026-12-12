@@ -54,7 +54,7 @@ export default function JobChecklistSection({ job, onToggleChecklist }) {
                       className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                         verified
                           ? 'bg-white text-rose-600 border-rose-200 hover:bg-rose-50'
-                          : 'bg-[#0000AA] text-white border-[#0000AA] hover:bg-[#000088]'
+                          : 'bg-[#C8102E] text-white border-[#C8102E] hover:bg-[#9E0B22]'
                       }`}
                     >
                       {verified ? 'Unverify' : 'Mark Verified'}
@@ -99,7 +99,7 @@ export default function JobChecklistSection({ job, onToggleChecklist }) {
                   className={`px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
                     verified
                       ? 'bg-white text-rose-600 border-rose-200'
-                      : 'bg-[#0000AA] text-white border-[#0000AA]'
+                      : 'bg-[#C8102E] text-white border-[#C8102E]'
                   }`}
                 >
                   {verified ? 'Unverify' : 'Mark Verified'}

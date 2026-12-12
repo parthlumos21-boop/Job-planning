@@ -9,7 +9,7 @@ export default function JobResponsibilitySection({ job, readinessCount, totalChe
             1. Submitter
           </span>
           <span className="text-xs font-bold text-slate-800 mt-1 block">Responsible Engineer</span>
-          <span className="text-xs text-[#0000AA] font-semibold">
+          <span className="text-xs text-[#C8102E] font-semibold">
             {job.responsibleEnggName || 'Unassigned'}
           </span>
         </div>
@@ -24,12 +24,12 @@ export default function JobResponsibilitySection({ job, readinessCount, totalChe
           </span>
         </div>
 
-        <div className="p-3.5 rounded-xl bg-[#F0F0FF] border border-[#0000AA]/20">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#0000AA]/70 block">
+        <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#C8102E]/20">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[#C8102E]/70 block">
             3. Planning Lead
           </span>
           <span className="text-xs font-bold text-slate-900 mt-1 block">Planning Owner</span>
-          <span className="text-xs text-[#0000AA] font-semibold">
+          <span className="text-xs text-[#C8102E] font-semibold">
             {job.planningOwnerName || 'Unassigned'}
           </span>
         </div>

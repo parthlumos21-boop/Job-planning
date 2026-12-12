@@ -270,10 +270,10 @@ export default function MyJobs() {
   return (
     <div className="w-full space-y-4 pb-12">
       {/* Header Card */}
-      <div className="bg-white rounded-xl border border-slate-200/90 border-t-2 border-t-[#0000AA] shadow-2xs p-4 space-y-3">
+      <div className="bg-white rounded-xl border border-slate-200/90 border-t-2 border-t-[#C8102E] shadow-2xs p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#0000AA] text-white flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[#C8102E] text-white flex items-center justify-center shrink-0">
               <Briefcase size={16} />
             </div>
             <div className="min-w-0">
@@ -281,7 +281,7 @@ export default function MyJobs() {
                 <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
                   My Assigned Jobs
                 </h1>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20">
                   {DEPT_LABELS[activeDeptKey] || activeDeptKey}
                 </span>
               </div>
@@ -296,14 +296,14 @@ export default function MyJobs() {
               type="button"
               onClick={fetchJobs}
               disabled={refreshing}
-              className="h-8 px-3 inline-flex items-center gap-1.5 bg-[#F0F0FF] hover:bg-[#E2E2FF] text-[#0000AA] border border-[#0000AA]/20 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+              className="h-8 px-3 inline-flex items-center gap-1.5 bg-[#F8FAFC] hover:bg-[#E2E2FF] text-[#C8102E] border border-[#C8102E]/20 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
             >
               <RefreshCw size={12} className={refreshing ? 'animate-spin' : ''} />
               <span>Refresh</span>
             </button>
             <Link
               to={isAdmin ? '/admin/jobs/new' : '/jobs/new'}
-              className="h-8 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-semibold shadow-xs transition-colors"
+              className="h-8 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-semibold shadow-xs transition-colors"
             >
               <span>+ New Job</span>
             </Link>
@@ -319,7 +319,7 @@ export default function MyJobs() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search job no, panel, client..."
-              className="w-full pl-8 pr-7 h-8 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 outline-none focus:bg-white focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]"
+              className="w-full pl-8 pr-7 h-8 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 outline-none focus:bg-white focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]"
             />
             {search && (
               <button
@@ -343,8 +343,8 @@ export default function MyJobs() {
                   onClick={() => setSelectedJobId(jId)}
                   className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 border ${
                     isSelected
-                      ? 'bg-[#0000AA] text-white border-[#0000AA] shadow-xs'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-[#F0F0FF] hover:text-[#0000AA]'
+                      ? 'bg-[#C8102E] text-white border-[#C8102E] shadow-xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-[#F8FAFC] hover:text-[#C8102E]'
                   }`}
                   title={`${cleanJobNo(j.jobNo)} • ${j.panelName || ''} • ${j.clientName || ''}`}
                 >
@@ -359,7 +359,7 @@ export default function MyJobs() {
       {/* Main Workspace Matching /jobs/:id?department=... */}
       {loading || (detailLoading && !selectedJob) ? (
         <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-xs text-slate-500 flex flex-col items-center gap-2">
-          <Loader2 size={24} className="animate-spin text-[#0000AA]" />
+          <Loader2 size={24} className="animate-spin text-[#C8102E]" />
           <span>Loading job workspace...</span>
         </div>
       ) : !selectedJob ? (
@@ -468,7 +468,7 @@ export default function MyJobs() {
             <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-3">
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
                 <div className="flex items-center gap-2 min-w-0">
-                  <BarChart3 size={15} className="text-[#0000AA] shrink-0" />
+                  <BarChart3 size={15} className="text-[#C8102E] shrink-0" />
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 truncate">
                     Job Summary
                   </h3>
@@ -476,7 +476,7 @@ export default function MyJobs() {
                 <button
                   type="button"
                   onClick={() => navigate(`/jobs/${selectedJobId}?department=${encodeURIComponent(activeDeptKey)}`)}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0000AA] hover:underline shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C8102E] hover:underline shrink-0 cursor-pointer"
                 >
                   <span>Full View</span>
                   <ExternalLink size={11} />
@@ -486,7 +486,7 @@ export default function MyJobs() {
               <div className="space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-500">Job No.</span>
-                  <span className="font-bold text-[#0000AA]">{cleanJobNo(selectedJob.jobNo) || '—'}</span>
+                  <span className="font-bold text-[#C8102E]">{cleanJobNo(selectedJob.jobNo) || '—'}</span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-500">Panel</span>
@@ -525,7 +525,7 @@ export default function MyJobs() {
                   <button
                     type="button"
                     onClick={() => setClarificationOpen(true)}
-                    className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#0000AA]/40 hover:bg-[#F0F0FF] text-slate-700 hover:text-[#0000AA] text-[11px] font-semibold transition-colors cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E]/40 hover:bg-[#F8FAFC] text-slate-700 hover:text-[#C8102E] text-[11px] font-semibold transition-colors cursor-pointer"
                   >
                     <MessageSquare size={12} />
                     <span>Clarification</span>
@@ -533,7 +533,7 @@ export default function MyJobs() {
                   <button
                     type="button"
                     onClick={handleOpenHandover}
-                    className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#0000AA]/40 hover:bg-[#F0F0FF] text-slate-700 hover:text-[#0000AA] text-[11px] font-semibold transition-colors cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E]/40 hover:bg-[#F8FAFC] text-slate-700 hover:text-[#C8102E] text-[11px] font-semibold transition-colors cursor-pointer"
                   >
                     <ArrowRightLeft size={12} />
                     <span>Handover</span>
@@ -546,12 +546,12 @@ export default function MyJobs() {
             <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
                 <div className="flex items-center gap-2 min-w-0">
-                  <History size={15} className="text-[#0000AA] shrink-0" />
+                  <History size={15} className="text-[#C8102E] shrink-0" />
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 truncate">
                     Activity &amp; Updates
                   </h3>
                   {timelineEvents.length > 0 && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20 shrink-0">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 shrink-0">
                       {timelineEvents.length}
                     </span>
                   )}
@@ -560,7 +560,7 @@ export default function MyJobs() {
                   <button
                     type="button"
                     onClick={() => setActivityModalOpen(true)}
-                    className="text-[11px] font-bold text-[#0000AA] hover:underline shrink-0 cursor-pointer"
+                    className="text-[11px] font-bold text-[#C8102E] hover:underline shrink-0 cursor-pointer"
                   >
                     View All
                   </button>

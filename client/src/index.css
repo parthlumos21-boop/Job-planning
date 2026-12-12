@@ -2,31 +2,31 @@
 
 @theme {
   --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --color-brand-primary: #0000AA;
-  --color-brand-primary-hover: #000088;
-  --color-brand-primary-soft: #F0F0FF;
+  --color-brand-primary: #C8102E;
+  --color-brand-primary-hover: #9E0B22;
+  --color-brand-primary-soft: #F8FAFC;
 }
 
 :root {
   --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --app-background: #F4F7FC;
+  --app-background: #F8FAFC;
   --surface: #FFFFFF;
-  --surface-secondary: #EEF3FA;
-  --primary: #0000AA;
-  --primary-hover: #000088;
-  --primary-soft: #EBF0FF;
-  --accent-teal: #3ea9c4;
+  --surface-secondary: #F1F5F9;
+  --primary: #C8102E;
+  --primary-hover: #9E0B22;
+  --primary-soft: #F8FAFC;
+  --accent-teal: #C8102E;
   --text-primary: #0F172A;
   --text-secondary: #475569;
-  --border: #DCE4F2;
+  --border: #E2E8F0;
   --success: #15803D;
   --success-soft: #DCFCE7;
   --warning: #92400E;
   --warning-soft: #FEF3C7;
   --danger: #B91C1C;
   --danger-soft: #FEE2E2;
-  --info: #1D4ED8;
-  --info-soft: #DBEAFE;
+  --info: #C8102E;
+  --info-soft: #F1F5F9;
 }
 
 @layer base {
@@ -55,7 +55,7 @@
     border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #93C5FD;
+    background: #FCA5A5;
   }
 
   /* Firefox Support */

@@ -19,7 +19,7 @@ export default function JobTimelineHeader({ jobNo, jobId, onRefresh, refreshing,
         <div className="text-[11px] font-semibold text-slate-500 flex items-center gap-1.5">
           <span>Job Planning</span>
           <span className="text-slate-400">&gt;</span>
-          <span className="text-blue-800 font-bold">Timeline &amp; Delay Accountability</span>
+          <span className="text-red-800 font-bold">Timeline &amp; Delay Accountability</span>
         </div>
 
         {onClose && (
@@ -49,7 +49,7 @@ export default function JobTimelineHeader({ jobNo, jobId, onRefresh, refreshing,
             className="h-[28px] w-[28px] flex items-center justify-center rounded-[3px] bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 shadow-2xs cursor-pointer disabled:opacity-50 transition-colors"
             title="Refresh Calculation"
           >
-            <RefreshCw size={13} className={refreshing ? 'animate-spin text-blue-600' : 'text-slate-600'} />
+            <RefreshCw size={13} className={refreshing ? 'animate-spin text-[#C8102E]' : 'text-slate-600'} />
           </button>
 
           <button

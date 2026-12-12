@@ -17,6 +17,10 @@ from app.schemas import UserPayload
 from app.services.planning_engine import (
     compute_master_timeline, diff_working_days, add_working_days
 )
+from app.services.overdue_service import (
+    compute_overdue_metrics,
+    ensure_predefined_delay_reasons,
+)
 
 router = APIRouter(prefix="/planning", tags=["Planning & Dynamic Engine"])
 
@@ -60,11 +64,20 @@ class DelayEventCreate(BaseModel):
     schedule_id: int | None = None
     delay_reason_id: int | None = None
     delay_reason_code: str | None = ""
+    delay_reason_label: str | None = ""
+    custom_reason: str | None = ""
     delay_days: int = 1
     delay_start_date: date | None = None
     delay_end_date: date | None = None
+    revised_end_date: date | None = None
+    corrective_action: str | None = ""
     remarks: str = ""
     responsible_person: str = ""
+
+class ReviseScheduleDateRequest(BaseModel):
+    revised_end_date: date
+    reason_text: str
+    reason_category: str | None = "Timeline Revision"
 
 class SimulationRequest(BaseModel):
     job_id: int | None = None
@@ -273,6 +286,7 @@ async def get_delay_reasons(
     db: AsyncSession = Depends(get_db),
     user: UserPayload = Depends(get_current_user)
 ):
+    await ensure_predefined_delay_reasons(db)
     stmt = select(DelayReason).where(DelayReason.active.is_(True))
     if department:
         stmt = stmt.where(or_(func.lower(DelayReason.department) == department.lower(), DelayReason.department == 'ALL'))
@@ -437,6 +451,23 @@ async def get_job_timeline(
         if req.department not in ext_map:
             ext_map[req.department] = req
 
+    # Fetch delay events and revisions for live overdue / pending-reason status
+    de_stmt = select(JobDepartmentDelayEvent).where(
+        or_(JobDepartmentDelayEvent.job_id == real_job_id, JobDepartmentDelayEvent.job_id == job.external_id)
+    ).order_by(JobDepartmentDelayEvent.reported_at.desc())
+    delay_events = (await db.execute(de_stmt)).scalars().all()
+    delay_by_dept: dict[str, list[JobDepartmentDelayEvent]] = {}
+    for ev in delay_events:
+        delay_by_dept.setdefault((ev.department or "").lower(), []).append(ev)
+
+    rev_stmt = select(JobDepartmentScheduleRevision).where(
+        or_(JobDepartmentScheduleRevision.job_id == real_job_id, JobDepartmentScheduleRevision.job_id == job.external_id)
+    ).order_by(JobDepartmentScheduleRevision.requested_at.desc())
+    revisions = (await db.execute(rev_stmt)).scalars().all()
+    rev_by_dept: dict[str, list[JobDepartmentScheduleRevision]] = {}
+    for rv in revisions:
+        rev_by_dept.setdefault((rv.department or "").lower(), []).append(rv)
+
     output_schedules = []
     today = date.today()
 
@@ -448,11 +479,24 @@ async def get_job_timeline(
         app_ext = diff_working_days(s.original_target_date, s.approved_target_date)
         acc_delay = diff_working_days(s.approved_target_date, eff_end)
 
+        is_completed = (s.status == "Completed") or (s.actual_completion_date is not None)
+        overdue_metrics = compute_overdue_metrics(
+            s.original_target_date,
+            actual_completion_date=s.actual_completion_date,
+            is_completed=is_completed,
+            today=today,
+        )
+        dept_delays = delay_by_dept.get((s.department or "").lower(), [])
+        dept_revs = rev_by_dept.get((s.department or "").lower(), [])
+        latest_delay = dept_delays[0] if dept_delays else None
+
         output_schedules.append({
             "id": s.id,
             "department": s.department,
             "planned_start_date": s.planned_start_date,
             "original_target_date": s.original_target_date,
+            "revised_end_date": s.current_target_date if s.current_target_date and s.current_target_date != s.original_target_date else None,
+            "current_target_date": s.current_target_date,
             "calculated_target_date": s.calculated_target_date,
             "approved_target_date": s.approved_target_date,
             "actual_start_date": s.actual_start_date,
@@ -462,7 +506,16 @@ async def get_job_timeline(
             "raw_delay_days": max(0, raw_delay) if (s.actual_completion_date or today > s.approved_target_date) else 0,
             "approved_extension_days": max(0, app_ext),
             "accountable_delay_days": max(0, acc_delay) if (s.actual_completion_date or today > s.approved_target_date) else 0,
+            "overdue_status": overdue_metrics["status"],
+            "overdue_days": overdue_metrics["overdue_days"],
+            "overdue_color": overdue_metrics["color"],
+            "is_overdue": overdue_metrics["is_overdue"],
+            "pending_reason": overdue_metrics["status"] == "Overdue" and len(dept_delays) == 0,
+            "delay_events_count": len(dept_delays),
+            "latest_delay_reason": latest_delay.delay_reason_label if latest_delay else None,
+            "revisions_count": len(dept_revs),
             "status": s.status,
+            "completion_status": s.completion_status or overdue_metrics["status"],
             "pending_request": ext_map.get(s.department) if ext_map.get(s.department) and ext_map[s.department].status == "Pending" else None
         })
 
@@ -806,7 +859,7 @@ async def create_delay_event(
     if not sched:
         raise HTTPException(status_code=404, detail="Department schedule not found")
 
-    reason_label = ""
+    reason_label = (body.delay_reason_label or "").strip()
     delay_type = "INTERNAL"
     reason_code = body.delay_reason_code or ""
 
@@ -817,31 +870,110 @@ async def create_delay_event(
             delay_type = d_reason.delay_type
             reason_code = d_reason.code
 
+    if reason_label.lower() == "other" and (body.custom_reason or "").strip():
+        reason_label = f"Other: {body.custom_reason.strip()}"
+
+    full_remarks = (body.remarks or "").strip()
+    if (body.corrective_action or "").strip():
+        full_remarks = f"{full_remarks}\nCorrective Action: {body.corrective_action.strip()}".strip()
+
+    calc_metrics = compute_overdue_metrics(
+        sched.original_target_date,
+        actual_completion_date=sched.actual_completion_date,
+        is_completed=sched.status == "Completed",
+    )
+    eff_delay_days = body.delay_days if (body.delay_days and body.delay_days > 0) else max(1, calc_metrics["overdue_days"])
+
     delay_event = JobDepartmentDelayEvent(
         schedule_id=sched.id,
         job_id=sched.job_id,
         department=sched.department,
         delay_reason_id=body.delay_reason_id,
         delay_reason_code=reason_code,
-        delay_reason_label=reason_label,
+        delay_reason_label=reason_label or "Delay Reported",
         delay_type=delay_type,
-        delay_days=body.delay_days,
+        delay_days=eff_delay_days,
         delay_start_date=body.delay_start_date or date.today(),
-        delay_end_date=body.delay_end_date,
-        remarks=body.remarks,
+        delay_end_date=body.delay_end_date or body.revised_end_date,
+        remarks=full_remarks,
         reported_by=user.name or user.username,
         responsible_person=body.responsible_person or user.name or user.username,
-        status="Approved"
+        status="Reported"
     )
     db.add(delay_event)
 
-    # Increment schedule total_delay_days
-    sched.total_delay_days = (sched.total_delay_days or 0) + body.delay_days
+    # Preserve original_target_date; record revised_end_date in revision audit trail if provided
+    if body.revised_end_date:
+        old_target = sched.current_target_date or sched.approved_target_date or sched.original_target_date
+        sched.current_target_date = body.revised_end_date
+        db.add(JobDepartmentScheduleRevision(
+            schedule_id=sched.id,
+            job_id=sched.job_id,
+            department=sched.department,
+            old_target_date=old_target,
+            new_target_date=body.revised_end_date,
+            days_extended=max(0, (body.revised_end_date - (sched.original_target_date or old_target)).days) if (sched.original_target_date or old_target) else 0,
+            reason_category=reason_label or "Delay Reason Revision",
+            reason_text=full_remarks or reason_label or "Revised completion date",
+            requested_by=user.name or user.username,
+            approved_by=user.name or user.username,
+            requested_at=datetime.now(timezone.utc),
+            approved_at=datetime.now(timezone.utc),
+            status="Recorded"
+        ))
+
+    # Update schedule delay tracking
+    sched.total_delay_days = max(sched.total_delay_days or 0, eff_delay_days)
     sched.delay_status = "DELAYED"
 
     await db.commit()
     await db.refresh(delay_event)
     return {"success": True, "event": delay_event}
+
+@router.post("/schedules/{schedule_id}/revise-date")
+async def revise_schedule_end_date(
+    schedule_id: int,
+    body: ReviseScheduleDateRequest,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user)
+):
+    """Revise expected completion date without overwriting original_target_date."""
+    sched = await db.get(JobDepartmentSchedule, schedule_id)
+    if not sched:
+        raise HTTPException(status_code=404, detail="Department schedule not found")
+    if not (body.reason_text or "").strip():
+        raise HTTPException(status_code=400, detail="Revision reason is required")
+
+    old_target = sched.current_target_date or sched.approved_target_date or sched.original_target_date
+    sched.current_target_date = body.revised_end_date
+    sched.approved_target_date = body.revised_end_date
+    baseline = sched.original_target_date or old_target
+    ext_days = (body.revised_end_date - baseline).days if baseline else 0
+
+    rev = JobDepartmentScheduleRevision(
+        schedule_id=sched.id,
+        job_id=sched.job_id,
+        department=sched.department,
+        old_target_date=old_target,
+        new_target_date=body.revised_end_date,
+        days_extended=max(0, ext_days),
+        reason_category=(body.reason_category or "Timeline Revision").strip(),
+        reason_text=body.reason_text.strip(),
+        requested_by=user.name or user.username,
+        approved_by=user.name or user.username,
+        requested_at=datetime.now(timezone.utc),
+        approved_at=datetime.now(timezone.utc),
+        status="Recorded",
+    )
+    db.add(rev)
+    await db.commit()
+    await db.refresh(rev)
+    return {
+        "success": True,
+        "original_target_date": sched.original_target_date,
+        "revised_end_date": sched.current_target_date,
+        "revision": rev,
+    }
 
 @router.get("/jobs/{job_id}/delay-events")
 async def get_job_delay_events(

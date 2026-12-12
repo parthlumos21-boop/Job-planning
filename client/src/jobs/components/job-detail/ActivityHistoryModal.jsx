@@ -49,7 +49,7 @@ export function ActivityEventItem({ evt }) {
             • {actionLabel}
           </span>
           {isHandover && evt.status && (
-            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20 shrink-0">
+            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 shrink-0">
               {evt.status}
             </span>
           )}
@@ -57,7 +57,7 @@ export function ActivityEventItem({ evt }) {
             <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border shrink-0 ${
               commentVisibility === 'private'
                 ? 'bg-amber-50 text-amber-800 border-amber-200'
-                : 'bg-[#EEF4FF] text-[#0000AA] border-[#0000AA]/20'
+                : 'bg-[#F1F5F9] text-[#C8102E] border-[#C8102E]/20'
             }`}>
               {commentVisibility === 'private' ? 'Private' : 'Public'}
             </span>
@@ -118,7 +118,7 @@ export default function ActivityHistoryModal({ isOpen, onClose, events = [], job
       >
         <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-slate-200 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
               <History size={16} />
             </div>
             <div className="min-w-0">
@@ -127,7 +127,7 @@ export default function ActivityHistoryModal({ isOpen, onClose, events = [], job
                   Activity &amp; Updates History
                 </h3>
                 {displayJobNo && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20 shrink-0">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 shrink-0">
                     Job #{displayJobNo}
                   </span>
                 )}

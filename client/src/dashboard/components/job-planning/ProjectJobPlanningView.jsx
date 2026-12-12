@@ -49,34 +49,46 @@ export default function ProjectJobPlanningView({ jobs = [], isAdmin = false, onR
         </div>
       </div>
 
-      {/* 2. Main Two-Column Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div className="lg:col-span-5 min-w-0">
-          <ProjectJobTree
+      {/* 2. Main Two-Column Layout (Project & Job Structure on Right) */}
+      {(() => {
+        const jobPlanningListEl = (
+          <JobPlanningListTable
             jobs={jobs}
-            selectedJobId={activeSelectedJob?.id}
             onSelectJob={setSelectedJob}
-            onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
-          />
-        </div>
-        <div className="lg:col-span-7 min-w-0">
-          <JobPlanningDetailsPanel
-            job={activeSelectedJob}
-            isAdmin={isAdmin}
             onViewDetails={handleViewDetails}
             onEditPlan={handleEditPlan}
-            onRefresh={onRefresh}
           />
-        </div>
-      </div>
+        );
+        return (
+          <>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              <div className="lg:col-span-7 lg:order-1 min-w-0">
+                {activeSelectedJob ? (
+                  <JobPlanningDetailsPanel
+                    job={activeSelectedJob}
+                    isAdmin={isAdmin}
+                    onViewDetails={handleViewDetails}
+                    onEditPlan={handleEditPlan}
+                    onRefresh={onRefresh}
+                  />
+                ) : (
+                  jobPlanningListEl
+                )}
+              </div>
+              <div className="lg:col-span-5 lg:order-2 min-w-0">
+                <ProjectJobTree
+                  jobs={jobs}
+                  selectedJobId={activeSelectedJob?.id}
+                  onSelectJob={setSelectedJob}
+                  onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
+                />
+              </div>
+            </div>
 
-      {/* 4. Job Planning List */}
-      <JobPlanningListTable
-        jobs={jobs}
-        onSelectJob={setSelectedJob}
-        onViewDetails={handleViewDetails}
-        onEditPlan={handleEditPlan}
-      />
+            {activeSelectedJob && jobPlanningListEl}
+          </>
+        );
+      })()}
 
       {/* 5. New / Edit Job Plan Modal */}
       <NewJobPlanModal

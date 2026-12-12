@@ -140,7 +140,7 @@ export default function DepartmentActivityModal({
         {/* Modal Header */}
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-[#0000AA] text-white flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-[#C8102E] text-white flex items-center justify-center shrink-0">
               <Activity size={14} />
             </div>
             <div className="min-w-0">
@@ -158,10 +158,10 @@ export default function DepartmentActivityModal({
               type="button"
               onClick={loadFullLog}
               disabled={loading}
-              className="p-1.5 rounded-lg text-slate-500 hover:text-[#0000AA] hover:bg-[#F0F0FF] transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-slate-500 hover:text-[#C8102E] hover:bg-[#F8FAFC] transition-colors cursor-pointer"
               title="Refresh Activity Log"
             >
-              <RefreshCw size={14} className={loading ? 'animate-spin text-[#0000AA]' : ''} />
+              <RefreshCw size={14} className={loading ? 'animate-spin text-[#C8102E]' : ''} />
             </button>
             <button
               type="button"
@@ -183,7 +183,7 @@ export default function DepartmentActivityModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search by job no, user, action, or notes..."
-              className="w-full pl-8 pr-8 h-8.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 outline-none focus:bg-white focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]"
+              className="w-full pl-8 pr-8 h-8.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 outline-none focus:bg-white focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]"
             />
             {query && (
               <button
@@ -202,7 +202,7 @@ export default function DepartmentActivityModal({
         <div className="flex-1 min-h-0 overflow-y-auto px-4 py-2 divide-y divide-slate-100">
           {loading && filteredItems.length === 0 ? (
             <div className="py-12 text-center text-xs text-slate-400">
-              <RefreshCw size={20} className="animate-spin text-[#0000AA] mx-auto mb-2" />
+              <RefreshCw size={20} className="animate-spin text-[#C8102E] mx-auto mb-2" />
               Loading {deptName.toLowerCase()} activity log...
             </div>
           ) : filteredItems.length === 0 ? (
@@ -228,12 +228,12 @@ export default function DepartmentActivityModal({
                               onClose();
                               navigate(`/jobs/${act.jobId}?department=${encodeURIComponent(deptKey)}`);
                             }}
-                            className="text-[11px] font-bold text-[#0000AA] bg-[#F0F0FF] hover:bg-[#E2E2FF] px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                            className="text-[11px] font-bold text-[#C8102E] bg-[#F8FAFC] hover:bg-[#E2E2FF] px-1.5 py-0.5 rounded cursor-pointer transition-colors"
                           >
                             Job {cleanJobNo(act.jobNo)}
                           </button>
                         ) : (
-                          <span className="text-[11px] font-bold text-[#0000AA] bg-[#F0F0FF] px-1.5 py-0.5 rounded">
+                          <span className="text-[11px] font-bold text-[#C8102E] bg-[#F8FAFC] px-1.5 py-0.5 rounded">
                             Job {cleanJobNo(act.jobNo)}
                           </span>
                         )

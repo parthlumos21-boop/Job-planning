@@ -460,9 +460,9 @@ export default function AdminOversightDashboard() {
         title: 'With Delay Reason',
         subtitle: 'Explanation recorded',
         count: kpis.jobsWithDelayReason ?? 0,
-        icon: <FileText size={18} className="text-blue-600" />,
-        theme: 'border-blue-200 bg-blue-50/50 hover:border-blue-400 text-blue-900',
-        activeTheme: 'border-blue-600 bg-blue-100 ring-2 ring-blue-500/30'
+        icon: <FileText size={18} className="text-[#C8102E]" />,
+        theme: 'border-red-200 bg-red-50/50 hover:border-red-400 text-red-900',
+        activeTheme: 'border-[#C8102E] bg-red-100 ring-2 ring-[#C8102E]/30'
       },
       {
         id: 'missingDelayReason',
@@ -1321,7 +1321,7 @@ export default function AdminOversightDashboard() {
                             isDone ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
                             isLate ? 'bg-rose-100 text-rose-800 border border-rose-300' :
                             isAtRisk ? 'bg-amber-100 text-amber-800 border border-amber-300' :
-                            'bg-blue-50 text-blue-800 border border-blue-200'
+                            'bg-red-50 text-red-800 border border-red-200'
                           }`}>
                             {job.todayStatus}
                           </span>
@@ -1691,7 +1691,7 @@ export default function AdminOversightDashboard() {
                 className={`h-7 px-2.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
                   userWorkloadPage === 1
                     ? 'bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200'
-                    : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-blue-700 shadow-2xs'
+                    : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-[#9E0B22] shadow-2xs'
                 }`}
               >
                 First
@@ -1705,8 +1705,8 @@ export default function AdminOversightDashboard() {
                   onClick={() => setUserWorkloadPage(pageNum)}
                   className={`h-7 min-w-[28px] px-2 rounded-md text-xs font-bold transition-all cursor-pointer ${
                     userWorkloadPage === pageNum
-                      ? 'bg-blue-600 text-white shadow-2xs'
-                      : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-blue-700 shadow-2xs'
+                      ? 'bg-[#C8102E] text-white shadow-2xs'
+                      : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-[#9E0B22] shadow-2xs'
                   }`}
                 >
                   {pageNum}
@@ -1721,7 +1721,7 @@ export default function AdminOversightDashboard() {
                 className={`h-7 px-2.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
                   userWorkloadPage === totalWorkloadPages
                     ? 'bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200'
-                    : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-blue-700 shadow-2xs'
+                    : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-[#9E0B22] shadow-2xs'
                 }`}
               >
                 Last
@@ -1832,7 +1832,7 @@ export default function AdminOversightDashboard() {
                           <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
                             selectedJobDrawer.todayStatus === 'OVERDUE' ? 'bg-rose-100 text-rose-800' :
                             selectedJobDrawer.todayStatus === 'AT_RISK' ? 'bg-amber-100 text-amber-800' :
-                            'bg-blue-100 text-blue-800'
+                            'bg-red-100 text-red-800'
                           }`}>
                             {selectedJobDrawer.todayStatus === 'OVERDUE' ? `${selectedJobDrawer.daysVariance}d Overdue` : selectedJobDrawer.todayStatus}
                           </span>

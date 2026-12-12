@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react';
 
 /**
  * Reusable Uniform Job Number Action Pill
- * Adheres to theme primary #0000AA without hardcoded hex colors.
+ * Adheres to theme primary #C8102E without hardcoded hex colors.
  * Features a fixed-width button layout with right-aligned dropdown indicator,
  * matching the reference account/job pill styling.
  */

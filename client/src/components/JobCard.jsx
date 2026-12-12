@@ -17,12 +17,12 @@ export default function JobCard({ job, onView, onEdit, onHandover }) {
   const isAllCompleted = DEPT_SHORT_NAMES.every(d => deptStatus[d.key] === 'completed');
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:shadow-md hover:border-blue-400/80 transition-all duration-200 flex flex-col justify-between overflow-hidden group">
+    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:shadow-md hover:border-red-400/80 transition-all duration-200 flex flex-col justify-between overflow-hidden group">
       {/* Top Header */}
       <div className="p-5 pb-3">
         <div className="flex items-start justify-between gap-2 mb-2.5">
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+            <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-red-50 text-[#9E0B22] border border-red-200">
               #{job.jobNo || job.id}
             </span>
             {job.srNo && (
@@ -38,7 +38,7 @@ export default function JobCard({ job, onView, onEdit, onHandover }) {
         </div>
 
         {/* Panel Name & Project */}
-        <h3 className="text-base font-bold text-slate-800 line-clamp-1 group-hover:text-blue-600 transition-colors" title={job.panelName}>
+        <h3 className="text-base font-bold text-slate-800 line-clamp-1 group-hover:text-[#C8102E] transition-colors" title={job.panelName}>
           {job.panelName || 'Unnamed Panel'}
         </h3>
         <p className="text-xs text-slate-500 font-medium mt-0.5 line-clamp-1" title={job.projectName}>
@@ -61,7 +61,7 @@ export default function JobCard({ job, onView, onEdit, onHandover }) {
 
           {job.deliveryDate && (
             <div className="flex items-center gap-1.5 bg-slate-50 p-2 rounded-lg border border-slate-100 col-span-2">
-              <Calendar size={13} className="text-blue-500 shrink-0" />
+              <Calendar size={13} className="text-[#C8102E] shrink-0" />
               <span className="truncate">Due: <strong className="text-slate-700">{job.deliveryDate}</strong></span>
             </div>
           )}
@@ -139,7 +139,7 @@ export default function JobCard({ job, onView, onEdit, onHandover }) {
         )}
         <button
           onClick={() => onEdit && onEdit(job.id)}
-          className="inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200/70 transition-colors"
+          className="inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold text-[#9E0B22] bg-red-50 hover:bg-red-100 border border-red-200/70 transition-colors"
         >
           <Edit3 size={13} />
           Edit

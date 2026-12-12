@@ -26,13 +26,13 @@ const FILTER_OPTIONS = [
 const STATUS_STYLES = {
   completed: {
     label: 'Completed',
-    circleCls: 'bg-[#0000AA] border-2 border-[#0000AA] text-white shadow-xs',
+    circleCls: 'bg-[#C8102E] border-2 border-[#C8102E] text-white shadow-xs',
     labelCls: 'text-slate-900 font-semibold'
   },
   current: {
     label: 'Current',
-    circleCls: 'bg-[#EEF4FF] border-2 border-[#0000AA] text-[#0000AA] shadow-xs',
-    labelCls: 'text-[#0000AA] font-bold'
+    circleCls: 'bg-white border-2 border-[#C8102E] text-[#C8102E] shadow-xs',
+    labelCls: 'text-[#C8102E] font-bold'
   },
   upcoming: {
     label: 'Upcoming',
@@ -88,10 +88,10 @@ export default function WorkflowRoadmap({ jobs: _jobs = [], stats = null }) {
     FILTER_OPTIONS.find((f) => f.key === activeFilter)?.label.toLowerCase() || activeFilter;
 
   return (
-    <section className="bg-white rounded-xl border border-[#DCE4F2] shadow-2xs p-3.5 sm:p-4 space-y-3.5">
+    <section className="bg-white rounded-xl border border-[#E5E7EB] shadow-2xs p-3 sm:p-3.5 space-y-2.5 h-full flex flex-col justify-between">
       {/* Header & Filter Pills */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-slate-100">
-        <h3 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
+        <h3 className="text-xs font-bold text-slate-900 truncate">
           Job Workflow Roadmap
         </h3>
 
@@ -103,10 +103,10 @@ export default function WorkflowRoadmap({ jobs: _jobs = [], stats = null }) {
                 key={opt.key}
                 type="button"
                 onClick={() => setActiveFilter(opt.key)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border transition-colors cursor-pointer ${
                   isActive
-                    ? 'bg-[#0000AA] text-white border-[#0000AA]'
-                    : 'bg-[#F4F7FC] text-slate-600 border-[#DCE4F2] hover:border-[#0000AA]/40 hover:text-[#0000AA]'
+                    ? 'bg-[#C8102E] text-white border-[#C8102E]'
+                    : 'bg-[#F9FAFB] text-slate-600 border-[#E5E7EB] hover:border-[#C8102E]/40 hover:text-[#C8102E]'
                 }`}
               >
                 {opt.label}
@@ -122,8 +122,8 @@ export default function WorkflowRoadmap({ jobs: _jobs = [], stats = null }) {
           No {activeFilterLabel} stages.
         </div>
       ) : (
-        <div className="overflow-x-auto pb-1">
-          <div className="flex items-start justify-between min-w-[520px] px-2 pt-8 pb-2">
+        <div className="pb-0.5">
+          <div className="flex flex-wrap sm:flex-nowrap items-start justify-center sm:justify-between gap-x-2 gap-y-3 px-1 pt-5 pb-1">
             {filteredStages.map((stage, idx) => {
               const Icon = DEPT_ICONS[stage.key] || Settings;
               const style = STATUS_STYLES[stage.statusKey] || STATUS_STYLES.upcoming;
@@ -137,18 +137,18 @@ export default function WorkflowRoadmap({ jobs: _jobs = [], stats = null }) {
 
               return (
                 <React.Fragment key={stage.key}>
-                  <div className="relative group flex flex-col items-center shrink-0 w-[112px]">
+                  <div className="relative group flex flex-col items-center flex-1 min-w-[76px] max-w-[100px]">
                     {/* Dark Tooltip on Hover / Tap */}
                     <div
                       role="tooltip"
-                      className={`pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white shadow-md transition-opacity duration-150 ${
+                      className={`pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap rounded-md bg-slate-900 px-2 py-0.5 text-[10.5px] font-medium text-white shadow-md transition-opacity duration-150 ${
                         isTooltipOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
                       }`}
                     >
                       {tooltipText}
                     </div>
 
-                    {/* 48px Circular Stage Icon */}
+                    {/* 36px Circular Stage Icon */}
                     <div className="relative">
                       <button
                         type="button"
@@ -157,27 +157,27 @@ export default function WorkflowRoadmap({ jobs: _jobs = [], stats = null }) {
                         }
                         onBlur={() => setOpenTooltipKey(null)}
                         aria-label={`${stage.label}: ${tooltipText}`}
-                        className={`w-12 h-12 rounded-full flex items-center justify-center transition-transform duration-150 hover:scale-105 cursor-pointer ${style.circleCls}`}
+                        className={`w-9 h-9 rounded-full flex items-center justify-center transition-transform duration-150 hover:scale-105 cursor-pointer ${style.circleCls}`}
                       >
-                        <Icon size={20} strokeWidth={2} />
+                        <Icon size={16} strokeWidth={2} />
                       </button>
                       {stage.statusKey === 'completed' && (
                         <span
-                          className="pointer-events-none absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white border border-[#0000AA] text-[#0000AA] flex items-center justify-center shadow-2xs"
+                          className="pointer-events-none absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-white border border-[#C8102E] text-[#C8102E] flex items-center justify-center shadow-2xs"
                           aria-hidden="true"
                         >
-                          <Check size={10} strokeWidth={3} />
+                          <Check size={8} strokeWidth={3} />
                         </span>
                       )}
                     </div>
 
-                    {/* Stage Name (max 112px, wrap up to 2 lines) */}
+                    {/* Stage Name */}
                     <span
-                      className={`mt-2 text-center text-xs font-semibold leading-tight max-w-[112px] line-clamp-2 ${
+                      className={`mt-1.5 text-center text-[11px] font-semibold leading-tight max-w-[96px] line-clamp-2 ${
                         stage.statusKey === 'upcoming'
                           ? 'text-slate-500'
                           : stage.statusKey === 'current'
-                          ? 'text-[#0000AA]'
+                          ? 'text-[#C8102E]'
                           : 'text-slate-900'
                       }`}
                     >
@@ -185,16 +185,16 @@ export default function WorkflowRoadmap({ jobs: _jobs = [], stats = null }) {
                     </span>
 
                     {/* Count Line */}
-                    <p className="mt-0.5 text-[11px] text-gray-500 text-center">
+                    <p className="mt-0.5 text-[10px] text-gray-500 text-center">
                       {stage.done} / {stage.total} jobs
                     </p>
                   </div>
 
                   {/* Connector Line */}
                   {nextStage && (
-                    <div className="flex-1 flex items-center mt-6 px-1 min-w-[20px]">
+                    <div className="hidden sm:flex flex-1 items-center mt-[18px] px-0.5 min-w-[8px]">
                       {isSolidConnector ? (
-                        <div className="w-full h-0.5 bg-[#0000AA] rounded-full" />
+                        <div className="w-full h-0.5 bg-[#C8102E] rounded-full" />
                       ) : (
                         <div className="w-full border-t-2 border-dotted border-slate-300" />
                       )}

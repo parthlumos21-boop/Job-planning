@@ -1,19 +1,10 @@
 import React from 'react';
-import { Eye, Edit3, ClipboardList } from 'lucide-react';
+import { Eye, Edit3 } from 'lucide-react';
 import { getJobPlanningMeta, getPlanStatusBadgeClass } from './jobPlanningUtils';
 
 export default function JobPlanningDetailsPanel({ job, onViewDetails, onEditPlan }) {
   if (!job) {
-    return (
-      <div className="bg-white rounded-xl border border-slate-200 p-8 flex flex-col items-center justify-center text-center min-h-[320px]">
-        <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mb-3">
-          <ClipboardList size={20} />
-        </div>
-        <p className="text-xs font-medium text-slate-500">
-          Select a Job from the Project Structure to view planning details.
-        </p>
-      </div>
-    );
+    return null;
   }
 
   const meta = getJobPlanningMeta(job);
@@ -42,7 +33,7 @@ export default function JobPlanningDetailsPanel({ job, onViewDetails, onEditPlan
             </div>
             <div>
               <span className="text-[11px] text-slate-500 block">Job Number</span>
-              <span className="font-bold text-[#0000AA] font-mono">{meta.jobNo}</span>
+              <span className="font-bold text-[#C8102E] font-mono">{meta.jobNo}</span>
             </div>
             <div>
               <span className="text-[11px] text-slate-500 block">Job Name</span>

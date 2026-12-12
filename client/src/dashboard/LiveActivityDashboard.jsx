@@ -1,8 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { isAdminUser } from '../config/authUtils';
 import { Search, RefreshCw, X } from 'lucide-react';
 import { cleanJobNo } from '../config/marketingFormConfig';
+import Pagination from '../components/common/Pagination';
 
 // Preserved export for LiveActivityWidget.jsx and DepartmentDashboard.jsx
 export const normalizeDepartment = (deptStr) => {
@@ -188,7 +191,16 @@ function buildActivityDescription(act, deptLabelsMap) {
   return String(act.notes || nv.note || nv.explanation || '').trim();
 }
 
+const getTimelineDotBorder = (deptKey) => {
+  if (deptKey === 'marketing') return 'border-[#C8102E]';
+  if (deptKey === 'mechanical') return 'border-[#2B4FA8]';
+  if (deptKey === 'design') return 'border-[#18A058]';
+  return 'border-slate-400';
+};
+
 export default function LiveActivityDashboard() {
+  const { user } = useAuth();
+  const isAdmin = isAdminUser(user);
   const [activities, setActivities] = useState([]);
   const [deptLabelsMap, setDeptLabelsMap] = useState(DEPT_LABELS);
   const [loading, setLoading] = useState(true);
@@ -199,6 +211,9 @@ export default function LiveActivityDashboard() {
   const [selectedDate, setSelectedDate] = useState('');
   const [sseConnected, setSseConnected] = useState(false);
   const [expandedIds, setExpandedIds] = useState({});
+  const [viewMode, setViewMode] = useState('list');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5);
 
   const fetchData = async () => {
     try {
@@ -282,6 +297,17 @@ export default function LiveActivityDashboard() {
       });
   }, [activities, selectedDept, selectedType, selectedDate, search]);
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedDept, selectedType, selectedDate, search, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredActivities.length / Math.max(1, pageSize)));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedActivities = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredActivities.slice(start, start + pageSize);
+  }, [filteredActivities, safePage, pageSize]);
+
   const stats = useMemo(() => {
     const activeDepts = new Set();
     const contributors = new Set();
@@ -304,7 +330,7 @@ export default function LiveActivityDashboard() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-3.5 pb-12 overflow-x-hidden">
+    <div className="w-full space-y-3.5 pb-12 overflow-x-hidden">
       {/* 1. Compact Header */}
       <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
         <div className="min-w-0">
@@ -312,11 +338,39 @@ export default function LiveActivityDashboard() {
             Live Activity &amp; Logs
           </h1>
           <p className="text-xs text-slate-500">
-            Department activity monitoring
+            {isAdmin ? 'Department activity monitoring' : 'My project & job activity'}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div
+            role="group"
+            aria-label="View mode"
+            className="inline-flex items-center rounded-full border border-slate-200 bg-white p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                viewMode === 'list'
+                  ? 'bg-[#C8102E] text-white'
+                  : 'bg-white text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              List
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('timeline')}
+              className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                viewMode === 'timeline'
+                  ? 'bg-[#C8102E] text-white'
+                  : 'bg-white text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Timeline
+            </button>
+          </div>
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700">
             <span className={`w-2 h-2 rounded-full ${sseConnected ? 'bg-emerald-500' : 'bg-amber-400'}`} />
             <span>{sseConnected ? 'Live' : 'Syncing'}</span>
@@ -328,7 +382,7 @@ export default function LiveActivityDashboard() {
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
             title="Refresh activity logs"
           >
-            <RefreshCw size={13} className={refreshing ? 'animate-spin text-[#0000AA]' : ''} />
+            <RefreshCw size={13} className={refreshing ? 'animate-spin text-[#C8102E]' : ''} />
             <span>Refresh</span>
           </button>
         </div>
@@ -342,7 +396,7 @@ export default function LiveActivityDashboard() {
         </div>
         <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-2xs">
           <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Active Departments</div>
-          <div className="text-xl font-bold text-[#0000AA] mt-0.5">{stats.activeDepartments}</div>
+          <div className="text-xl font-bold text-[#C8102E] mt-0.5">{stats.activeDepartments}</div>
         </div>
         <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-2xs">
           <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Active Contributors</div>
@@ -359,7 +413,7 @@ export default function LiveActivityDashboard() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search job #, job name, company, or user..."
-            className="w-full pl-8 pr-7 h-8.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#0000AA] focus:outline-none"
+            className="w-full pl-8 pr-7 h-8.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#C8102E] focus:outline-none"
           />
           {search && (
             <button
@@ -378,7 +432,7 @@ export default function LiveActivityDashboard() {
             value={selectedDept}
             onChange={(e) => setSelectedDept(e.target.value)}
             aria-label="Filter by Department"
-            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#0000AA] focus:outline-none cursor-pointer"
+            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#C8102E] focus:outline-none cursor-pointer"
           >
             {DEPARTMENT_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -389,7 +443,7 @@ export default function LiveActivityDashboard() {
             value={selectedType}
             onChange={(e) => setSelectedType(e.target.value)}
             aria-label="Filter by Activity Type"
-            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#0000AA] focus:outline-none cursor-pointer"
+            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#C8102E] focus:outline-none cursor-pointer"
           >
             {ACTIVITY_TYPE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -402,7 +456,7 @@ export default function LiveActivityDashboard() {
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
               aria-label="Filter by Date"
-              className="w-full h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#0000AA] focus:outline-none"
+              className="w-full h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#C8102E] focus:outline-none"
             />
             {selectedDate && (
               <button
@@ -418,81 +472,130 @@ export default function LiveActivityDashboard() {
         </div>
       </div>
 
-      {/* 4. Simple Compact Activity Feed */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs divide-y divide-slate-100">
-        {loading ? (
-          <div className="p-8 text-center text-xs text-slate-400">Loading activity logs...</div>
-        ) : filteredActivities.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500">No activity logs match the selected filters.</div>
-        ) : (
-          filteredActivities.map((act, idx) => {
-            const rowId = act.id || idx;
-            const deptKey = normalizeActivityDept(act.department);
-            const deptLabel = deptLabelsMap[deptKey] || String(act.department || 'Planning');
-            const title = formatActivityTitle(deptLabel, act.action);
-            const timeLabel = formatLocalTimestamp(act.timestamp);
-            const jobNoClean = cleanJobNo(act.jobNo || '') || String(act.jobId || '');
-            const jobName = act.panelName || 'Untitled Job';
-            const company = act.clientName || '';
-            const who = act.performedBy || act.performed_by || act.updated_by || 'System';
-            const description = buildActivityDescription(act, deptLabelsMap);
-            const isLongDesc = description.length > 130;
-            const isExpanded = Boolean(expandedIds[rowId]);
+      {/* 4. Simple Compact Activity Feed (List or Timeline) + Pagination */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+        <div className={viewMode === 'list' ? 'divide-y divide-slate-100' : 'py-1'}>
+          {loading ? (
+            <div className="p-8 text-center text-xs text-slate-400">Loading activity logs...</div>
+          ) : paginatedActivities.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">No activity logs match the selected filters.</div>
+          ) : (
+            paginatedActivities.map((act, idx) => {
+              const rowId = act.id || idx;
+              const deptKey = normalizeActivityDept(act.department);
+              const deptLabel = deptLabelsMap[deptKey] || String(act.department || 'Planning');
+              const title = formatActivityTitle(deptLabel, act.action);
+              const timeLabel = formatLocalTimestamp(act.timestamp);
+              const jobNoClean = cleanJobNo(act.jobNo || '') || String(act.jobId || '');
+              const jobName = act.panelName || 'Untitled Job';
+              const company = act.clientName || '';
+              const who = act.performedBy || act.performed_by || act.updated_by || 'System';
+              const description = buildActivityDescription(act, deptLabelsMap);
+              const isLongDesc = description.length > 130;
+              const isExpanded = Boolean(expandedIds[rowId]);
+              const isFirst = idx === 0;
+              const isLast = idx === paginatedActivities.length - 1;
 
-            return (
-              <div key={rowId} className="px-4 py-3 hover:bg-slate-50/60 transition-colors space-y-1">
-                {/* Row 1: Department Badge + Timestamp */}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/80 truncate">
-                    {deptLabel}
-                  </span>
-                  <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap shrink-0">
-                    {timeLabel}
-                  </span>
-                </div>
-
-                {/* Row 2: Activity Title */}
-                <div className="text-[13px] font-semibold text-slate-900 leading-snug">
-                  {title}
-                </div>
-
-                {/* Row 3: Job Name · Company Name */}
-                <div className="text-xs text-slate-700 truncate">
-                  {jobName}{company ? ` · ${company}` : ''}
-                </div>
-
-                {/* Row 4: Job # · User Name */}
-                <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5">
-                  <Link
-                    to={`/admin/jobs/${act.jobId}`}
-                    className="font-semibold text-[#0000AA] hover:underline"
-                  >
-                    Job #{jobNoClean}
-                  </Link>
-                  <span>·</span>
-                  <span className="text-slate-700 font-medium">{who}</span>
-                </div>
-
-                {/* Row 5: Short Activity Description (only if present) */}
-                {description && (
-                  <div className="pt-0.5 text-xs text-slate-600">
-                    <p className={isLongDesc && !isExpanded ? 'line-clamp-2' : 'whitespace-pre-wrap break-words'}>
-                      {description}
-                    </p>
-                    {isLongDesc && (
-                      <button
-                        type="button"
-                        onClick={() => toggleExpand(rowId)}
-                        className="text-[11px] font-semibold text-[#0000AA] hover:underline mt-0.5 cursor-pointer"
-                      >
-                        {isExpanded ? 'Show Less' : 'View Details'}
-                      </button>
-                    )}
+              const eventContent = (
+                <>
+                  {/* Row 1: Department Badge + Timestamp */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/80 truncate">
+                      {deptLabel}
+                    </span>
+                    <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap shrink-0">
+                      {timeLabel}
+                    </span>
                   </div>
-                )}
-              </div>
-            );
-          })
+
+                  {/* Row 2: Activity Title */}
+                  <div className="text-[13px] font-semibold text-slate-900 leading-snug">
+                    {title}
+                  </div>
+
+                  {/* Row 3: Job Name · Company Name */}
+                  <div className="text-xs text-slate-700 truncate">
+                    {jobName}{company ? ` · ${company}` : ''}
+                  </div>
+
+                  {/* Row 4: Job # · User Name */}
+                  <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5">
+                    <Link
+                      to={isAdmin ? `/admin/jobs/${act.jobId}` : `/jobs/${act.jobId}`}
+                      className="font-semibold text-[#C8102E] hover:underline"
+                    >
+                      Job #{jobNoClean}
+                    </Link>
+                    <span>·</span>
+                    <span className="text-slate-700 font-medium">{who}</span>
+                  </div>
+
+                  {/* Row 5: Short Activity Description (only if present) */}
+                  {description && (
+                    <div className="pt-0.5 text-xs text-slate-600">
+                      <p className={isLongDesc && !isExpanded ? 'line-clamp-2' : 'whitespace-pre-wrap break-words'}>
+                        {description}
+                      </p>
+                      {isLongDesc && (
+                        <button
+                          type="button"
+                          onClick={() => toggleExpand(rowId)}
+                          className="text-[11px] font-semibold text-[#C8102E] hover:underline mt-0.5 cursor-pointer"
+                        >
+                          {isExpanded ? 'Show Less' : 'View Details'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              );
+
+              if (viewMode === 'timeline') {
+                return (
+                  <div key={rowId} className="relative pr-4 pl-4 py-3">
+                    {!isFirst && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-[21px] top-0 h-[21px] w-[2px] bg-slate-200"
+                      />
+                    )}
+                    {!isLast && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-[21px] top-[21px] bottom-0 w-[2px] bg-slate-200"
+                      />
+                    )}
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-[16px] top-[15px] w-3 h-3 rounded-full bg-white border-[3px] z-10 ${getTimelineDotBorder(deptKey)}`}
+                    />
+                    <div className="pl-[34px] space-y-1">
+                      {eventContent}
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div key={rowId} className="px-4 py-3 hover:bg-slate-50/60 transition-colors space-y-1">
+                  {eventContent}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {!loading && filteredActivities.length > 0 && (
+          <Pagination
+            currentPage={safePage}
+            totalItems={filteredActivities.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setCurrentPage(1);
+            }}
+          />
         )}
       </div>
     </div>

@@ -6,7 +6,7 @@ export default function JobReadinessSection({ readinessChecks, readinessCount })
     <div className="space-y-3">
       <div className="flex items-center justify-between text-xs text-slate-500">
         <span>Evaluates mandatory prerequisites before planning execution.</span>
-        <span className="font-bold text-[#0000AA]">
+        <span className="font-bold text-[#C8102E]">
           {readinessCount} / {readinessChecks.length} Criteria Ready
         </span>
       </div>

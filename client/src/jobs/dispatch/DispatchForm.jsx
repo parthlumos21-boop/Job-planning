@@ -16,7 +16,7 @@ export default function DispatchForm({ job, onUpdate }) {
     onUpdate(data);
   };
 
-  const inputClass = "mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm px-3 py-2.5 border bg-white";
+  const inputClass = "mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-[#C8102E] focus:ring-[#C8102E] text-sm px-3 py-2.5 border bg-white";
   const labelClass = "block text-sm font-medium text-gray-700";
 
   return (

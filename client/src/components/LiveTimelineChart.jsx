@@ -212,10 +212,10 @@ export default function LiveTimelineChart({
           <button
             onClick={onRefresh}
             disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1 bg-white border border-slate-200 hover:bg-slate-50 text-blue-600 rounded-[7px] text-xs font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-1 bg-white border border-slate-200 hover:bg-slate-50 text-[#C8102E] rounded-[7px] text-xs font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
             title="Refresh timeline records"
           >
-            <RefreshCw size={13} className={`text-blue-600 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw size={13} className={`text-[#C8102E] ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
           </button>
         )}
@@ -238,7 +238,7 @@ export default function LiveTimelineChart({
               value={timelineSearch}
               onChange={(e) => setTimelineSearch(e.target.value)}
               placeholder="Search job or worker..."
-              className="w-full pl-8 pr-2.5 py-1 bg-white border border-slate-200 rounded-[7px] text-xs focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 text-slate-800 placeholder-slate-400 font-medium"
+              className="w-full pl-8 pr-2.5 py-1 bg-white border border-slate-200 rounded-[7px] text-xs focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]/20 text-slate-800 placeholder-slate-400 font-medium"
             />
           </div>
         </div>
@@ -250,7 +250,7 @@ export default function LiveTimelineChart({
               onClick={() => setZoomMode('shift')}
               className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                 zoomMode === 'shift'
-                  ? 'bg-blue-50 text-blue-600 border border-blue-400 font-bold shadow-2xs'
+                  ? 'bg-red-50 text-[#C8102E] border border-red-400 font-bold shadow-2xs'
                   : 'hover:text-slate-900 border border-transparent'
               }`}
               title="8-Hour Shift Window"
@@ -261,7 +261,7 @@ export default function LiveTimelineChart({
               onClick={() => setZoomMode('day')}
               className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                 zoomMode === 'day'
-                  ? 'bg-blue-50 text-blue-600 border border-blue-400 font-bold shadow-2xs'
+                  ? 'bg-red-50 text-[#C8102E] border border-red-400 font-bold shadow-2xs'
                   : 'hover:text-slate-900 border border-transparent'
               }`}
               title="24-Hour Day Window"
@@ -272,7 +272,7 @@ export default function LiveTimelineChart({
               onClick={() => setZoomMode('week')}
               className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                 zoomMode === 'week'
-                  ? 'bg-blue-50 text-blue-600 border border-blue-400 font-bold shadow-2xs'
+                  ? 'bg-red-50 text-[#C8102E] border border-red-400 font-bold shadow-2xs'
                   : 'hover:text-slate-900 border border-transparent'
               }`}
               title="7-Day Horizon"
@@ -283,7 +283,7 @@ export default function LiveTimelineChart({
               onClick={() => setZoomMode('month')}
               className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                 zoomMode === 'month'
-                  ? 'bg-blue-50 text-blue-600 border border-blue-400 font-bold shadow-2xs'
+                  ? 'bg-red-50 text-[#C8102E] border border-red-400 font-bold shadow-2xs'
                   : 'hover:text-slate-900 border border-transparent'
               }`}
               title="30-Day Monthly View"
@@ -294,8 +294,8 @@ export default function LiveTimelineChart({
               onClick={() => setZoomMode('dynamic')}
               className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                 zoomMode === 'dynamic'
-                  ? 'bg-blue-50 text-blue-600 border border-blue-400 font-bold shadow-2xs'
-                  : 'text-blue-600 hover:text-blue-800 border border-transparent'
+                  ? 'bg-red-50 text-[#C8102E] border border-red-400 font-bold shadow-2xs'
+                  : 'text-[#C8102E] hover:text-red-800 border border-transparent'
               }`}
               title="Auto-Fit All Jobs"
             >
@@ -307,7 +307,7 @@ export default function LiveTimelineChart({
           <button
             type="button"
             onClick={() => setZoomMode('dynamic')}
-            className="p-1.5 bg-white border border-slate-200 rounded-[7px] text-slate-600 hover:text-blue-600 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
+            className="p-1.5 bg-white border border-slate-200 rounded-[7px] text-slate-600 hover:text-[#C8102E] hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
             title="Jump to date"
           >
             <Calendar size={14} />
@@ -401,14 +401,14 @@ export default function LiveTimelineChart({
                     key={job.id}
                     onClick={() => onSelectJob && onSelectJob(job)}
                     className={`flex items-stretch hover:bg-slate-50/80 transition-colors cursor-pointer group ${
-                      isSelected ? 'bg-[#0000AA]/5' : ''
+                      isSelected ? 'bg-[#C8102E]/5' : ''
                     }`}
                   >
                     {/* Frozen Left Column (Exact Image Match) */}
                     <div className="w-[340px] shrink-0 p-3 border-r border-slate-200 bg-white group-hover:bg-slate-50/90 sticky left-0 z-20 shadow-xs flex items-center justify-between gap-2.5">
                       <div className="flex items-start gap-2 min-w-0">
                         {/* Flow / Department Icon */}
-                        <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600 border border-blue-200/60 mt-0.5 shrink-0">
+                        <div className="p-1.5 rounded-lg bg-red-50 text-[#C8102E] border border-red-200/60 mt-0.5 shrink-0">
                           <Layers size={14} />
                         </div>
 
@@ -416,7 +416,7 @@ export default function LiveTimelineChart({
                         <div className="min-w-0 flex-1">
                           {/* Line 1: Job Number & Panel Name */}
                           <div className="flex items-center gap-1.5 truncate">
-                            <span className="font-bold text-xs text-blue-600 group-hover:text-blue-800 transition-colors shrink-0">
+                            <span className="font-bold text-xs text-[#C8102E] group-hover:text-red-800 transition-colors shrink-0">
                               #{job.jobNo || job.id}
                             </span>
                             <span className="text-xs font-semibold text-slate-900 truncate" title={job.panelName}>
@@ -445,7 +445,7 @@ export default function LiveTimelineChart({
                             : isPaused
                             ? 'bg-amber-50 text-amber-700 border-amber-200'
                             : isCompleted
-                            ? 'bg-blue-50 text-blue-700 border-blue-200'
+                            ? 'bg-red-50 text-[#9E0B22] border-red-200'
                             : 'bg-slate-50 text-slate-700 border-slate-200'
                         }`}
                       >

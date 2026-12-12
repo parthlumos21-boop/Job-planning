@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { isAdminUser } from '../config/authUtils';
 import {
   Inbox, RefreshCw, CheckCircle2, FileText, Download, ExternalLink, AlertCircle
 } from 'lucide-react';
@@ -9,6 +11,8 @@ import ReturnJobModal from './components/ReturnJobModal';
 
 export default function IncomingJobsPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = isAdminUser(user);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -42,7 +46,7 @@ export default function IncomingJobsPage() {
     try {
       setActionLoading(true);
       await api.post(`/jobs/${job.jobId}/incoming/accept`, {});
-      await fetchIncoming();
+      navigate(isAdmin ? `/admin/jobs/new?jobId=${job.jobId}` : `/jobs/new?jobId=${job.jobId}`);
     } catch (err) {
       alert('Failed to accept job: ' + (err.response?.data?.detail || err.message));
     } finally {
@@ -56,7 +60,7 @@ export default function IncomingJobsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white px-4 py-3.5 rounded-xl border border-slate-200/90 shadow-xs">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-blue-50 text-blue-600 shrink-0">
+            <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-red-50 text-[#C8102E] shrink-0">
               <Inbox size={15} />
             </span>
             <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight truncate">
@@ -92,12 +96,12 @@ export default function IncomingJobsPage() {
 
       {loading ? (
         <div className="py-16 text-center text-slate-400">
-          <RefreshCw size={24} className="animate-spin mx-auto mb-2.5 text-blue-600" />
+          <RefreshCw size={24} className="animate-spin mx-auto mb-2.5 text-[#C8102E]" />
           <p className="text-xs font-semibold">Loading incoming jobs...</p>
         </div>
       ) : incomingJobs.length === 0 ? (
         <div className="p-10 sm:p-12 text-center bg-white rounded-xl border border-slate-200/80 shadow-xs space-y-2.5">
-          <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+          <div className="w-12 h-12 rounded-xl bg-red-50 text-[#C8102E] flex items-center justify-center mx-auto">
             <Inbox size={22} />
           </div>
           <h3 className="text-sm font-bold text-slate-900">No Incoming Jobs Pending Acceptance</h3>
@@ -106,7 +110,7 @@ export default function IncomingJobsPage() {
           </p>
           <button
             onClick={() => navigate('/my-tasks')}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-[#0000AA] hover:bg-[#000088] text-white rounded-lg text-xs font-bold transition-colors mt-1 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-[#C8102E] hover:bg-[#9E0B22] text-white rounded-lg text-xs font-bold transition-colors mt-1 cursor-pointer"
           >
             Go to Active Tasks
           </button>
@@ -133,7 +137,7 @@ export default function IncomingJobsPage() {
                 <div className="px-4 py-3 bg-slate-50/70 border-b border-slate-100 flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-black text-[#0000AA]">
+                      <span className="text-sm font-black text-[#C8102E]">
                         Job {cleanJobNo(job.jobNo)}
                       </span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-amber-50 text-amber-700 border border-amber-200">
@@ -151,7 +155,7 @@ export default function IncomingJobsPage() {
 
                   <Link
                     to={jobUrl}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-[#0000AA] bg-white hover:bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-lg transition-colors shrink-0"
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-[#C8102E] bg-white hover:bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-lg transition-colors shrink-0"
                   >
                     <span>View Job</span>
                     <ExternalLink size={12} />
@@ -193,7 +197,7 @@ export default function IncomingJobsPage() {
                   {tasks.length > 0 ? (
                     <div className="space-y-2">
                       {tasks.map((t, idx) => (
-                        <div key={t.id || idx} className="px-3 py-2.5 bg-blue-50/40 rounded-lg border border-blue-100 space-y-1.5">
+                        <div key={t.id || idx} className="px-3 py-2.5 bg-red-50/40 rounded-lg border border-red-100 space-y-1.5">
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
                             <span className="text-xs font-bold text-slate-900">
                               {t.taskName}
@@ -203,7 +207,7 @@ export default function IncomingJobsPage() {
                               <span>•</span>
                               <span>Target: <strong className="text-slate-800">{t.targetDate || '5 Days'}</strong></span>
                               <span>•</span>
-                              <span className="font-bold text-blue-700">{t.estimatedEffort || 8}h</span>
+                              <span className="font-bold text-[#9E0B22]">{t.estimatedEffort || 8}h</span>
                             </div>
                           </div>
                           {t.instructions && (
@@ -233,7 +237,7 @@ export default function IncomingJobsPage() {
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700 transition-colors max-w-full"
                           title={`${doc.originalName} (${doc.fileSizeKb} KB)`}
                         >
-                          <FileText size={12} className="text-blue-600 shrink-0" />
+                          <FileText size={12} className="text-[#C8102E] shrink-0" />
                           <span className="truncate max-w-[160px]">{doc.originalName}</span>
                           <Download size={11} className="text-slate-400 shrink-0" />
                         </a>

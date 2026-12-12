@@ -262,7 +262,7 @@ export default function MarketingJobDashboard() {
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
         {/* Left Side: Clean Marketing Status Indicator */}
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-blue-50/80 border border-blue-100/90 text-[#0000AA] flex items-center justify-center shrink-0 shadow-2xs">
+          <div className="w-8 h-8 rounded-xl bg-red-50/80 border border-red-100/90 text-[#C8102E] flex items-center justify-center shrink-0 shadow-2xs">
             <Briefcase size={16} strokeWidth={2.2} />
           </div>
           <div>
@@ -317,7 +317,7 @@ export default function MarketingJobDashboard() {
             <RefreshCw
               size={13}
               strokeWidth={2}
-              className={`text-slate-500 ${refreshing ? 'animate-spin text-[#0000AA]' : ''}`}
+              className={`text-slate-500 ${refreshing ? 'animate-spin text-[#C8102E]' : ''}`}
             />
             <span className="whitespace-nowrap">Refresh Data</span>
           </button>
@@ -325,7 +325,7 @@ export default function MarketingJobDashboard() {
           {/* Pill Button: Create Job */}
           <button
             onClick={() => navigate('/jobs/new')}
-            className="h-[34px] px-3 sm:px-3.5 rounded-full flex items-center gap-1.5 text-xs font-bold text-white bg-[#0000AA] hover:bg-blue-900 shadow-xs hover:shadow transition-all cursor-pointer shrink-0"
+            className="h-[34px] px-3 sm:px-3.5 rounded-full flex items-center gap-1.5 text-xs font-bold text-white bg-[#C8102E] hover:bg-blue-900 shadow-xs hover:shadow transition-all cursor-pointer shrink-0"
             title="Create Job"
           >
             <PlusCircle size={15} strokeWidth={2.2} />
@@ -339,7 +339,7 @@ export default function MarketingJobDashboard() {
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3 animate-in fade-in">
           <div className="flex items-center justify-between pb-2 border-b border-slate-100">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
-              <Sparkles size={14} className="text-blue-600" />
+              <Sparkles size={14} className="text-[#C8102E]" />
               Live Marketing Team Activity Feed
             </h3>
             <button
@@ -358,7 +358,7 @@ export default function MarketingJobDashboard() {
                     {act.createdAt ? new Date(act.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                   </span>
                 </div>
-                <p className="text-blue-700 font-semibold">{act.action.replace(/_/g, ' ')}</p>
+                <p className="text-[#9E0B22] font-semibold">{act.action.replace(/_/g, ' ')}</p>
                 <p className="text-slate-500 text-[11px]">By: <span className="font-medium text-slate-800">{act.updatedBy || 'Marketing'}</span></p>
               </div>
             ))}
@@ -372,7 +372,7 @@ export default function MarketingJobDashboard() {
         <div
           onClick={() => setActiveFilter(activeFilter === 'in_progress' ? 'all' : 'in_progress')}
           className={`cursor-pointer rounded-2xl transition-all ${
-            activeFilter === 'in_progress' ? 'ring-2 ring-[#0000AA] shadow-xs' : ''
+            activeFilter === 'in_progress' ? 'ring-2 ring-[#C8102E] shadow-xs' : ''
           }`}
           title="Click to filter Active Jobs"
         >
@@ -420,7 +420,7 @@ export default function MarketingJobDashboard() {
         <div
           onClick={() => setActiveFilter(activeFilter === 'awaiting_acceptance' ? 'all' : 'awaiting_acceptance')}
           className={`cursor-pointer rounded-2xl transition-all ${
-            activeFilter === 'awaiting_acceptance' ? 'ring-2 ring-blue-500 shadow-xs' : ''
+            activeFilter === 'awaiting_acceptance' ? 'ring-2 ring-[#C8102E] shadow-xs' : ''
           }`}
           title="Click to filter Design Handover Pending"
         >

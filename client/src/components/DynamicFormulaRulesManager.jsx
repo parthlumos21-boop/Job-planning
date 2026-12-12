@@ -241,7 +241,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
       {/* Top Title Bar */}
       <div className="px-4 py-2.5 bg-slate-50 text-slate-800 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200">
         <div className="flex items-center gap-2">
-          <Settings2 size={16} className="text-blue-700" />
+          <Settings2 size={16} className="text-[#9E0B22]" />
           <h3 className="text-xs font-bold text-slate-800 tracking-tight">
             Dynamic Department Formula Engine Configurator
           </h3>
@@ -278,7 +278,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
                 onClick={() => setActiveDept(r.department)}
                 className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize transition-all cursor-pointer whitespace-nowrap ${
                   activeDept === r.department
-                    ? 'bg-white text-blue-700 border border-slate-300 shadow-2xs font-bold'
+                    ? 'bg-white text-[#9E0B22] border border-slate-300 shadow-2xs font-bold'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                 }`}
               >
@@ -292,21 +292,21 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
 
       {/* Selected Job Simulation Card (If Job is selected) */}
       {selectedJob && (
-        <div className="mx-3.5 mt-3 p-3 rounded-[3px] border border-blue-200 bg-blue-50/50 space-y-2 text-xs">
+        <div className="mx-3.5 mt-3 p-3 rounded-[3px] border border-red-200 bg-red-50/50 space-y-2 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <Sparkles size={14} className="text-blue-600" />
-              <h4 className="text-xs font-bold uppercase tracking-wider text-blue-900">
+              <Sparkles size={14} className="text-[#C8102E]" />
+              <h4 className="text-xs font-bold uppercase tracking-wider text-red-900">
                 Formula Simulation for Job #{selectedJob.jobNo}
               </h4>
-              <span className="text-[10px] font-semibold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded-[2px]">
+              <span className="text-[10px] font-semibold text-[#9E0B22] bg-red-100 px-1.5 py-0.5 rounded-[2px]">
                 Read-Only Sandbox
               </span>
             </div>
             {onClearSelectedJob && (
               <button
                 onClick={onClearSelectedJob}
-                className="text-xs text-blue-700 hover:underline font-semibold cursor-pointer"
+                className="text-xs text-[#9E0B22] hover:underline font-semibold cursor-pointer"
               >
                 Clear Selection
               </button>
@@ -327,8 +327,8 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
               <span className="font-bold text-slate-800">{selectedJob.typeOfIndustries || 'Standard'}</span>
             </div>
             <div className="bg-white p-2 rounded-[2px] border border-slate-200 shadow-2xs">
-              <span className="text-[10px] uppercase font-bold text-blue-600 block">Simulated Days</span>
-              <span className="font-bold text-blue-700">
+              <span className="text-[10px] uppercase font-bold text-[#C8102E] block">Simulated Days</span>
+              <span className="font-bold text-[#9E0B22]">
                 {activeTimeline?.duration_days || selectedRule?.base_days || '—'} Working Days
               </span>
             </div>
@@ -340,7 +340,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
       <div className="mx-3.5 mt-3 p-2.5 bg-white rounded-lg border border-slate-200 text-xs shadow-2xs space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
           <div className="flex items-center gap-1.5 font-bold text-slate-800 text-[11px]">
-            <span className="capitalize text-blue-700">{selectedRule?.department}</span>
+            <span className="capitalize text-[#9E0B22]">{selectedRule?.department}</span>
             <span>Formula Evaluation:</span>
           </div>
           <span className="text-[10px] font-semibold text-slate-500">
@@ -356,7 +356,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
               <React.Fragment key={p.key}>
                 <span className="px-2 py-0.5 bg-slate-100 text-slate-800 rounded-[3px] font-semibold text-[11px] border border-slate-300 flex items-center gap-1 shadow-2xs">
                   <span className="font-bold text-slate-700">{p.name}:</span>
-                  <span className="text-blue-700 font-extrabold">{pTotal}d</span>
+                  <span className="text-[#9E0B22] font-extrabold">{pTotal}d</span>
                 </span>
                 <ArrowRight size={12} className="text-slate-400 shrink-0" />
               </React.Fragment>
@@ -364,7 +364,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
           })}
 
           {/* Current Department Stage Evaluation */}
-          <span className="px-2 py-0.5 bg-blue-50 text-blue-900 rounded-[3px] font-semibold text-[11px] border border-blue-200 shadow-2xs">
+          <span className="px-2 py-0.5 bg-red-50 text-red-900 rounded-[3px] font-semibold text-[11px] border border-red-200 shadow-2xs">
             Base: {selectedRule?.base_days || 1}d
           </span>
           {(activeTimeline?.applied_modifiers || selectedRule?.condition_modifiers || []).map((m, idx) => (
@@ -380,7 +380,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
           {activeDeptKey === 'dispatch' && (
             <>
               <ArrowRight size={12} className="text-slate-400 shrink-0" />
-              <span className="px-2.5 py-0.5 bg-blue-700 text-white rounded-[3px] font-extrabold text-[11px] shadow-2xs">
+              <span className="px-2.5 py-0.5 bg-[#9E0B22] text-white rounded-[3px] font-extrabold text-[11px] shadow-2xs">
                 Total Days (All Departments): {pipelineMetrics.totalPipelineDays} Working Days
               </span>
             </>
@@ -411,7 +411,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
                     max="60"
                     value={selectedRule.base_days}
                     onChange={(e) => handleUpdateBaseDays(selectedRule.department, e.target.value)}
-                    className="w-full h-[32px] px-2.5 rounded-[3px] border border-slate-300 font-bold text-xs text-slate-900 bg-white focus:border-blue-500 focus:outline-none transition-colors"
+                    className="w-full h-[32px] px-2.5 rounded-[3px] border border-slate-300 font-bold text-xs text-slate-900 bg-white focus:border-[#C8102E] focus:outline-none transition-colors"
                   />
                   <span className="text-[10px] text-slate-500 mt-0.5 block">Starting duration before any additional day rules</span>
                 </div>
@@ -425,7 +425,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
                     value={selectedRule.description || ''}
                     onChange={(e) => setRules(prev => prev.map(r => r.department === selectedRule.department ? { ...r, description: e.target.value } : r))}
                     placeholder="Standard manufacturing timeline"
-                    className="w-full h-[32px] px-2.5 rounded-[3px] border border-slate-300 text-xs text-slate-800 bg-white focus:border-blue-500 focus:outline-none transition-colors"
+                    className="w-full h-[32px] px-2.5 rounded-[3px] border border-slate-300 text-xs text-slate-800 bg-white focus:border-[#C8102E] focus:outline-none transition-colors"
                   />
                 </div>
               </div>
@@ -436,7 +436,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
               <button
                 onClick={() => handleSaveRule(selectedRule)}
                 disabled={savingDept === selectedRule.department}
-                className="h-[32px] px-3.5 rounded-[3px] bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer border border-blue-700 disabled:opacity-50 transition-colors"
+                className="h-[32px] px-3.5 rounded-[3px] bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer border border-blue-700 disabled:opacity-50 transition-colors"
               >
                 <Save size={13} />
                 <span>{savingDept === selectedRule.department ? 'Saving...' : 'Save Formula Rule'}</span>
@@ -458,7 +458,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
                 <span>Additional Working Day Rules</span>
                 <button
                   onClick={() => handleAddModifier(selectedRule.department)}
-                  className="h-[28px] px-2.5 rounded-[3px] bg-white hover:bg-slate-50 text-blue-700 border border-slate-300 text-xs font-semibold flex items-center gap-1 shadow-2xs cursor-pointer transition-colors"
+                  className="h-[28px] px-2.5 rounded-[3px] bg-white hover:bg-slate-50 text-[#9E0B22] border border-slate-300 text-xs font-semibold flex items-center gap-1 shadow-2xs cursor-pointer transition-colors"
                 >
                   <Plus size={12} />
                   <span>+ Add Rule</span>
@@ -487,7 +487,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
                           <select
                             value={currField}
                             onChange={(e) => handleModifierChange(selectedRule.department, idx, 'field', e.target.value)}
-                            className="w-full h-[30px] px-2 rounded-[3px] border border-slate-300 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:border-blue-500"
+                            className="w-full h-[30px] px-2 rounded-[3px] border border-slate-300 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:border-[#C8102E]"
                           >
                             {fieldDefinitions.length > 0 ? (
                               fieldDefinitions.map(f => (
@@ -513,7 +513,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
                           <select
                             value={mod.operator || 'equals'}
                             onChange={(e) => handleModifierChange(selectedRule.department, idx, 'operator', e.target.value)}
-                            className="w-full h-[30px] px-1.5 rounded-[3px] border border-slate-300 text-xs text-slate-700 bg-white focus:outline-none focus:border-blue-500"
+                            className="w-full h-[30px] px-1.5 rounded-[3px] border border-slate-300 text-xs text-slate-700 bg-white focus:outline-none focus:border-[#C8102E]"
                           >
                             <option value="equals">=</option>
                             <option value="not_equals">!=</option>
@@ -532,7 +532,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
                             <select
                               value={mod.value || ''}
                               onChange={(e) => handleModifierChange(selectedRule.department, idx, 'value', e.target.value)}
-                              className="w-full h-[30px] px-2 rounded-[3px] border border-slate-300 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:border-blue-500"
+                              className="w-full h-[30px] px-2 rounded-[3px] border border-slate-300 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:border-[#C8102E]"
                             >
                               {fieldDef.options.map(opt => (
                                 <option key={opt.value} value={opt.value}>
@@ -544,7 +544,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
                             <select
                               value={String(mod.value)}
                               onChange={(e) => handleModifierChange(selectedRule.department, idx, 'value', e.target.value === 'true')}
-                              className="w-full h-[30px] px-2 rounded-[3px] border border-slate-300 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:border-blue-500"
+                              className="w-full h-[30px] px-2 rounded-[3px] border border-slate-300 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:border-[#C8102E]"
                             >
                               <option value="true">Yes / True</option>
                               <option value="false">No / False</option>
@@ -555,21 +555,21 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
                               value={mod.value ?? ''}
                               onChange={(e) => handleModifierChange(selectedRule.department, idx, 'value', e.target.value)}
                               placeholder="Value..."
-                              className="w-full h-[30px] px-2 rounded-[3px] border border-slate-300 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:border-blue-500"
+                              className="w-full h-[30px] px-2 rounded-[3px] border border-slate-300 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:border-[#C8102E]"
                             />
                           )}
                         </div>
 
                         {/* Additional Days */}
                         <div className="w-20">
-                          <span className="text-[10px] font-bold text-blue-700 block mb-0.5">+Days</span>
+                          <span className="text-[10px] font-bold text-[#9E0B22] block mb-0.5">+Days</span>
                           <input
                             type="number"
                             min="-10"
                             max="45"
                             value={mod.additionalDays ?? mod.additional_days ?? 0}
                             onChange={(e) => handleModifierChange(selectedRule.department, idx, 'additionalDays', parseInt(e.target.value) || 0)}
-                            className="w-full h-[30px] px-2 rounded-[3px] border border-blue-300 text-xs font-bold text-blue-800 bg-blue-50/40 text-center"
+                            className="w-full h-[30px] px-2 rounded-[3px] border border-red-300 text-xs font-bold text-red-800 bg-red-50/40 text-center"
                           />
                         </div>
 
@@ -581,7 +581,7 @@ export default function DynamicFormulaRulesManager({ user, onClose, selectedJob,
                             value={mod.label || mod.condition_label || ''}
                             onChange={(e) => handleModifierChange(selectedRule.department, idx, 'label', e.target.value)}
                             placeholder="e.g. Extra testing required"
-                            className="w-full h-[30px] px-2 rounded-[3px] border border-slate-300 text-xs text-slate-800 bg-white focus:outline-none focus:border-blue-500"
+                            className="w-full h-[30px] px-2 rounded-[3px] border border-slate-300 text-xs text-slate-800 bg-white focus:outline-none focus:border-[#C8102E]"
                           />
                         </div>
 

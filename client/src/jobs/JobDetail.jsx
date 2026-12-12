@@ -325,7 +325,7 @@ export default function JobDetail() {
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-2 text-xs text-slate-500">
-        <Loader2 className="animate-spin text-[#0000AA]" size={28} />
+        <Loader2 className="animate-spin text-[#C8102E]" size={28} />
         <span>Loading Job Planning Workspace...</span>
       </div>
     );
@@ -368,7 +368,7 @@ export default function JobDetail() {
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="px-4 py-2 bg-[#0000AA] hover:bg-[#000088] text-white rounded-lg text-xs font-semibold cursor-pointer"
+            className="px-4 py-2 bg-[#C8102E] hover:bg-[#9E0B22] text-white rounded-lg text-xs font-semibold cursor-pointer"
           >
             Return to Dashboard
           </button>
@@ -550,13 +550,13 @@ export default function JobDetail() {
           {/* Job Summary */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-3">
             <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-              <BarChart3 size={15} className="text-[#0000AA]" />
+              <BarChart3 size={15} className="text-[#C8102E]" />
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Job Summary</h3>
             </div>
             <div className="space-y-2 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-500">Stage</span>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20">
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20">
                   {currentStage.replace('_', ' ')}
                 </span>
               </div>
@@ -580,14 +580,14 @@ export default function JobDetail() {
           {/* Quick Actions */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-3">
             <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-              <Zap size={15} className="text-[#0000AA]" />
+              <Zap size={15} className="text-[#C8102E]" />
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Quick Actions</h3>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setModalState(prev => ({ ...prev, clarificationOpen: true }))}
-                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#0000AA]/40 hover:bg-[#F0F0FF] text-slate-700 hover:text-[#0000AA] text-[11px] font-semibold transition-colors cursor-pointer"
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E]/40 hover:bg-[#F8FAFC] text-slate-700 hover:text-[#C8102E] text-[11px] font-semibold transition-colors cursor-pointer"
               >
                 <MessageSquare size={13} />
                 <span className="truncate">Clarification</span>
@@ -596,7 +596,7 @@ export default function JobDetail() {
               <button
                 type="button"
                 onClick={handleOpenHandover}
-                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#0000AA]/40 hover:bg-[#F0F0FF] text-slate-700 hover:text-[#0000AA] text-[11px] font-semibold transition-colors cursor-pointer"
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E]/40 hover:bg-[#F8FAFC] text-slate-700 hover:text-[#C8102E] text-[11px] font-semibold transition-colors cursor-pointer"
               >
                 <ArrowRightLeft size={13} />
                 <span className="truncate">Handover</span>
@@ -606,7 +606,7 @@ export default function JobDetail() {
                 type="button"
                 onClick={() => quickUploadRef.current?.click()}
                 disabled={uploadingFile}
-                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#0000AA]/40 hover:bg-[#F0F0FF] text-slate-700 hover:text-[#0000AA] text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E]/40 hover:bg-[#F8FAFC] text-slate-700 hover:text-[#C8102E] text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60"
               >
                 <Upload size={13} />
                 <span className="truncate">{uploadingFile ? 'Uploading...' : 'Upload Doc'}</span>
@@ -634,12 +634,12 @@ export default function JobDetail() {
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-2.5">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2 min-w-0">
-                <History size={15} className="text-[#0000AA] shrink-0" />
+                <History size={15} className="text-[#C8102E] shrink-0" />
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 truncate">
                   Activity &amp; Updates
                 </h3>
                 {timelineData.events.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20 shrink-0">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 shrink-0">
                     {timelineData.events.length}
                   </span>
                 )}
@@ -648,7 +648,7 @@ export default function JobDetail() {
                 <button
                   type="button"
                   onClick={() => setActivityModalOpen(true)}
-                  className="text-[11px] font-bold text-[#0000AA] hover:underline shrink-0 cursor-pointer"
+                  className="text-[11px] font-bold text-[#C8102E] hover:underline shrink-0 cursor-pointer"
                 >
                   View All
                 </button>

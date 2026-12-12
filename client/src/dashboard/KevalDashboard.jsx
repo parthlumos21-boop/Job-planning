@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { isAdminUser } from '../config/authUtils';
 import { cleanJobNo } from '../config/marketingFormConfig';
 import ActiveJobTimelineDrawer from '../components/timeline/ActiveJobTimelineDrawer';
-import { Search, RefreshCw, X, Clock, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, RefreshCw, X, Clock, ChevronLeft, ChevronRight, ArrowLeft } from 'lucide-react';
 
 const DEPT_OPTIONS = [
   { key: 'all', label: 'All Departments' },
@@ -75,6 +76,7 @@ function matchesTimePeriod(ts, period) {
 const ITEMS_PER_PAGE = 15;
 
 export default function KevalDashboard() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = isAdminUser(user);
 
@@ -355,17 +357,27 @@ export default function KevalDashboard() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-3.5 pb-12 overflow-x-hidden">
+    <div className="w-full space-y-3.5 pb-12 overflow-x-hidden">
       {/* 1. Clean Header */}
-      <div className="bg-white rounded-xl border border-[#DCE4F2] px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="min-w-0">
-          <h1 className="text-base font-bold text-slate-900 tracking-tight">
-            Live monitor and analytics
-          </h1>
-          <p className="text-xs text-slate-500">
-            {new Date().toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}
-            {lastUpdated ? ` · updated ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}
-          </p>
+      <div className="bg-white rounded-xl border border-[#E5E7EB] px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/admin/dashboard'))}
+            className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 hover:text-[#C8102E] inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+          >
+            <ArrowLeft size={14} />
+            <span>Back</span>
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-base font-bold text-slate-900 tracking-tight truncate">
+              Live monitor and analytics
+            </h1>
+            <p className="text-xs text-slate-500">
+              {new Date().toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}
+              {lastUpdated ? ` · updated ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -384,9 +396,9 @@ export default function KevalDashboard() {
             type="button"
             onClick={fetchMonitoringData}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#DCE4F2] bg-white hover:bg-[#F4F7FC] text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F9FAFB] text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
           >
-            <RefreshCw size={13} className={refreshing ? 'animate-spin text-[#0000AA]' : ''} />
+            <RefreshCw size={13} className={refreshing ? 'animate-spin text-[#C8102E]' : ''} />
             <span>Refresh</span>
           </button>
         </div>
@@ -394,19 +406,19 @@ export default function KevalDashboard() {
 
       {/* 2. Five Summary Cards (2x2+1 mobile, 5 in a row desktop) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <div className="bg-white rounded-xl border border-[#DCE4F2] px-4 py-3">
+        <div className="bg-white rounded-xl border border-[#E5E7EB] px-4 py-3">
           <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Active now</div>
-          <div className="text-xl font-bold text-[#0000AA] mt-0.5">{summary.activeNow}</div>
+          <div className="text-xl font-bold text-[#C8102E] mt-0.5">{summary.activeNow}</div>
         </div>
-        <div className="bg-white rounded-xl border border-[#DCE4F2] px-4 py-3">
+        <div className="bg-white rounded-xl border border-[#E5E7EB] px-4 py-3">
           <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Waiting to start</div>
           <div className="text-xl font-bold text-slate-800 mt-0.5">{summary.waitingToStart}</div>
         </div>
-        <div className="bg-white rounded-xl border border-[#DCE4F2] px-4 py-3">
+        <div className="bg-white rounded-xl border border-[#E5E7EB] px-4 py-3">
           <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Completed today</div>
           <div className="text-xl font-bold text-emerald-600 mt-0.5">{summary.completedToday}</div>
         </div>
-        <div className="bg-white rounded-xl border border-[#DCE4F2] px-4 py-3">
+        <div className="bg-white rounded-xl border border-[#E5E7EB] px-4 py-3">
           <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">On hold</div>
           <div className="text-xl font-bold text-amber-600 mt-0.5">{summary.onHold}</div>
         </div>
@@ -417,7 +429,7 @@ export default function KevalDashboard() {
       </div>
 
       {/* 3. Simple Filters */}
-      <div className="bg-white rounded-xl border border-[#DCE4F2] p-3 flex flex-col lg:flex-row lg:items-center gap-2.5">
+      <div className="bg-white rounded-xl border border-[#E5E7EB] p-3 flex flex-col lg:flex-row lg:items-center gap-2.5">
         <div className="relative flex-1 min-w-0">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
@@ -425,7 +437,7 @@ export default function KevalDashboard() {
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Search by Job, Department, Worker, Panel, or Customer..."
-            className="w-full pl-8 pr-7 h-8.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#0000AA] focus:outline-none"
+            className="w-full pl-8 pr-7 h-8.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#C8102E] focus:outline-none"
           />
           {searchTerm && (
             <button
@@ -443,7 +455,7 @@ export default function KevalDashboard() {
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value)}
             aria-label="Department"
-            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#0000AA] focus:outline-none cursor-pointer"
+            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#C8102E] focus:outline-none cursor-pointer"
           >
             {DEPT_OPTIONS.map((opt) => (
               <option key={opt.key} value={opt.key}>{opt.label}</option>
@@ -454,7 +466,7 @@ export default function KevalDashboard() {
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             aria-label="Job Status"
-            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#0000AA] focus:outline-none cursor-pointer"
+            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#C8102E] focus:outline-none cursor-pointer"
           >
             <option value="all">All Statuses</option>
             <option value="draft">Draft</option>
@@ -469,7 +481,7 @@ export default function KevalDashboard() {
             value={timePeriod}
             onChange={(e) => setTimePeriod(e.target.value)}
             aria-label="Time Period"
-            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#0000AA] focus:outline-none cursor-pointer"
+            className="h-8.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#C8102E] focus:outline-none cursor-pointer"
           >
             <option value="shift">Current Shift</option>
             <option value="today">Today</option>
@@ -521,7 +533,7 @@ export default function KevalDashboard() {
                       className="hover:bg-slate-50/80 transition-colors cursor-pointer"
                     >
                       <td className="py-2 px-3 max-w-[220px]">
-                        <div className="font-bold text-[#0000AA] truncate">
+                        <div className="font-bold text-[#C8102E] truncate">
                           {cleanJobNo(job.jobNo) || `#${job.id}`}
                         </div>
                         <div className="font-semibold text-slate-800 truncate">{job.panelName || 'Untitled Panel'}</div>

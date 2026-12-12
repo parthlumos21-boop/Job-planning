@@ -74,7 +74,7 @@ export default function ProjectJobTree({
                       <ChevronRight size={14} className="text-slate-500 shrink-0" />
                     )}
                     {isExpanded ? (
-                      <FolderOpen size={15} className="text-[#0000AA] shrink-0" />
+                      <FolderOpen size={15} className="text-[#C8102E] shrink-0" />
                     ) : (
                       <Folder size={15} className="text-slate-500 shrink-0" />
                     )}
@@ -92,7 +92,7 @@ export default function ProjectJobTree({
                         type="button"
                         onClick={() => onAddJobToProject(projectName)}
                         title={`Add job under ${projectName}`}
-                        className="p-1 rounded border border-[#0000AA]/25 bg-[#F0F0FF] hover:bg-[#E4E4FF] text-[#0000AA] cursor-pointer"
+                        className="p-1 rounded border border-[#C8102E]/25 bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[#C8102E] cursor-pointer"
                       >
                         <Plus size={11} />
                       </button>
@@ -120,19 +120,19 @@ export default function ProjectJobTree({
                               onClick={() => onSelectJob(job)}
                               className={`w-full px-2.5 py-2 rounded-md flex items-start justify-between gap-2 text-left transition-colors cursor-pointer ${
                                 isSelected
-                                  ? 'bg-[#F0F0FF] border border-[#0000AA]/30'
+                                  ? 'bg-[#F8FAFC] border border-[#C8102E]/30'
                                   : 'hover:bg-slate-50 border border-transparent'
                               }`}
                             >
                               <div className="flex items-start gap-2 min-w-0">
                                 <FileText
                                   size={13}
-                                  className={`mt-0.5 shrink-0 ${isSelected ? 'text-[#0000AA]' : 'text-slate-400'}`}
+                                  className={`mt-0.5 shrink-0 ${isSelected ? 'text-[#C8102E]' : 'text-slate-400'}`}
                                 />
                                 <div className="min-w-0">
                                   <p
                                     className={`text-xs font-semibold truncate ${
-                                      isSelected ? 'text-[#0000AA]' : 'text-slate-800'
+                                      isSelected ? 'text-[#C8102E]' : 'text-slate-800'
                                     }`}
                                     title={jobName}
                                   >

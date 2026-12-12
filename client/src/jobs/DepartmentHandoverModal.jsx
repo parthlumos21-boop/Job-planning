@@ -243,7 +243,7 @@ export default function DepartmentHandoverModal({
         {/* Header - Clean Job Number without '#' */}
         <div className="px-6 py-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-blue-600/30 text-blue-400 border border-blue-500/30">
+            <div className="p-2 rounded-xl bg-[#C8102E]/30 text-blue-400 border border-[#C8102E]/30">
               <ArrowRight size={18} />
             </div>
             <div>
@@ -270,8 +270,8 @@ export default function DepartmentHandoverModal({
         <div className="px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
           <div className="flex items-center gap-2">
             {job.planningOwnerName && (
-              <span className="text-slate-600 font-medium flex items-center gap-1.5 bg-blue-50/80 px-2.5 py-1 rounded-lg border border-blue-100">
-                <User size={13} className="text-blue-600" />
+              <span className="text-slate-600 font-medium flex items-center gap-1.5 bg-red-50/80 px-2.5 py-1 rounded-lg border border-red-100">
+                <User size={13} className="text-[#C8102E]" />
                 Planning Owner: <strong className="text-slate-900 font-bold">{job.planningOwnerName}</strong>
               </span>
             )}
@@ -318,7 +318,7 @@ export default function DepartmentHandoverModal({
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">Audit Trail & Handover Timeline</h4>
               {historyLoading ? (
                 <div className="py-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-                  <Loader2 size={16} className="animate-spin text-blue-500" />
+                  <Loader2 size={16} className="animate-spin text-[#C8102E]" />
                   <span>Loading history...</span>
                 </div>
               ) : history.length === 0 ? (
@@ -331,7 +331,7 @@ export default function DepartmentHandoverModal({
                     <div key={h.id || i} className="relative group">
                       <span className={`absolute -left-6 top-1 w-3 h-3 rounded-full border-2 border-white ${
                         h.action === 'HANDOVER_RETURNED' || (h.reason && h.reason.includes('Returned')) ? 'bg-rose-500' :
-                        h.action === 'HANDOVER_ACCEPTED' ? 'bg-emerald-500' : 'bg-blue-500'
+                        h.action === 'HANDOVER_ACCEPTED' ? 'bg-emerald-500' : 'bg-[#C8102E]'
                       }`} />
                       <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200/80 text-xs space-y-1 hover:border-slate-300 transition-colors">
                         <div className="flex items-center justify-between text-slate-500">
@@ -374,7 +374,7 @@ export default function DepartmentHandoverModal({
                       <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">
                         Target Department
                       </span>
-                      <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-lg shadow-xs">
+                      <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-[#C8102E] text-white text-xs font-bold rounded-lg shadow-xs">
                         <Building2 size={13} />
                         <span>Planning (Own Department)</span>
                       </div>
@@ -486,7 +486,7 @@ export default function DepartmentHandoverModal({
                       <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">
                         Current Department
                       </span>
-                      <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-lg shadow-xs">
+                      <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-[#C8102E] text-white text-xs font-bold rounded-lg shadow-xs">
                         <Building2 size={13} />
                         <span>Planning</span>
                       </div>
@@ -577,7 +577,7 @@ export default function DepartmentHandoverModal({
               <div className="pt-2 border-t border-slate-100">
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-xs font-bold text-slate-700">Attachments (PO / Drawings / Specs / Excel)</label>
-                  <label className="text-xs text-blue-600 hover:text-blue-700 font-medium cursor-pointer flex items-center gap-1">
+                  <label className="text-xs text-[#C8102E] hover:text-[#9E0B22] font-medium cursor-pointer flex items-center gap-1">
                     {uploadingFile ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
                     <span>Upload Document</span>
                     <input type="file" onChange={handleFileUpload} className="hidden" />
@@ -593,7 +593,7 @@ export default function DepartmentHandoverModal({
                     {attachedFiles.map((f, i) => (
                       <div key={f.id || i} className="flex items-center justify-between p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs">
                         <div className="flex items-center gap-2 truncate">
-                          <FileText size={14} className="text-blue-500 shrink-0" />
+                          <FileText size={14} className="text-[#C8102E] shrink-0" />
                           <span className="font-medium text-slate-800 truncate">{f.originalName || f.storedName}</span>
                           <span className="text-[10px] text-slate-400">({Math.round((f.size || 0) / 1024)} KB)</span>
                         </div>
@@ -602,7 +602,7 @@ export default function DepartmentHandoverModal({
                             <button
                               type="button"
                               onClick={() => setPreviewFile(f)}
-                              className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                              className="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-[#9E0B22] rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                               title="View inside modal"
                             >
                               <Eye size={12} />

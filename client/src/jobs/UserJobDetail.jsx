@@ -249,7 +249,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
   if (loading) {
     return (
       <div className="py-20 text-center text-slate-400">
-        <RefreshCw size={28} className="animate-spin mx-auto mb-3 text-blue-600" />
+        <RefreshCw size={28} className="animate-spin mx-auto mb-3 text-[#C8102E]" />
         <p className="text-sm font-semibold">Loading Department Workflow...</p>
       </div>
     );
@@ -268,7 +268,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
         <div className="flex items-center justify-center gap-2 pt-2">
           <button
             onClick={() => navigate('/my-tasks')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#C8102E] hover:bg-[#9E0B22] text-white rounded-xl text-xs font-bold shadow-xs"
           >
             <ArrowLeft size={14} /> Back to My Jobs
           </button>
@@ -346,7 +346,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
               {/* Current Status Pill */}
               <span className={`px-3 py-1 rounded-full text-xs font-black shadow-2xs ${
                 currentStatus === 'In Progress'
-                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                  ? 'bg-red-50 text-[#9E0B22] border border-red-200'
                   : currentStatus === 'Pending Acceptance'
                   ? 'bg-amber-50 text-amber-700 border border-amber-200'
                   : currentStatus === 'Needs Clarification'
@@ -382,7 +382,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                 setTaskEstimatedEffortInput('4');
                 setAddTaskOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all shadow-xs cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#C8102E] hover:bg-[#9E0B22] text-white font-bold text-xs rounded-xl transition-all shadow-xs cursor-pointer"
             >
               <Plus size={14} />
               <span>+ Add Task</span>
@@ -395,7 +395,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
               onClick={() => setReassignModalOpen(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition-all shadow-xs cursor-pointer"
             >
-              <UserCheck size={14} className="text-blue-600" />
+              <UserCheck size={14} className="text-[#C8102E]" />
               <span>Reassign User</span>
             </button>
           )}
@@ -519,7 +519,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                 <div key={step.key} className="flex items-center gap-2 shrink-0">
                   <div className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${
                     isCurrent
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      ? 'bg-[#C8102E] text-white border-[#C8102E] shadow-xs'
                       : isPassed
                       ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
                       : 'bg-slate-50 text-slate-400 border-slate-200'
@@ -613,7 +613,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                     setTaskAssigneeInput(ownership?.assignedUser || deptUserCandidates[0] || '');
                     setAddTaskOpen(true);
                   }}
-                  className="mt-2 text-[11px] font-bold text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className="mt-2 text-[11px] font-bold text-[#C8102E] hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Plus size={12} /> Add Task
                 </button>
@@ -641,7 +641,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
               </p>
               <button
                 onClick={() => setUploadDocOpen(true)}
-                className="mt-2 text-[11px] font-bold text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                className="mt-2 text-[11px] font-bold text-[#C8102E] hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
                 <Upload size={12} /> Upload Document
               </button>
@@ -668,7 +668,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
               </p>
               <button
                 onClick={() => setReassignModalOpen(true)}
-                className="mt-2 text-[11px] font-bold text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                className="mt-2 text-[11px] font-bold text-[#C8102E] hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
                 <UserCheck size={12} /> Assign / Reassign
               </button>
@@ -695,7 +695,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
               </p>
               <button
                 onClick={() => navigate(`/jobs/edit/${job.id}`)}
-                className="mt-2 text-[11px] font-bold text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                className="mt-2 text-[11px] font-bold text-[#C8102E] hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
                 <Edit3 size={12} /> Edit Date
               </button>
@@ -711,7 +711,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
         <div className="p-5 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-gradient-to-r from-slate-50/70 to-white">
           <div>
             <div className="flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-blue-600 text-white shadow-xs">
+              <span className="p-1.5 rounded-lg bg-[#C8102E] text-white shadow-xs">
                 <CheckSquare size={16} />
               </span>
               <h3 className="text-base font-black text-slate-900 tracking-tight">
@@ -735,7 +735,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                   setTaskEstimatedEffortInput('4');
                   setAddTaskOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all shadow-xs cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#C8102E] hover:bg-[#9E0B22] text-white font-bold text-xs rounded-xl transition-all shadow-xs cursor-pointer"
               >
                 <Plus size={14} />
                 <span>+ Add Task</span>
@@ -751,7 +751,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                 }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition-all shadow-xs cursor-pointer"
               >
-                <UserPlus size={14} className="text-blue-600" />
+                <UserPlus size={14} className="text-[#C8102E]" />
                 <span>Quick Reassign Task</span>
               </button>
             )}
@@ -786,7 +786,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                               : isTaskBlocked
                               ? 'bg-rose-50 text-rose-700 border-rose-200'
-                              : 'bg-blue-50 text-blue-700 border-blue-200'
+                              : 'bg-red-50 text-[#9E0B22] border-red-200'
                           }`}>
                             {t.status || 'In Progress'}
                           </span>
@@ -853,7 +853,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                         <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs text-slate-700 min-w-[200px]">
                           <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 mb-1">
                             <span>Planned: <strong>{t.estimatedEffort || 0}h</strong></span>
-                            <span>Actual Logged: <strong className="text-blue-600">{t.actualEffort || 0}h</strong></span>
+                            <span>Actual Logged: <strong className="text-[#C8102E]">{t.actualEffort || 0}h</strong></span>
                           </div>
                           <div className="text-[11px] font-bold text-amber-700 bg-amber-50/80 px-2 py-0.5 rounded border border-amber-200/70 text-center">
                             Remaining: {Math.max(0, Number(t.estimatedEffort || 0) - Number(t.actualEffort || 0))}h
@@ -903,7 +903,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
             </div>
           ) : (
             <div className="p-10 text-center bg-slate-50 rounded-2xl border border-slate-200/80 space-y-3">
-              <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+              <div className="w-12 h-12 rounded-xl bg-red-50 text-[#C8102E] flex items-center justify-center mx-auto">
                 <CheckSquare size={22} />
               </div>
               <h4 className="text-sm font-bold text-slate-800">No Active Tasks Yet</h4>
@@ -916,7 +916,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                     setTaskAssigneeInput(ownership?.assignedUser || deptUserCandidates[0] || '');
                     setAddTaskOpen(true);
                   }}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-all inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="px-4 py-2 bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold rounded-xl transition-all inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
                   <Plus size={14} />
                   <span>Create First Task</span>
@@ -976,7 +976,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                   {workflowState.documents.map((doc) => (
                     <tr key={doc.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3 px-3 font-bold text-slate-800 flex items-center gap-2">
-                        <FileText size={16} className="text-blue-600 shrink-0" />
+                        <FileText size={16} className="text-[#C8102E] shrink-0" />
                         <span className="truncate max-w-xs" title={doc.fileName || doc.originalName}>
                           {doc.fileName || doc.originalName}
                         </span>
@@ -1000,7 +1000,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                           href={doc.fileUrl || `/uploads/${job.id}/${doc.fileName}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-3 py-1 bg-white hover:bg-slate-100 text-blue-600 hover:text-blue-800 font-bold rounded-lg border border-slate-200 shadow-2xs transition-all"
+                          className="inline-flex items-center gap-1 px-3 py-1 bg-white hover:bg-slate-100 text-[#C8102E] hover:text-red-800 font-bold rounded-lg border border-slate-200 shadow-2xs transition-all"
                         >
                           <Download size={12} />
                           <span>View / Download</span>
@@ -1040,7 +1040,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3.5">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
             <div className="flex items-center gap-2">
-              <div className="p-1 rounded-md bg-blue-50 text-blue-600"><Cpu size={14} /></div>
+              <div className="p-1 rounded-md bg-red-50 text-[#C8102E]"><Cpu size={14} /></div>
               <h3 className="text-xs font-black uppercase tracking-wider text-slate-700">
                 5. Technical Specifications
               </h3>
@@ -1147,7 +1147,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-slate-900">{h.action}</span>
                     <span className="text-slate-300">•</span>
-                    <span className="font-semibold text-blue-600 capitalize">{h.department}</span>
+                    <span className="font-semibold text-[#C8102E] capitalize">{h.department}</span>
                   </div>
                   <p className="text-slate-500 font-medium">
                     Performed by: <strong className="text-slate-800">{h.performedBy || 'System'}</strong>
@@ -1263,7 +1263,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                 </div>
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-400 block">Actual Logged</span>
-                  <span className="font-black text-blue-600">{editingTask?.actualEffort || myTask?.actualEffort || 0}h</span>
+                  <span className="font-black text-[#C8102E]">{editingTask?.actualEffort || myTask?.actualEffort || 0}h</span>
                 </div>
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-400 block">Remaining</span>
@@ -1345,7 +1345,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                   type="submit"
                   disabled={actionLoading}
                   className={`px-5 py-2 rounded-xl text-xs font-bold text-white shadow-xs cursor-pointer ${
-                    isCompletingTask ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-blue-600 hover:bg-blue-700'
+                    isCompletingTask ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-[#C8102E] hover:bg-[#9E0B22]'
                   }`}
                 >
                   {isCompletingTask ? 'Confirm Completed' : 'Save Session'}
@@ -1440,7 +1440,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                 <button
                   type="submit"
                   disabled={actionLoading}
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs cursor-pointer"
+                  className="px-5 py-2 rounded-xl bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold shadow-xs cursor-pointer"
                 >
                   Create Task
                 </button>
@@ -1558,7 +1558,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
                 <button
                   type="submit"
                   disabled={actionLoading}
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs"
+                  className="px-5 py-2 rounded-xl bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold shadow-xs"
                 >
                   Confirm Assignment
                 </button>

@@ -9,7 +9,7 @@ export const DEPT_LABELS = {
 };
 
 export const DEPT_ACCENT_BORDERS = {
-  marketing: 'border-l-[#0000AA]',
+  marketing: 'border-l-[#C8102E]',
   design: 'border-l-indigo-600',
   mechanical: 'border-l-slate-600',
   purchase: 'border-l-sky-600',

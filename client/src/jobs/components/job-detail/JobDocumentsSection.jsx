@@ -14,7 +14,7 @@ export default function JobDocumentsSection({
           Commercial Purchase Orders, Single Line Diagrams (SLD), and technical specifications.
         </p>
 
-        <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#0000AA] hover:bg-[#000088] text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors shrink-0">
+        <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#C8102E] hover:bg-[#9E0B22] text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors shrink-0">
           {uploadingFile ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
           <span>{uploadingFile ? 'Uploading...' : 'Upload Document'}</span>
           <input type="file" onChange={onFileUpload} className="hidden" disabled={uploadingFile} />
@@ -33,7 +33,7 @@ export default function JobDocumentsSection({
               className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 flex items-center justify-between gap-2"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <FileCheck size={16} className="text-[#0000AA] shrink-0" />
+                <FileCheck size={16} className="text-[#C8102E] shrink-0" />
                 <div className="min-w-0">
                   <span className="font-semibold text-xs text-slate-800 block truncate">
                     {file.name || file.originalName || file.storedName || `Attachment #${i + 1}`}
@@ -48,7 +48,7 @@ export default function JobDocumentsSection({
                   <button
                     type="button"
                     onClick={() => onPreviewFile(file)}
-                    className="p-1.5 bg-[#F0F0FF] text-[#0000AA] hover:bg-blue-100 rounded-lg border border-[#0000AA]/20 transition-colors cursor-pointer"
+                    className="p-1.5 bg-[#F8FAFC] text-[#C8102E] hover:bg-red-100 rounded-lg border border-[#C8102E]/20 transition-colors cursor-pointer"
                     title="View document"
                   >
                     <Eye size={13} />

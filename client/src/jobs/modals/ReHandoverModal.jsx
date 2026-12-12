@@ -79,7 +79,7 @@ export default function ReHandoverModal({
             <div className="flex items-center justify-between">
               <span className="text-slate-500 font-medium">Responsible Engineer:</span>
               <span className="font-bold text-slate-800 flex items-center gap-1">
-                <UserCheck size={13} className="text-blue-600" />
+                <UserCheck size={13} className="text-[#C8102E]" />
                 {currentEngineer}
                 {previousEngineer && previousEngineer !== currentEngineer && (
                   <span className="text-[10px] text-slate-400 font-normal">(was {previousEngineer})</span>
@@ -135,7 +135,7 @@ export default function ReHandoverModal({
             <button
               type="submit"
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C8102E] hover:bg-[#9E0B22] text-xs font-bold text-white shadow-sm transition-all disabled:opacity-50 cursor-pointer"
             >
               {loading && <Loader2 size={13} className="animate-spin" />}
               Confirm Handover to Design

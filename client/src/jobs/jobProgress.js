@@ -190,7 +190,7 @@ const DEPARTMENT_PROGRESS = [
 const DEPARTMENT_OVERVIEW = [
   { key: 'marketing', name: 'Marketing', color: '#EF4444', bgClass: 'bg-red-50', borderClass: 'border-red-200', textClass: 'text-red-800', departments: ['marketing'] },
   { key: 'design', name: 'Design- Electrical', color: '#A855F7', bgClass: 'bg-purple-50', borderClass: 'border-purple-200', textClass: 'text-purple-800', departments: ['design'] },
-  { key: 'mechanical', name: 'Design- Mechanical', color: '#3B82F6', bgClass: 'bg-blue-50', borderClass: 'border-blue-200', textClass: 'text-blue-800', departments: ['mechanical'] },
+  { key: 'mechanical', name: 'Design- Mechanical', color: '#3B82F6', bgClass: 'bg-red-50', borderClass: 'border-red-200', textClass: 'text-red-800', departments: ['mechanical'] },
   { key: 'purchase', name: 'Procurement', color: '#22C55E', bgClass: 'bg-green-50', borderClass: 'border-green-200', textClass: 'text-green-800', departments: ['purchase'] },
   { key: 'production', name: 'Production & QC & Dispatch', color: '#06B6D4', bgClass: 'bg-cyan-50', borderClass: 'border-cyan-200', textClass: 'text-cyan-800', departments: ['production', 'dispatch'] }
 ];

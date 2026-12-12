@@ -1,11 +1,18 @@
-from datetime import datetime, timezone
-from fastapi import APIRouter, Depends
+from datetime import datetime, timezone, date
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.db.session import get_db
-from app.api.deps import require_admin
-from app.models import Job, JobExecutionSession
+from app.api.deps import require_admin, get_current_user, is_admin_or_keval
+from app.models import (
+    Job,
+    JobExecutionSession,
+    JobDepartmentSchedule,
+    JobDepartmentDelayEvent,
+    JobDepartmentScheduleRevision,
+)
 from app.schemas import UserPayload
+from app.services.overdue_service import compute_overdue_metrics, parse_date_safe
 
 router = APIRouter(prefix="/job-analytics", tags=["Job Analytics"])
 
@@ -270,3 +277,248 @@ async def get_jobs_timeline(
         })
 
     return timeline
+
+
+overdue_analytics_router = APIRouter(prefix="/analytics", tags=["Overdue Analytics"])
+
+_DEPT_LABELS = {
+    "marketing": "Marketing",
+    "design": "Electrical Design",
+    "mechanical": "Mechanical Design",
+    "purchase": "Procurement",
+    "production": "Production",
+    "qc": "QC",
+    "dispatch": "Dispatch",
+}
+
+
+@overdue_analytics_router.get("/overdue-summary")
+async def get_overdue_summary(
+    project: str | None = Query(None),
+    job: str | None = Query(None),
+    department: str | None = Query(None),
+    engineer: str | None = Query(None),
+    startDate: str | None = Query(None),
+    endDate: str | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    """
+    Live database-backed overdue tracking, department timeline, delay reason distribution,
+    monthly trend, and planned-vs-actual analytics. Scoped by user department unless Admin.
+    """
+    today = date.today()
+    is_admin = is_admin_or_keval(user)
+    user_depts = {str(d).strip().lower() for d in (user.departments or []) if str(d).strip()}
+
+    jobs_res = await db.execute(select(Job).order_by(Job.id.desc()))
+    all_jobs = list(jobs_res.scalars().all())
+    job_by_id = {}
+    for j in all_jobs:
+        job_by_id[j.id] = j
+        if j.external_id is not None:
+            job_by_id[j.external_id] = j
+
+    sched_res = await db.execute(select(JobDepartmentSchedule).order_by(JobDepartmentSchedule.id.desc()))
+    schedules = list(sched_res.scalars().all())
+
+    de_res = await db.execute(select(JobDepartmentDelayEvent).order_by(JobDepartmentDelayEvent.reported_at.desc()))
+    delay_events = list(de_res.scalars().all())
+
+    rev_res = await db.execute(select(JobDepartmentScheduleRevision).order_by(JobDepartmentScheduleRevision.requested_at.desc()))
+    revisions = list(rev_res.scalars().all())
+
+    delays_by_sched: dict[int, list[JobDepartmentDelayEvent]] = {}
+    for ev in delay_events:
+        delays_by_sched.setdefault(ev.schedule_id, []).append(ev)
+
+    revs_by_sched: dict[int, list[JobDepartmentScheduleRevision]] = {}
+    for rv in revisions:
+        revs_by_sched.setdefault(rv.schedule_id, []).append(rv)
+
+    start_filter = parse_date_safe(startDate)
+    end_filter = parse_date_safe(endDate)
+    proj_q = (project or "").strip().lower()
+    job_q = (job or "").strip().lower()
+    dept_q = (department or "").strip().lower()
+    eng_q = (engineer or "").strip().lower()
+
+    items: list[dict] = []
+    reason_counts: dict[str, int] = {}
+    dept_overdue_agg: dict[str, dict] = {
+        k: {"department": k, "label": v, "overdueDays": 0, "overdueCount": 0}
+        for k, v in _DEPT_LABELS.items()
+    }
+    monthly_agg: dict[str, dict] = {}
+    gantt_by_job: dict[int, dict] = {}
+    seen_sched_keys: set[tuple[int, str]] = set()
+
+    for s in schedules:
+        j = job_by_id.get(s.job_id)
+        if not j:
+            continue
+        dept_key = (s.department or "").strip().lower()
+        if not is_admin and user_depts and dept_key not in user_depts:
+            continue
+        if dept_q and dept_key != dept_q:
+            continue
+
+        proj_name = (j.project_name or "").strip()
+        if proj_q and proj_q not in proj_name.lower():
+            continue
+        if job_q and job_q not in f"{j.job_no or ''} {j.panel_name or ''}".lower():
+            continue
+
+        eng_map = j.engineers or {}
+        dept_engs = eng_map.get(dept_key) if isinstance(eng_map, dict) else None
+        resp_eng = ", ".join(dept_engs) if isinstance(dept_engs, list) and dept_engs else (j.responsible_engg_name or j.assigned_user_name or "")
+        if eng_q and eng_q not in resp_eng.lower():
+            continue
+
+        ref_date = s.original_target_date or s.planned_start_date
+        if start_filter and ref_date and ref_date < start_filter:
+            continue
+        if end_filter and ref_date and ref_date > end_filter:
+            continue
+
+        dedup_key = (j.id, dept_key)
+        if dedup_key in seen_sched_keys:
+            continue
+        seen_sched_keys.add(dedup_key)
+
+        is_completed = (s.status == "Completed") or (s.actual_completion_date is not None)
+        metrics = compute_overdue_metrics(
+            s.original_target_date,
+            actual_completion_date=s.actual_completion_date,
+            is_completed=is_completed,
+            today=today,
+        )
+        s_delays = delays_by_sched.get(s.id, [])
+        s_revs = revs_by_sched.get(s.id, [])
+        latest_delay = s_delays[0] if s_delays else None
+        pending_reason = metrics["status"] == "Overdue" and len(s_delays) == 0
+
+        item = {
+            "scheduleId": s.id,
+            "jobId": j.external_id or j.id,
+            "jobNo": j.job_no,
+            "panelName": j.panel_name,
+            "projectName": proj_name or "Unassigned",
+            "clientName": j.client_name or "",
+            "department": dept_key,
+            "departmentLabel": _DEPT_LABELS.get(dept_key, dept_key.capitalize()),
+            "responsibleEngineer": resp_eng or "Unassigned",
+            "plannedStartDate": s.planned_start_date.isoformat() if s.planned_start_date else None,
+            "originalEndDate": s.original_target_date.isoformat() if s.original_target_date else None,
+            "revisedEndDate": s.current_target_date.isoformat() if s.current_target_date and s.current_target_date != s.original_target_date else None,
+            "actualStartDate": s.actual_start_date.isoformat() if s.actual_start_date else None,
+            "actualCompletionDate": s.actual_completion_date.isoformat() if s.actual_completion_date else None,
+            "overdueStatus": metrics["status"],
+            "overdueDays": metrics["overdue_days"],
+            "overdueColor": metrics["color"],
+            "pendingReason": pending_reason,
+            "delayEventsCount": len(s_delays),
+            "latestDelayReason": latest_delay.delay_reason_label if latest_delay else None,
+            "latestRemarks": latest_delay.remarks if latest_delay else None,
+            "revisionsCount": len(s_revs),
+            "plannedDurationDays": s.planned_duration_days or 1,
+            "actualDurationDays": (
+                ((s.actual_completion_date or today) - (s.actual_start_date or s.planned_start_date)).days
+                if (s.actual_start_date or s.planned_start_date)
+                else (s.planned_duration_days or 1)
+            ),
+        }
+        items.append(item)
+
+        if dept_key in dept_overdue_agg and metrics["overdue_days"] > 0:
+            dept_overdue_agg[dept_key]["overdueDays"] += metrics["overdue_days"]
+            dept_overdue_agg[dept_key]["overdueCount"] += 1
+
+        for ev in s_delays:
+            lbl = (ev.delay_reason_label or "Other").strip()
+            reason_counts[lbl] = reason_counts.get(lbl, 0) + 1
+
+        month_src = s.original_target_date or s.planned_start_date or today
+        m_key = month_src.strftime("%Y-%m")
+        m_bucket = monthly_agg.setdefault(m_key, {"month": m_key, "overdueCount": 0, "completedOnTime": 0, "completedLate": 0})
+        if metrics["status"] == "Overdue":
+            m_bucket["overdueCount"] += 1
+        elif metrics["status"] == "Completed":
+            m_bucket["completedOnTime"] += 1
+        elif metrics["status"] == "Completed Late":
+            m_bucket["completedLate"] += 1
+            m_bucket["overdueCount"] += 1
+
+        g_job = gantt_by_job.setdefault(
+            item["jobId"],
+            {
+                "jobId": item["jobId"],
+                "jobNo": item["jobNo"],
+                "panelName": item["panelName"],
+                "projectName": item["projectName"],
+                "schedules": [],
+            },
+        )
+        g_job["schedules"].append(
+            {
+                "id": s.id,
+                "department": dept_key,
+                "planned_start_date": item["plannedStartDate"],
+                "original_target_date": item["originalEndDate"],
+                "revised_end_date": item["revisedEndDate"],
+                "actual_start_date": item["actualStartDate"],
+                "actual_completion_date": item["actualCompletionDate"],
+                "overdue_status": metrics["status"],
+                "overdue_days": metrics["overdue_days"],
+                "pending_reason": pending_reason,
+            }
+        )
+
+    job_ids_seen = {it["jobId"] for it in items}
+    overdue_job_ids = {it["jobId"] for it in items if it["overdueStatus"] in ("Overdue", "Completed Late")}
+    on_time_job_ids = job_ids_seen - overdue_job_ids
+    due_today_count = sum(1 for it in items if it["overdueStatus"] == "Due Today")
+    pending_reasons_count = sum(1 for it in items if it["pendingReason"])
+    completed_on_time = sum(1 for it in items if it["overdueStatus"] == "Completed")
+    completed_late = sum(1 for it in items if it["overdueStatus"] == "Completed Late")
+    active_overdue = sum(1 for it in items if it["overdueStatus"] == "Overdue")
+    active_on_time = sum(1 for it in items if it["overdueStatus"] == "On Time")
+
+    planned_vs_actual = []
+    for j_id, g in list(gantt_by_job.items())[:12]:
+        p_days = sum(max(1, it["plannedDurationDays"]) for it in items if it["jobId"] == j_id)
+        a_days = sum(max(1, it["actualDurationDays"]) for it in items if it["jobId"] == j_id)
+        o_days = sum(it["overdueDays"] for it in items if it["jobId"] == j_id)
+        planned_vs_actual.append({
+            "jobNo": f"#{g['jobNo']}",
+            "panelName": g["panelName"],
+            "plannedDays": p_days,
+            "actualDays": a_days,
+            "overdueDays": o_days,
+        })
+
+    return {
+        "kpis": {
+            "totalJobs": len(job_ids_seen),
+            "onTimeJobs": len(on_time_job_ids),
+            "dueTodayJobs": due_today_count,
+            "overdueJobs": len(overdue_job_ids),
+            "pendingDelayReasons": pending_reasons_count,
+            "completedOnTime": completed_on_time,
+            "completedLate": completed_late,
+        },
+        "items": items,
+        "ganttJobs": list(gantt_by_job.values()),
+        "charts": {
+            "overdueByDepartment": list(dept_overdue_agg.values()),
+            "delayReasonDistribution": [{"reason": k, "count": v} for k, v in sorted(reason_counts.items(), key=lambda x: -x[1])],
+            "monthlyOverdueTrend": [monthly_agg[k] for k in sorted(monthly_agg.keys())],
+            "onTimeVsLate": [
+                {"name": "Completed On Time", "value": completed_on_time, "color": "#18A058"},
+                {"name": "Completed Late", "value": completed_late, "color": "#C8102E"},
+                {"name": "Active Overdue", "value": active_overdue, "color": "#EF4444"},
+                {"name": "On Time Active", "value": active_on_time, "color": "#2B4FA8"},
+            ],
+            "plannedVsActual": planned_vs_actual,
+        },
+    }

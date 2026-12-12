@@ -139,7 +139,7 @@ export default function JobList({ title }) {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 className="animate-spin text-blue-600" size={32} />
+        <Loader2 className="animate-spin text-[#C8102E]" size={32} />
       </div>
     );
   }
@@ -170,7 +170,7 @@ export default function JobList({ title }) {
                 setSearch(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-shadow"
+              className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C8102E] transition-shadow"
             />
           </div>
 
@@ -225,7 +225,7 @@ export default function JobList({ title }) {
           <div className="flex flex-col md:flex-row md:items-center justify-between pb-4 border-b border-slate-100 gap-4">
             <div>
               <div className="flex items-center gap-3">
-                <span className="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 font-semibold text-xs border border-blue-200/60">
+                <span className="px-2.5 py-1 rounded-md bg-red-50 text-[#9E0B22] font-semibold text-xs border border-red-200/60">
                   Job {cleanJobNo(selectedJob.jobNo)}
                 </span>
                 <h3 className="text-lg font-bold text-slate-900">

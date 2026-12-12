@@ -25,23 +25,23 @@ export default function ProcurementForm({ job, onUpdate }) {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           <div className="space-y-1">
             <label className="block text-sm font-medium text-gray-700">Switchgear PO Number</label>
-            <input type="text" {...register("Switchgear PO Number")} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm px-3 py-2 border" />
+            <input type="text" {...register("Switchgear PO Number")} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#C8102E] focus:ring-[#C8102E] sm:text-sm px-3 py-2 border" />
           </div>
           <div className="space-y-1">
             <label className="block text-sm font-medium text-gray-700">Switchgear Date</label>
-            <input type="date" {...register("Switchgear Date")} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm px-3 py-2 border" />
+            <input type="date" {...register("Switchgear Date")} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#C8102E] focus:ring-[#C8102E] sm:text-sm px-3 py-2 border" />
           </div>
           <div className="space-y-1">
             <label className="block text-sm font-medium text-gray-700">Misc PO Number</label>
-            <input type="text" {...register("Misc PO Number")} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm px-3 py-2 border" />
+            <input type="text" {...register("Misc PO Number")} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#C8102E] focus:ring-[#C8102E] sm:text-sm px-3 py-2 border" />
           </div>
           <div className="space-y-1">
             <label className="block text-sm font-medium text-gray-700">Misc Date</label>
-            <input type="date" {...register("Misc Date")} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm px-3 py-2 border" />
+            <input type="date" {...register("Misc Date")} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#C8102E] focus:ring-[#C8102E] sm:text-sm px-3 py-2 border" />
           </div>
         </div>
         <div className="flex justify-end pt-4 border-t border-gray-200">
-          <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded shadow hover:bg-blue-700 font-medium">Save Procurement Details</button>
+          <button type="submit" className="bg-[#C8102E] text-white px-4 py-2 rounded shadow hover:bg-[#9E0B22] font-medium">Save Procurement Details</button>
         </div>
       </form>
     </div>

@@ -110,7 +110,7 @@ export default function DepartmentRegisterWorkspace({
               onClick={() => setSelectedDeptKey(dept.key)}
               className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
                 isSelected
-                  ? 'bg-[#0000AA] text-white border-[#0000AA]'
+                  ? 'bg-[#C8102E] text-white border-[#C8102E]'
                   : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'
               }`}
             >
@@ -156,7 +156,7 @@ export default function DepartmentRegisterWorkspace({
                     onClick={() => setSelectedRegisterKey(reg.key)}
                     className={`px-3 py-2 rounded-lg text-xs font-semibold text-left transition-colors flex items-center justify-between gap-2 shrink-0 lg:w-full cursor-pointer ${
                       isRegActive
-                        ? 'bg-white text-[#0000AA] border border-[#0000AA]/30 shadow-2xs'
+                        ? 'bg-white text-[#C8102E] border border-[#C8102E]/30 shadow-2xs'
                         : 'text-slate-700 hover:bg-white/80 border border-transparent'
                     }`}
                   >

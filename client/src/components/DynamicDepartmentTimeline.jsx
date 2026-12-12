@@ -6,7 +6,7 @@ import {
 import axios from 'axios';
 
 const DEPT_META = {
-  marketing: { label: 'Marketing', color: 'from-blue-500 to-indigo-600', badge: 'bg-blue-100 text-blue-800 border-blue-200' },
+  marketing: { label: 'Marketing', color: 'from-blue-500 to-indigo-600', badge: 'bg-red-100 text-red-800 border-red-200' },
   design: { label: 'Electrical Design', color: 'from-amber-500 to-orange-600', badge: 'bg-amber-100 text-amber-800 border-amber-200' },
   mechanical: { label: 'Mechanical Design', color: 'from-purple-500 to-indigo-600', badge: 'bg-purple-100 text-purple-800 border-purple-200' },
   purchase: { label: 'Procurement / Purchase', color: 'from-cyan-500 to-blue-600', badge: 'bg-cyan-100 text-cyan-800 border-cyan-200' },

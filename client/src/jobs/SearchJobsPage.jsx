@@ -164,14 +164,14 @@ export default function SearchJobsPage() {
             <h2 className="text-base font-bold text-slate-900 tracking-tight">
               {activeDeptMeta ? `Search Jobs — ${activeDeptMeta.name}` : 'Search Jobs — All Departments'}
             </h2>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/15">
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/15">
               {visibleCount} Job{visibleCount !== 1 ? 's' : ''}
             </span>
             {activeDeptMeta && (
               <button
                 type="button"
                 onClick={() => handleDeptSelect('all')}
-                className="text-xs font-semibold text-[#0000AA] hover:text-[#000088] inline-flex items-center gap-1 cursor-pointer bg-[#F0F0FF] px-2.5 py-0.5 rounded-full border border-[#0000AA]/20"
+                className="text-xs font-semibold text-[#C8102E] hover:text-[#9E0B22] inline-flex items-center gap-1 cursor-pointer bg-[#F8FAFC] px-2.5 py-0.5 rounded-full border border-[#C8102E]/20"
               >
                 <X size={12} /> Show All
               </button>
@@ -186,7 +186,7 @@ export default function SearchJobsPage() {
                 placeholder="Search job no, customer, panel..."
                 value={searchQuery}
                 onChange={(e) => handleSearchInput(e.target.value)}
-                className="w-full h-8 pl-8 pr-7 bg-slate-50 border border-slate-200/90 rounded-full text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] transition-all font-medium text-slate-800 placeholder-slate-400"
+                className="w-full h-8 pl-8 pr-7 bg-slate-50 border border-slate-200/90 rounded-full text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E] transition-all font-medium text-slate-800 placeholder-slate-400"
               />
               {searchQuery && (
                 <button
@@ -206,7 +206,7 @@ export default function SearchJobsPage() {
               className="h-8 px-3 flex items-center gap-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-full text-xs font-semibold transition-all cursor-pointer shrink-0"
               title="Refresh Jobs"
             >
-              <RefreshCw size={12} className={refreshing ? 'animate-spin text-[#0000AA]' : ''} />
+              <RefreshCw size={12} className={refreshing ? 'animate-spin text-[#C8102E]' : ''} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
           </div>
@@ -219,7 +219,7 @@ export default function SearchJobsPage() {
             onClick={() => handleDeptSelect('all')}
             className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
               selectedDeptFilter === 'all'
-                ? 'bg-[#0000AA] text-white shadow-xs'
+                ? 'bg-[#C8102E] text-white shadow-xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
             }`}
           >
@@ -239,7 +239,7 @@ export default function SearchJobsPage() {
                 onClick={() => handleDeptSelect(isSelected ? 'all' : d.key)}
                 className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
                   isSelected
-                    ? 'bg-[#0000AA] text-white shadow-xs'
+                    ? 'bg-[#C8102E] text-white shadow-xs'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
                 }`}
               >
@@ -256,7 +256,7 @@ export default function SearchJobsPage() {
       {/* DEPARTMENT SECTIONS LIST */}
       {loading ? (
         <div className="bg-white rounded-xl border border-slate-200 p-16 text-center text-slate-400 text-xs font-medium space-y-2">
-          <RefreshCw size={26} className="animate-spin text-[#0000AA] mx-auto" />
+          <RefreshCw size={26} className="animate-spin text-[#C8102E] mx-auto" />
           <p>Loading jobs across departments...</p>
         </div>
       ) : (
@@ -281,12 +281,12 @@ export default function SearchJobsPage() {
                 {/* Department Section Header */}
                 <div className="px-4 sm:px-5 py-3.5 bg-slate-50/70 border-b border-slate-200/80 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center font-bold shrink-0">
+                    <div className="w-8 h-8 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center font-bold shrink-0">
                       <DeptIcon size={16} />
                     </div>
                     <h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2 flex-wrap">
                       <span>{dept.name}</span>
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/15">
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/15">
                         {deptJobs.length} Job{deptJobs.length !== 1 ? 's' : ''}
                       </span>
                       {!isIsolated && deptJobs.length > 6 && (
@@ -315,12 +315,12 @@ export default function SearchJobsPage() {
                             <div
                               key={job.id}
                               onClick={() => navigate(`/jobs/${job.id}`)}
-                              className="bg-white rounded-xl border border-slate-200 border-l-4 border-l-[#0000AA] p-4 hover:border-[#0000AA]/60 hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between"
+                              className="bg-white rounded-xl border border-slate-200 border-l-4 border-l-[#C8102E] p-4 hover:border-[#C8102E]/60 hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between"
                             >
                               <div className="space-y-2">
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="min-w-0">
-                                    <span className="font-mono text-sm font-black text-[#0000AA]">
+                                    <span className="font-mono text-sm font-black text-[#C8102E]">
                                       {cleanNo}
                                     </span>
                                     {job.projectName && (
@@ -353,7 +353,7 @@ export default function SearchJobsPage() {
 
                                   {job.responsibleEnggName && (
                                     <div className="flex items-center gap-1.5 text-slate-600 truncate">
-                                      <User size={12} className="text-[#0000AA] shrink-0" />
+                                      <User size={12} className="text-[#C8102E] shrink-0" />
                                       <span className="truncate">
                                         {job.responsibleEnggName}
                                       </span>
@@ -368,7 +368,7 @@ export default function SearchJobsPage() {
                                   <span>{expDate}</span>
                                 </div>
 
-                                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0000AA]">
+                                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#C8102E]">
                                   <span>View</span>
                                   <ArrowRight size={12} />
                                 </span>

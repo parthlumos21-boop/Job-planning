@@ -70,17 +70,17 @@ export default function LiveMonitorWidget({ selectedDept = 'all' }) {
   const displayJobs = filteredJobs.slice(0, 4);
 
   return (
-    <div className="bg-white rounded-xl border border-[#DCE4F2] shadow-2xs p-4 space-y-3">
+    <div className="bg-white rounded-xl border border-[#E5E7EB] shadow-2xs p-4 space-y-3">
       <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-[#EEF4FF] text-[#0000AA] flex items-center justify-center shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-[#F1F5F9] text-[#C8102E] flex items-center justify-center shrink-0">
             <Activity size={14} strokeWidth={2.2} />
           </div>
           <h3 className="text-sm font-bold text-slate-900 truncate">Live Monitor</h3>
         </div>
         <Link
           to="/admin/live-monitor"
-          className="text-[11px] font-semibold text-[#0000AA] hover:text-[#000088] inline-flex items-center gap-1 shrink-0"
+          className="text-[11px] font-semibold text-[#C8102E] hover:text-[#9E0B22] inline-flex items-center gap-1 shrink-0"
         >
           <span>View All</span>
           <ArrowRight size={12} />
@@ -106,14 +106,14 @@ export default function LiveMonitorWidget({ selectedDept = 'all' }) {
                 key={j.id || j.jobNo}
                 type="button"
                 onClick={() => navigate('/admin/live-monitor')}
-                className="w-full text-left rounded-lg border border-[#DCE4F2] bg-[#F8FAFC] hover:bg-[#EEF4FF]/60 hover:border-[#0000AA]/35 p-2.5 transition-colors cursor-pointer space-y-1"
+                className="w-full text-left rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] hover:bg-[#F1F5F9]/60 hover:border-[#C8102E]/35 p-2.5 transition-colors cursor-pointer space-y-1"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-bold text-[#0000AA] truncate">
+                  <span className="font-mono text-xs font-bold text-[#C8102E] truncate">
                     #{cleanJobNo(j.jobNo) || j.id}
                   </span>
-                  <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-slate-800 bg-white px-2 py-0.5 rounded border border-[#DCE4F2] shrink-0">
-                    <Clock size={10} className="text-[#0000AA]" />
+                  <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-slate-800 bg-white px-2 py-0.5 rounded border border-[#E5E7EB] shrink-0">
+                    <Clock size={10} className="text-[#C8102E]" />
                     <span>{formatElapsed(liveSec)}</span>
                   </span>
                 </div>

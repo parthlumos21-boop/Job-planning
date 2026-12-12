@@ -111,7 +111,7 @@ export default function NewJobPlanModal({ isOpen, onClose, jobs = [], initialJob
   };
 
   const inputCls =
-    'mt-1 w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:border-[#0000AA] focus:outline-none';
+    'mt-1 w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:border-[#C8102E] focus:outline-none';
   const labelCls = 'block text-[11px] font-semibold text-slate-600';
 
   return (
@@ -187,7 +187,7 @@ export default function NewJobPlanModal({ isOpen, onClose, jobs = [], initialJob
                   type="text"
                   readOnly
                   value={form.jobNo}
-                  className={`${inputCls} bg-slate-100 font-mono font-bold text-[#0000AA] cursor-not-allowed`}
+                  className={`${inputCls} bg-slate-100 font-mono font-bold text-[#C8102E] cursor-not-allowed`}
                 />
               </div>
 
@@ -291,7 +291,7 @@ export default function NewJobPlanModal({ isOpen, onClose, jobs = [], initialJob
             <button
               type="submit"
               disabled={saving}
-              className="h-8 px-4 rounded-md bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="h-8 px-4 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
               <span>{saving ? 'Saving...' : 'Save'}</span>

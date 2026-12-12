@@ -66,6 +66,7 @@ function App() {
             <Route path="jobs/edit/:id" element={<NewJobForm />} />
             <Route path="jobs/:id" element={<JobDetail />} />
             <Route path="search-jobs" element={<SearchJobsPage />} />
+            <Route path="live-activity" element={<LiveActivityDashboard />} />
 
             {/* Canonical Admin Routes (/admin/*) */}
             <Route path="admin/dashboard" element={<AdminOnlyRoute><Dashboard /></AdminOnlyRoute>} />
@@ -93,7 +94,6 @@ function App() {
             <Route path="admin/oversight" element={<Navigate to="/admin/dashboard" replace />} />
             <Route path="admin-oversight/formula-rules" element={<Navigate to="/admin/formula-rules" replace />} />
             <Route path="live-monitor" element={<Navigate to="/admin/live-monitor" replace />} />
-            <Route path="live-activity" element={<Navigate to="/admin/live-activity" replace />} />
             <Route path="reports" element={<Navigate to="/admin/reports" replace />} />
             <Route path="chart" element={<Navigate to="/admin/chart" replace />} />
 

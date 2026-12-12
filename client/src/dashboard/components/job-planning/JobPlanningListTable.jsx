@@ -39,7 +39,7 @@ export default function JobPlanningListTable({ jobs = [], onSelectJob, onViewDet
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search project, job, employee..."
-          className="h-7 pl-7 pr-2.5 w-full rounded-md border border-slate-200 bg-white text-xs text-slate-800 focus:border-[#0000AA] focus:outline-none"
+          className="h-7 pl-7 pr-2.5 w-full rounded-md border border-slate-200 bg-white text-xs text-slate-800 focus:border-[#C8102E] focus:outline-none"
         />
       </div>
     </div>
@@ -59,11 +59,11 @@ export default function JobPlanningListTable({ jobs = [], onSelectJob, onViewDet
               onSelectJob(job);
               if (closeOnView) setShowAllModal(false);
             }}
-            className="rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-[#0000AA]/40 p-3.5 flex flex-col justify-between gap-2.5 transition-all cursor-pointer"
+            className="rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-[#C8102E]/40 p-3.5 flex flex-col justify-between gap-2.5 transition-all cursor-pointer"
           >
             <div className="space-y-1.5 min-w-0">
               <div className="flex items-center justify-between gap-2">
-                <span className="px-2 py-0.5 rounded bg-[#EEF4FF] text-[#0000AA] text-[11px] font-bold font-mono truncate">
+                <span className="px-2 py-0.5 rounded bg-[#F1F5F9] text-[#C8102E] text-[11px] font-bold font-mono truncate">
                   #{meta.jobNo}
                 </span>
                 <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border shrink-0 ${getPlanStatusBadgeClass(meta.status)}`}>
@@ -105,7 +105,7 @@ export default function JobPlanningListTable({ jobs = [], onSelectJob, onViewDet
                   onViewDetails(job);
                 }}
                 title="View Job Details"
-                className="h-7 px-2.5 rounded-md bg-[#0000AA] hover:bg-[#000088] text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                className="h-7 px-2.5 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
               >
                 <Eye size={12} />
                 <span>View</span>
@@ -131,7 +131,7 @@ export default function JobPlanningListTable({ jobs = [], onSelectJob, onViewDet
           <button
             type="button"
             onClick={() => setShowAllModal(true)}
-            className="h-7 px-2.5 rounded-md border border-[#0000AA]/30 bg-[#F0F0FF] hover:bg-[#E4E4FF] text-[#0000AA] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            className="h-7 px-2.5 rounded-md border border-[#C8102E]/30 bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[#C8102E] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
           >
             <Maximize2 size={11} />
             <span>View All</span>

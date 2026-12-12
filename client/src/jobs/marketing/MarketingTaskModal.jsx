@@ -169,7 +169,7 @@ export default function MarketingTaskModal({
         {/* Modal Header */}
         <div className="flex items-center justify-between p-6 border-b border-slate-100 bg-gradient-to-r from-blue-50/50 to-indigo-50/30">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-blue-600 text-white shadow-md shadow-blue-500/20">
+            <div className="p-2.5 rounded-2xl bg-[#C8102E] text-white shadow-md shadow-blue-500/20">
               <CheckSquare size={20} />
             </div>
             <div>
@@ -209,7 +209,7 @@ export default function MarketingTaskModal({
               value={formData.title}
               onChange={(e) => setFormData({ ...formData, title: e.target.value })}
               placeholder="e.g. Confirm PO Terms & Special Inspection Clause"
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-hidden font-medium text-slate-900"
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#C8102E] focus:ring-2 focus:ring-red-100 outline-hidden font-medium text-slate-900"
             />
           </div>
 
@@ -223,7 +223,7 @@ export default function MarketingTaskModal({
               value={formData.job_id}
               disabled={Boolean(initialJobId && !task)}
               onChange={(e) => setFormData({ ...formData, job_id: e.target.value })}
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-hidden font-medium text-slate-900"
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#C8102E] focus:ring-2 focus:ring-red-100 outline-hidden font-medium text-slate-900"
             >
               <option value="">-- Select an Existing Job --</option>
               {jobs.map((j) => (
@@ -242,7 +242,7 @@ export default function MarketingTaskModal({
               value={formData.description}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
               placeholder="Provide instructions, required customer deliverables, or verification steps..."
-              className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-hidden font-medium text-slate-900 resize-none"
+              className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#C8102E] focus:ring-2 focus:ring-red-100 outline-hidden font-medium text-slate-900 resize-none"
             />
           </div>
 
@@ -259,7 +259,7 @@ export default function MarketingTaskModal({
                   required
                   value={formData.start_date}
                   onChange={(e) => setFormData({ ...formData, start_date: e.target.value })}
-                  className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 outline-hidden font-medium text-slate-900"
+                  className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#C8102E] outline-hidden font-medium text-slate-900"
                 />
               </div>
             </div>
@@ -275,7 +275,7 @@ export default function MarketingTaskModal({
                   required
                   value={formData.target_date}
                   onChange={(e) => setFormData({ ...formData, target_date: e.target.value })}
-                  className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 outline-hidden font-medium text-slate-900"
+                  className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#C8102E] outline-hidden font-medium text-slate-900"
                 />
               </div>
             </div>
@@ -296,7 +296,7 @@ export default function MarketingTaskModal({
                   required
                   value={formData.estimated_effort}
                   onChange={(e) => setFormData({ ...formData, estimated_effort: e.target.value })}
-                  className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 outline-hidden font-medium text-slate-900"
+                  className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#C8102E] outline-hidden font-medium text-slate-900"
                 />
               </div>
             </div>
@@ -306,7 +306,7 @@ export default function MarketingTaskModal({
               <select
                 value={formData.effort_unit}
                 onChange={(e) => setFormData({ ...formData, effort_unit: e.target.value })}
-                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 outline-hidden font-medium text-slate-900"
+                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#C8102E] outline-hidden font-medium text-slate-900"
               >
                 <option value="hours">Hours</option>
                 <option value="minutes">Minutes</option>
@@ -321,7 +321,7 @@ export default function MarketingTaskModal({
               <select
                 value={formData.priority}
                 onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
-                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 outline-hidden font-medium text-slate-900"
+                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#C8102E] outline-hidden font-medium text-slate-900"
               >
                 <option value="Low">Low</option>
                 <option value="Normal">Normal</option>
@@ -336,7 +336,7 @@ export default function MarketingTaskModal({
                 <select
                   value={formData.status}
                   onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 outline-hidden font-medium text-slate-900"
+                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#C8102E] outline-hidden font-medium text-slate-900"
                 >
                   <option value="Open">Open</option>
                   <option value="In Progress">In Progress</option>
@@ -422,7 +422,7 @@ export default function MarketingTaskModal({
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-md shadow-blue-500/20 transition-all flex items-center gap-1.5 disabled:opacity-50"
+              className="px-5 py-2 rounded-xl bg-[#C8102E] hover:bg-[#9E0B22] text-white font-bold shadow-md shadow-blue-500/20 transition-all flex items-center gap-1.5 disabled:opacity-50"
             >
               <Save size={14} />
               <span>{submitting ? 'Saving...' : task ? 'Update Task' : 'Create Task'}</span>

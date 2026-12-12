@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Loader2, AlertCircle } from 'lucide-react';
 import JobTimelineHeader from './JobTimelineHeader';
 import JobTimelineSummaryGrid from './JobTimelineSummaryGrid';
+import JobGanttTimeline from './JobGanttTimeline';
 import DepartmentMilestoneTable from './DepartmentMilestoneTable';
 import DelayEventModal from './DelayEventModal';
 import ExtensionRequestModal from './ExtensionRequestModal';
@@ -60,16 +61,32 @@ export default function DepartmentTimelineViewer({ jobId, user, onTimelineUpdate
     }
   };
 
-  const handleLogDelayEvent = async ({ scheduleId, delayReasonId, delayDays, delayRemarks, responsiblePerson }) => {
+  const handleLogDelayEvent = async ({
+    scheduleId,
+    delayReasonId,
+    delayReasonCode,
+    delayReasonLabel,
+    customReason,
+    delayDays,
+    delayRemarks,
+    revisedEndDate,
+    correctiveAction,
+    responsiblePerson,
+  }) => {
     try {
       setSubmitting(true);
       const token = localStorage.getItem('token');
       await axios.post(
         `/api/planning/schedules/${scheduleId}/delay-events`,
         {
-          delay_reason_id: delayReasonId,
+          delay_reason_id: delayReasonId || null,
+          delay_reason_code: delayReasonCode || '',
+          delay_reason_label: delayReasonLabel || '',
+          custom_reason: customReason || '',
           delay_days: delayDays,
           remarks: delayRemarks,
+          revised_end_date: revisedEndDate || null,
+          corrective_action: correctiveAction || '',
           responsible_person: responsiblePerson
         },
         { headers: { Authorization: `Bearer ${token}` } }
@@ -149,7 +166,7 @@ export default function DepartmentTimelineViewer({ jobId, user, onTimelineUpdate
   if (loading) {
     return (
       <div className="p-8 flex items-center justify-center gap-2 text-xs text-slate-500 bg-white border border-slate-300 rounded-[3px]">
-        <Loader2 size={16} className="animate-spin text-blue-600" />
+        <Loader2 size={16} className="animate-spin text-[#C8102E]" />
         <span>Loading department timeline &amp; delay records...</span>
       </div>
     );
@@ -184,6 +201,13 @@ export default function DepartmentTimelineViewer({ jobId, user, onTimelineUpdate
         schedules={schedules}
       />
 
+      {/* 2B. Department-Wise Gantt Timeline */}
+      <JobGanttTimeline
+        schedules={schedules}
+        jobTitle={timeline?.job_no ? `Job #${timeline.job_no}` : ''}
+        onSelectSchedule={(sched) => setActiveDelayModal(sched)}
+      />
+
       {/* 3. Main Milestone Breakdown Table */}
       <DepartmentMilestoneTable
         schedules={schedules}
@@ -207,6 +231,7 @@ export default function DepartmentTimelineViewer({ jobId, user, onTimelineUpdate
       <DelayEventModal
         activeDelayModal={activeDelayModal}
         delayReasons={delayReasons}
+        jobId={jobId}
         currentUser={user}
         onClose={() => setActiveDelayModal(null)}
         onSubmit={handleLogDelayEvent}

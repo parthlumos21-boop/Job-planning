@@ -38,14 +38,14 @@ export default function Login() {
           </p>
         </div>
         <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
-          {error && <div className="bg-[#FEE2E2] border border-[#B91C1C]/20 text-[#B91C1C] p-3 rounded-xl text-xs text-center font-bold">{error}</div>}
+          {error && <div className="bg-[#F1F5F9] border border-[#B91C1C]/20 text-[#B91C1C] p-3 rounded-xl text-xs text-center font-bold">{error}</div>}
           <div className="space-y-4">
             <div>
               <input
                 name="username"
                 type="text"
                 required
-                className="appearance-none relative block w-full px-4 py-3 border border-[#DCE5F0] placeholder-[#64748B]/60 text-[#172B4D] bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0000AA]/20 focus:border-[#0000AA] focus:z-10 text-sm font-medium"
+                className="appearance-none relative block w-full px-4 py-3 border border-[#DCE5F0] placeholder-[#64748B]/60 text-[#172B4D] bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-[#C8102E]/20 focus:border-[#C8102E] focus:z-10 text-sm font-medium"
                 placeholder="Email ID or Username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -56,7 +56,7 @@ export default function Login() {
                 name="password"
                 type="password"
                 required
-                className="appearance-none relative block w-full px-4 py-3 border border-[#DCE5F0] placeholder-[#64748B]/60 text-[#172B4D] bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0000AA]/20 focus:border-[#0000AA] focus:z-10 text-sm font-medium"
+                className="appearance-none relative block w-full px-4 py-3 border border-[#DCE5F0] placeholder-[#64748B]/60 text-[#172B4D] bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-[#C8102E]/20 focus:border-[#C8102E] focus:z-10 text-sm font-medium"
                 placeholder="Password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -67,7 +67,7 @@ export default function Login() {
           <div>
             <button
               type="submit"
-              className="group relative w-full flex justify-center py-3 px-4 border border-transparent text-sm font-bold rounded-xl text-white bg-[#0000AA] hover:bg-[#000088] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#0000AA] shadow-xs transition-all cursor-pointer"
+              className="group relative w-full flex justify-center py-3 px-4 border border-transparent text-sm font-bold rounded-xl text-white bg-[#C8102E] hover:bg-[#9E0B22] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#C8102E] shadow-xs transition-all cursor-pointer"
             >
               Sign In
             </button>

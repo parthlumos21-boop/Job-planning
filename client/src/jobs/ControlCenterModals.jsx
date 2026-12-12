@@ -741,7 +741,7 @@ export function ClarificationModal({ job, isOpen, onClose, onSuccess, missingFie
                   Request Clarification / Return Job
                 </h3>
                 {displayJobNo && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20 shrink-0">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 shrink-0">
                     Job #{displayJobNo}
                   </span>
                 )}
@@ -801,7 +801,7 @@ export function ClarificationModal({ job, isOpen, onClose, onSuccess, missingFie
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:bg-white focus:border-[#0000AA] focus:ring-2 focus:ring-[#0000AA]/15"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:bg-white focus:border-[#C8102E] focus:ring-2 focus:ring-[#C8102E]/15"
               >
                 {CLARIFICATION_CATEGORIES.map(c => (
                   <option key={c} value={c}>{c}</option>
@@ -818,7 +818,7 @@ export function ClarificationModal({ job, isOpen, onClose, onSuccess, missingFie
                 value={details}
                 onChange={(e) => setDetails(e.target.value)}
                 placeholder="State exactly what drawing, parameter, or commercial confirmation is missing before proceeding..."
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 outline-none focus:bg-white focus:border-[#0000AA] focus:ring-2 focus:ring-[#0000AA]/15 placeholder-slate-400 resize-y"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 outline-none focus:bg-white focus:border-[#C8102E] focus:ring-2 focus:ring-[#C8102E]/15 placeholder-slate-400 resize-y"
               />
             </div>
 
@@ -843,7 +843,7 @@ export function ClarificationModal({ job, isOpen, onClose, onSuccess, missingFie
             <button
               type="submit"
               disabled={submitting || !details.trim()}
-              className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-4 py-2 bg-[#0000AA] hover:bg-[#000088] disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
+              className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-4 py-2 bg-[#C8102E] hover:bg-[#9E0B22] disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
             >
               {submitting ? <Loader2 size={14} className="animate-spin" /> : <AlertCircle size={14} />}
               <span>Submit Clarification Request</span>
@@ -1016,17 +1016,17 @@ export function ReleaseModal({ job, isOpen, onClose, onSuccess }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] overflow-y-auto flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 bg-blue-50 border-b border-blue-100">
+        <div className="flex items-center justify-between px-6 py-4 bg-red-50 border-b border-red-100">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-blue-600 text-white shadow-sm">
+            <div className="p-2 rounded-xl bg-[#C8102E] text-white shadow-sm">
               <Send size={18} />
             </div>
             <div>
-              <h3 className="text-base font-bold text-blue-900">Release Planning to Next Department</h3>
-              <p className="text-xs text-blue-700">Forward verified planning package to execution teams</p>
+              <h3 className="text-base font-bold text-red-900">Release Planning to Next Department</h3>
+              <p className="text-xs text-[#9E0B22]">Forward verified planning package to execution teams</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-blue-400 hover:text-blue-700 hover:bg-blue-100 transition-colors">
+          <button onClick={onClose} className="p-1.5 rounded-lg text-blue-400 hover:text-[#9E0B22] hover:bg-red-100 transition-colors">
             <X size={18} />
           </button>
         </div>
@@ -1046,7 +1046,7 @@ export function ReleaseModal({ job, isOpen, onClose, onSuccess }) {
             <select
               value={targetDept}
               onChange={(e) => setTargetDept(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500/20"
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-[#C8102E]/20"
             >
               {DEPARTMENTS.map(d => (
                 <option key={d.id} value={d.id}>{d.label}</option>
@@ -1061,7 +1061,7 @@ export function ReleaseModal({ job, isOpen, onClose, onSuccess }) {
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500/20"
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-[#C8102E]/20"
             >
               {FORWARDING_CATEGORIES.map(fc => (
                 <option key={fc} value={fc}>{fc}</option>
@@ -1078,7 +1078,7 @@ export function ReleaseModal({ job, isOpen, onClose, onSuccess }) {
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Include production timeline, BOM notes, or specific customer delivery priorities..."
-              className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 outline-none focus:ring-2 focus:ring-blue-500/20 placeholder-slate-400"
+              className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 outline-none focus:ring-2 focus:ring-[#C8102E]/20 placeholder-slate-400"
             />
           </div>
 
@@ -1095,7 +1095,7 @@ export function ReleaseModal({ job, isOpen, onClose, onSuccess }) {
             <button
               type="submit"
               disabled={submitting || !notes.trim()}
-              className="flex items-center gap-1.5 px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-md shadow-blue-500/20 transition-all"
+              className="flex items-center gap-1.5 px-5 py-2 bg-[#C8102E] hover:bg-[#9E0B22] disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-md shadow-blue-500/20 transition-all"
             >
               {submitting ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
               <span>Release & Forward →</span>

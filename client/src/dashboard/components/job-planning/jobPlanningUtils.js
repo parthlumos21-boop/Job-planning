@@ -42,7 +42,7 @@ export function getPlanStatusBadgeClass(status) {
     case 'Completed':
       return 'bg-emerald-50 text-emerald-700 border-emerald-200';
     case 'In Progress':
-      return 'bg-blue-50 text-[#0000AA] border-blue-200';
+      return 'bg-red-50 text-[#C8102E] border-red-200';
     case 'On Hold':
       return 'bg-amber-50 text-amber-700 border-amber-200';
     default:

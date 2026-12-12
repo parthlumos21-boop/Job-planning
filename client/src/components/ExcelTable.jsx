@@ -176,12 +176,12 @@ export default function ExcelTable({ jobs, onJobUpdated, user, hideActions = fal
             jobs.map(job => (
               <tr 
                 key={job.id || job._id} 
-                className="hover:bg-blue-50/50 transition-colors group cursor-pointer"
+                className="hover:bg-red-50/50 transition-colors group cursor-pointer"
                 onClick={() => onRowClick && onRowClick(job)}
               >
                 {jobs.length > 1 && !hideActions && (
-                  <td className="border border-gray-300 p-2 sticky left-0 bg-white group-hover:bg-blue-50/50 z-10 text-center font-bold">
-                    <a href={`/jobs/${job.id || job._id}`} className="text-blue-600 hover:underline px-2 py-1 rounded bg-blue-50 hover:bg-blue-100 transition-colors">
+                  <td className="border border-gray-300 p-2 sticky left-0 bg-white group-hover:bg-red-50/50 z-10 text-center font-bold">
+                    <a href={`/jobs/${job.id || job._id}`} className="text-[#C8102E] hover:underline px-2 py-1 rounded bg-red-50 hover:bg-red-100 transition-colors">
                       {job.jobNo || 'Open'}
                     </a>
                   </td>
@@ -214,7 +214,7 @@ export default function ExcelTable({ jobs, onJobUpdated, user, hideActions = fal
                     return (
                       <td 
                         key={`${dept.key}-${field}`} 
-                        className={`border border-gray-300 p-0 min-w-[120px] max-w-[250px] ${isEditing ? 'bg-blue-50 ring-1 ring-blue-500' : 'hover:bg-gray-100 cursor-text'}`}
+                        className={`border border-gray-300 p-0 min-w-[120px] max-w-[250px] ${isEditing ? 'bg-red-50 ring-1 ring-[#C8102E]' : 'hover:bg-gray-100 cursor-text'}`}
                         onDoubleClick={(e) => {
                           e.stopPropagation();
                           if (!isEditing) handleEditClick(job, dept.key, field, currentValue);

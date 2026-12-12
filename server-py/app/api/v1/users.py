@@ -19,6 +19,23 @@ def require_keval_user(current_user: UserPayload) -> None:
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
+
+def _normalize_dept_key(raw: str | None) -> str:
+    s = str(raw or "").strip().lower()
+    if not s:
+        return ""
+    if "mech" in s:
+        return "mechanical"
+    if "elect" in s or s == "design" or ("design" in s and "mech" not in s):
+        return "design"
+    if "purch" in s or "proc" in s:
+        return "purchase"
+    if "prod" in s or "qc" in s or "quality" in s or "disp" in s:
+        return "production"
+    if "market" in s:
+        return "marketing"
+    return s
+
 class CreateUserRequest(BaseModel):
     name: str
     email: str | None = None
@@ -51,11 +68,12 @@ async def get_users(
     output = []
     seen_names = set()
 
-    target_dept = department.strip().lower() if department else None
+    target_dept = _normalize_dept_key(department) if department else None
 
     for u in users_list:
         depts = u.departments or []
-        if target_dept and target_dept not in [str(d).strip().lower() for d in depts if d]:
+        norm_depts = [_normalize_dept_key(d) for d in depts if d]
+        if target_dept and target_dept not in norm_depts:
             continue
         clean_name = u.name.strip()
         seen_names.add(clean_name.lower())
@@ -83,7 +101,8 @@ async def get_users(
         if clean_user.lower() in seen_names:
             continue
         depts = a.departments or []
-        if target_dept and target_dept not in [str(d).strip().lower() for d in depts if d] and (a.role or "").lower() not in ["admin", "executive"]:
+        norm_depts = [_normalize_dept_key(d) for d in depts if d]
+        if target_dept and target_dept not in norm_depts and (a.role or "").lower() not in ["admin", "executive"]:
             continue
         role = (a.role or "user").capitalize()
         pw = a.password or "password123"

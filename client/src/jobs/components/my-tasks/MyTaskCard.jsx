@@ -18,7 +18,7 @@ export default function MyTaskCard({ task, todayStr, onOpenUpdateModal, isAdmin 
   const progressPct = Math.min(100, Math.max(0, Number(task.progress || 0)));
   return (
     <div
-      className="bg-white rounded-xl border border-[#DCE4F2] p-4 hover:border-[#0000AA]/60 hover:shadow-sm transition-all flex flex-col justify-between border-l-4 border-l-[#0000AA]"
+      className="bg-white rounded-xl border border-[#E5E7EB] p-4 hover:border-[#C8102E]/60 hover:shadow-sm transition-all flex flex-col justify-between border-l-4 border-l-[#C8102E]"
     >
       <div className="space-y-2">
         {/* Card Header: Job No, Task Name & Status */}
@@ -26,7 +26,7 @@ export default function MyTaskCard({ task, todayStr, onOpenUpdateModal, isAdmin 
           <div className="min-w-0">
             <Link
               to={jobUrl}
-              className="font-mono text-sm font-black text-[#0000AA] hover:underline"
+              className="font-mono text-sm font-black text-[#C8102E] hover:underline"
               title="Open Job Details"
             >
               {cleanJobNo(task.jobNo)}
@@ -43,7 +43,7 @@ export default function MyTaskCard({ task, todayStr, onOpenUpdateModal, isAdmin 
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : task.status === 'Blocked'
                   ? 'bg-rose-50 text-rose-700 border-rose-200'
-                  : 'bg-blue-50 text-blue-700 border-blue-200'
+                  : 'bg-red-50 text-[#9E0B22] border-red-200'
               }`}
             >
               {task.status}
@@ -80,7 +80,7 @@ export default function MyTaskCard({ task, todayStr, onOpenUpdateModal, isAdmin 
           </div>
 
           <div className="flex items-center gap-1.5 text-slate-600 truncate">
-            <User size={12} className="text-blue-600 shrink-0" />
+            <User size={12} className="text-[#C8102E] shrink-0" />
             <span className="truncate">{task.assignedUser || 'Unassigned'}</span>
             {task.sentBy && (
               <span className="text-[10px] text-indigo-600 font-semibold truncate ml-auto">
@@ -96,7 +96,7 @@ export default function MyTaskCard({ task, todayStr, onOpenUpdateModal, isAdmin 
             <span>
               Est: <strong className="text-slate-800">{task.estimatedEffort || 0}h</strong>
               <span className="text-slate-300 mx-1">•</span>
-              Act: <strong className="text-blue-700">{task.actualEffort || 0}h</strong>
+              Act: <strong className="text-[#9E0B22]">{task.actualEffort || 0}h</strong>
             </span>
             <span className="text-amber-700 font-bold">Rem: {remainingEffort}h</span>
           </div>
@@ -124,7 +124,7 @@ export default function MyTaskCard({ task, todayStr, onOpenUpdateModal, isAdmin 
               <button
                 type="button"
                 onClick={() => onOpenUpdateModal(task, false)}
-                className="px-2 py-1 rounded-lg border border-blue-200 hover:bg-blue-50 text-[11px] font-bold text-[#0000AA] transition-all cursor-pointer"
+                className="px-2 py-1 rounded-lg border border-red-200 hover:bg-red-50 text-[11px] font-bold text-[#C8102E] transition-all cursor-pointer"
               >
                 Update
               </button>
@@ -148,7 +148,7 @@ export default function MyTaskCard({ task, todayStr, onOpenUpdateModal, isAdmin 
 
           <Link
             to={jobUrl}
-            className="inline-flex items-center gap-1 text-xs font-bold text-[#0000AA] hover:text-[#000088] ml-1"
+            className="inline-flex items-center gap-1 text-xs font-bold text-[#C8102E] hover:text-[#9E0B22] ml-1"
             title="Open Job Details"
           >
             <span>View</span>

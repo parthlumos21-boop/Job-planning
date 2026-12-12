@@ -126,6 +126,9 @@ export default function Layout() {
 
     { section: 'MY WORKSPACE' },
     { to: isAdmin ? '/admin/my-tasks' : '/my-tasks', label: 'Active Tasks', icon: <CheckSquare size={18} strokeWidth={1.8} /> },
+    ...(!isAdmin
+      ? [{ to: '/live-activity', label: 'Live Activity', icon: <History size={18} strokeWidth={1.8} /> }]
+      : []),
   ];
 
   if (isAdmin) {
@@ -163,7 +166,7 @@ export default function Layout() {
   };
 
   return (
-    <div className="min-h-screen flex bg-[#F4F7FC] overflow-x-hidden">
+    <div className="min-h-screen flex bg-[#F9FAFB] overflow-x-hidden">
       <Sidebar
         user={user}
         deptName={deptName}
@@ -175,7 +178,7 @@ export default function Layout() {
         onCloseMobile={() => setIsMobileOpen(false)}
       />
       
-      <main className="relative flex-1 min-w-0 flex flex-col h-screen overflow-hidden bg-[#F4F7FC]">
+      <main className="relative flex-1 min-w-0 flex flex-col h-screen overflow-hidden bg-[#F9FAFB]">
 
         {/* Top Header */}
         <TopHeader
@@ -185,7 +188,7 @@ export default function Layout() {
         />
 
         {/* Page Content */}
-        <div className="relative flex-1 p-3 sm:p-4 md:p-5 overflow-y-auto overflow-x-hidden z-10 bg-[#F4F7FC]">
+        <div className="relative flex-1 p-3 sm:p-4 md:p-5 overflow-y-auto overflow-x-hidden z-10 bg-[#F9FAFB]">
           <Outlet />
         </div>
       </main>

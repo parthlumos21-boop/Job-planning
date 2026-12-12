@@ -50,7 +50,7 @@ export default function OperationalSummaryCard({ jobs = [] }) {
         {/* Header */}
         <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
           <div className="flex items-center gap-2">
-            <Activity size={16} className="text-blue-600" />
+            <Activity size={16} className="text-[#C8102E]" />
             <h3 className="text-sm font-bold text-slate-800 tracking-tight">
               Operational Summary
             </h3>
@@ -125,7 +125,7 @@ export default function OperationalSummaryCard({ jobs = [] }) {
           <div>
             <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
               <span className="flex items-center gap-2 text-slate-700">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[#C8102E] inline-block" />
                 Completed
               </span>
               <div className="flex items-center gap-2">
@@ -135,7 +135,7 @@ export default function OperationalSummaryCard({ jobs = [] }) {
             </div>
             <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
               <div
-                className="bg-blue-600 h-full rounded-full transition-all duration-500"
+                className="bg-[#C8102E] h-full rounded-full transition-all duration-500"
                 style={{ width: `${summary.completedPct}%` }}
               />
             </div>

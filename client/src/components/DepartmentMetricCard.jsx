@@ -29,8 +29,8 @@ export default function DepartmentMetricCard({ deptKey, stats, isSelected, onCli
       onClick={onClick}
       className={`text-left w-full rounded-xl border px-3 py-2 transition-all duration-150 cursor-pointer ${
         isSelected
-          ? 'bg-[#F0F0FF] border-[#0000AA] ring-1 ring-[#0000AA] shadow-xs'
-          : 'bg-white border-slate-200/90 hover:border-[#0000AA]/40 hover:bg-slate-50/60 shadow-2xs'
+          ? 'bg-[#F8FAFC] border-[#C8102E] ring-1 ring-[#C8102E] shadow-xs'
+          : 'bg-white border-slate-200/90 hover:border-[#C8102E]/40 hover:bg-slate-50/60 shadow-2xs'
       }`}
     >
       <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -38,14 +38,14 @@ export default function DepartmentMetricCard({ deptKey, stats, isSelected, onCli
           <div
             className={`p-1.5 rounded-lg shrink-0 transition-colors ${
               isSelected
-                ? 'bg-[#0000AA] text-white'
-                : 'bg-[#F0F0FF] text-[#0000AA]'
+                ? 'bg-[#C8102E] text-white'
+                : 'bg-[#F8FAFC] text-[#C8102E]'
             }`}
           >
             <Icon size={14} strokeWidth={2} />
           </div>
           <div className="min-w-0">
-            <h4 className={`text-xs font-bold truncate ${isSelected ? 'text-[#0000AA]' : 'text-slate-800'}`}>
+            <h4 className={`text-xs font-bold truncate ${isSelected ? 'text-[#C8102E]' : 'text-slate-800'}`}>
               {label}
             </h4>
             <p className="text-[11px] text-slate-500 leading-tight">{total} Jobs</p>
@@ -54,8 +54,8 @@ export default function DepartmentMetricCard({ deptKey, stats, isSelected, onCli
         <span
           className={`text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
             isSelected
-              ? 'bg-[#0000AA] text-white'
-              : 'bg-[#F0F0FF] text-[#0000AA]'
+              ? 'bg-[#C8102E] text-white'
+              : 'bg-[#F8FAFC] text-[#C8102E]'
           }`}
         >
           {percent}%
@@ -65,7 +65,7 @@ export default function DepartmentMetricCard({ deptKey, stats, isSelected, onCli
       {/* Progress Bar */}
       <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden mb-1.5">
         <div
-          className="h-full rounded-full transition-all duration-500 bg-[#0000AA]"
+          className="h-full rounded-full transition-all duration-500 bg-[#C8102E]"
           style={{ width: `${percent}%` }}
         />
       </div>
@@ -73,7 +73,7 @@ export default function DepartmentMetricCard({ deptKey, stats, isSelected, onCli
       {/* Numbers Breakdown */}
       <div className="flex items-center justify-between text-[11px] text-slate-600 font-medium leading-none">
         <span>Done: <strong className="text-slate-900">{completed}</strong></span>
-        <span>Pending: <strong className="text-[#0000AA]">{pending}</strong></span>
+        <span>Pending: <strong className="text-[#C8102E]">{pending}</strong></span>
       </div>
     </button>
   );

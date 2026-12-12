@@ -19,8 +19,8 @@ export const STAGE_CONFIG = {
   },
   PLANNING_ASSIGNED: {
     label: 'Planning Assigned',
-    badge: 'bg-blue-50 text-blue-700 border-blue-300',
-    color: 'border-blue-400 text-blue-700',
+    badge: 'bg-red-50 text-[#9E0B22] border-red-300',
+    color: 'border-red-400 text-[#9E0B22]',
     description: 'Planning owner assigned; awaiting execution start'
   },
   PLANNING_ACTIVE: {

@@ -40,7 +40,7 @@ export default function ExtensionRequestModal({
         {/* Gray Title Bar */}
         <div className="bg-slate-100 border-b border-slate-300 px-4 py-2.5 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Calendar size={15} className="text-blue-700" />
+            <Calendar size={15} className="text-[#9E0B22]" />
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
               Request Deadline Extension — {activeExtensionModal.department?.toUpperCase()}
             </h3>
@@ -64,7 +64,7 @@ export default function ExtensionRequestModal({
               required
               value={requestedDate}
               onChange={(e) => setRequestedDate(e.target.value)}
-              className="w-full h-[32px] px-2.5 rounded-[3px] border border-slate-300 text-xs font-bold text-slate-800 bg-white focus:outline-none focus:border-blue-500"
+              className="w-full h-[32px] px-2.5 rounded-[3px] border border-slate-300 text-xs font-bold text-slate-800 bg-white focus:outline-none focus:border-[#C8102E]"
             />
             <span className="text-[10px] text-slate-400 mt-0.5 block">
               Current Target: {activeExtensionModal.approved_target_date || activeExtensionModal.original_target_date}
@@ -78,7 +78,7 @@ export default function ExtensionRequestModal({
             <select
               value={reasonCategory}
               onChange={(e) => setReasonCategory(e.target.value)}
-              className="w-full h-[32px] px-2.5 rounded-[3px] border border-slate-300 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:border-blue-500"
+              className="w-full h-[32px] px-2.5 rounded-[3px] border border-slate-300 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:border-[#C8102E]"
             >
               {REASON_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
@@ -98,7 +98,7 @@ export default function ExtensionRequestModal({
               value={reasonText}
               onChange={(e) => setReasonText(e.target.value)}
               placeholder="Explain why this extension is required and how it affects downstream departments..."
-              className="w-full p-2.5 rounded-[3px] border border-slate-300 text-xs text-slate-800 bg-white focus:outline-none focus:border-blue-500 resize-none"
+              className="w-full p-2.5 rounded-[3px] border border-slate-300 text-xs text-slate-800 bg-white focus:outline-none focus:border-[#C8102E] resize-none"
             />
           </div>
 
@@ -113,7 +113,7 @@ export default function ExtensionRequestModal({
             <button
               type="submit"
               disabled={submitting}
-              className="h-[30px] px-4 rounded-[3px] bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-2xs border border-blue-700 flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+              className="h-[30px] px-4 rounded-[3px] bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-semibold shadow-2xs border border-blue-700 flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
             >
               <span>{submitting ? 'Submitting...' : 'Submit Extension Request'}</span>
             </button>

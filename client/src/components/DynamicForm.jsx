@@ -29,14 +29,14 @@ export default function DynamicForm({ title, fieldsList, defaultValues, onSave }
                 <input 
                   type={isDate ? 'date' : 'text'}
                   {...register(field)} 
-                  className="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm px-3 py-2 border bg-white text-slate-900" 
+                  className="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-[#C8102E] focus:ring-[#C8102E] sm:text-sm px-3 py-2 border bg-white text-slate-900" 
                 />
               </div>
             );
           })}
         </div>
         <div className="flex justify-end pt-6 mt-6 border-t border-slate-100">
-          <button type="submit" className="bg-blue-600 text-white px-5 py-2 rounded-md shadow-sm hover:bg-blue-700 font-medium transition-colors">
+          <button type="submit" className="bg-[#C8102E] text-white px-5 py-2 rounded-md shadow-sm hover:bg-[#9E0B22] font-medium transition-colors">
             Save Details
           </button>
         </div>

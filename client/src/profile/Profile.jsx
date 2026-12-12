@@ -45,7 +45,7 @@ export default function Profile() {
               <div className="text-sm font-medium text-gray-500">Departments</div>
               <div className="flex flex-wrap gap-2 mt-1">
                 {[...new Set((user?.departments || []).map(dept => DEPT_DISPLAY_NAMES[dept] || dept))].map(deptName => (
-                  <span key={deptName} className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                  <span key={deptName} className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800">
                     {deptName}
                   </span>
                 ))}

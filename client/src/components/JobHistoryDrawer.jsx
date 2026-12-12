@@ -77,7 +77,7 @@ export default function JobHistoryDrawer({
       title: 'Initial Job Assignment',
       description: `Assigned to ${assignment.currentWorkerName || 'Worker'} by ${assignment.assignedBy || 'Manager'}`,
       badge: 'Assignment',
-      badgeColor: 'bg-blue-100 text-blue-700 border-blue-200',
+      badgeColor: 'bg-red-100 text-[#9E0B22] border-red-200',
       icon: User,
       data: assignment
     });
@@ -137,7 +137,7 @@ export default function JobHistoryDrawer({
         {/* Drawer Header */}
         <div className="px-6 py-5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-sm shadow-sm">
+            <div className="w-10 h-10 rounded-xl bg-[#C8102E] text-white flex items-center justify-center font-bold text-sm shadow-sm">
               #{job.id || jobId}
             </div>
             <div>
@@ -146,7 +146,7 @@ export default function JobHistoryDrawer({
                 <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold border ${
                   job.status === 'In Progress' || job.status === 'Running' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
                   job.status === 'On Hold' || job.status === 'Paused' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                  job.status === 'Completed' ? 'bg-blue-50 text-blue-700 border-blue-200' :
+                  job.status === 'Completed' ? 'bg-red-50 text-[#9E0B22] border-red-200' :
                   'bg-slate-100 text-slate-700 border-slate-200'
                 }`}>
                   {job.status === 'Running' ? 'In Progress' : job.status === 'Paused' ? 'On Hold' : (job.status || 'Draft')}
@@ -220,7 +220,7 @@ export default function JobHistoryDrawer({
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {loading ? (
             <div className="flex flex-col items-center justify-center py-24 text-slate-400 gap-3">
-              <Loader2 size={32} className="animate-spin text-blue-600" />
+              <Loader2 size={32} className="animate-spin text-[#C8102E]" />
               <p className="text-xs">Loading complete audit history...</p>
             </div>
           ) : (
@@ -259,27 +259,27 @@ export default function JobHistoryDrawer({
               </div>
 
               {/* Current Worker Card */}
-              <div className="p-3.5 bg-blue-50/70 border border-blue-200/80 rounded-xl flex items-center justify-between">
+              <div className="p-3.5 bg-red-50/70 border border-red-200/80 rounded-xl flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-sm">
+                  <div className="w-10 h-10 rounded-full bg-[#C8102E] text-white flex items-center justify-center font-bold text-sm">
                     {(job.currentWorkerName || 'W').charAt(0).toUpperCase()}
                   </div>
                   <div>
                     <div className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
                       <span>{job.currentWorkerName || 'Unassigned Worker'}</span>
-                      <span className="text-[10px] px-2 py-0.2 rounded-full bg-blue-200/80 text-blue-800 font-medium">
+                      <span className="text-[10px] px-2 py-0.2 rounded-full bg-blue-200/80 text-red-800 font-medium">
                         {job.currentWorkerPosition || 'Staff'}
                       </span>
                     </div>
-                    <div className="text-[11px] text-blue-700 mt-0.5">
+                    <div className="text-[11px] text-[#9E0B22] mt-0.5">
                       Current Active Assignee • {job.targetDepartment || 'Production'}
                     </div>
                   </div>
                 </div>
                 {job.lastHandoverAt && (
                   <div className="text-right">
-                    <span className="text-[10px] text-blue-600 block">Last Handover</span>
-                    <span className="text-xs font-semibold text-blue-900">
+                    <span className="text-[10px] text-[#C8102E] block">Last Handover</span>
+                    <span className="text-xs font-semibold text-red-900">
                       {formatDateTime(job.lastHandoverAt)}
                     </span>
                   </div>
@@ -316,7 +316,7 @@ export default function JobHistoryDrawer({
               {/* Chronological Audit Trail */}
               <div>
                 <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2">
-                  <Clock size={14} className="text-blue-600" />
+                  <Clock size={14} className="text-[#C8102E]" />
                   <span>Chronological Activity & Handover Trail</span>
                 </h4>
 
@@ -331,8 +331,8 @@ export default function JobHistoryDrawer({
                       return (
                         <div key={idx} className="relative group">
                           {/* Node Icon */}
-                          <div className="absolute -left-6 top-0 w-5 h-5 rounded-full bg-white border-2 border-blue-500 flex items-center justify-center shadow-xs">
-                            <div className="w-1.5 h-1.5 rounded-full bg-blue-600" />
+                          <div className="absolute -left-6 top-0 w-5 h-5 rounded-full bg-white border-2 border-[#C8102E] flex items-center justify-center shadow-xs">
+                            <div className="w-1.5 h-1.5 rounded-full bg-[#C8102E]" />
                           </div>
 
                           {/* Event Card */}

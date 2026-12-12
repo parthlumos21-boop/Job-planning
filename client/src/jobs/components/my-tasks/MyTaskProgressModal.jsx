@@ -60,7 +60,7 @@ export default function MyTaskProgressModal({
             </div>
             <div>
               <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Logged</span>
-              <span className="text-sm font-black text-blue-600">{activeTask.actualEffort || 0}h</span>
+              <span className="text-sm font-black text-[#C8102E]">{activeTask.actualEffort || 0}h</span>
             </div>
             <div>
               <span className="text-[10px] uppercase font-bold text-slate-400 block">Remaining</span>

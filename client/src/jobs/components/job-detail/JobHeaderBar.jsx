@@ -45,7 +45,7 @@ export default function JobHeaderBar({
                   </span>
                 </>
               )}
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20">
                 {currentStage.replace('_', ' ')}
               </span>
               {job.priority && (
@@ -86,8 +86,8 @@ export default function JobHeaderBar({
                 Resp. Engg: <strong>{job.responsibleEnggName || 'Unassigned'}</strong>
               </span>
               {job.planningOwnerName ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F0F0FF] text-[#0000AA] border border-[#0000AA]/20 text-[11px] font-medium">
-                  <ShieldCheck size={11} className="text-[#0000AA]" />
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 text-[11px] font-medium">
+                  <ShieldCheck size={11} className="text-[#C8102E]" />
                   Planning Owner: <strong>{job.planningOwnerName}</strong>
                 </span>
               ) : (
@@ -106,7 +106,7 @@ export default function JobHeaderBar({
             <button
               type="button"
               onClick={onStartPlanning}
-              className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#0000AA] hover:bg-[#000088] text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#C8102E] hover:bg-[#9E0B22] text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer"
             >
               <Play size={12} />
               <span>Start Planning</span>

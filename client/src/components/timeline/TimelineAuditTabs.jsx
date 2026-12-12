@@ -21,7 +21,7 @@ export default function TimelineAuditTabs({
             onClick={() => setActiveTab('delays')}
             className={`px-3 py-1.5 rounded-lg font-semibold text-xs border transition-colors cursor-pointer ${
               activeTab === 'delays'
-                ? 'bg-white text-blue-700 border-slate-300 font-bold shadow-2xs'
+                ? 'bg-white text-[#9E0B22] border-slate-300 font-bold shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900 border-transparent hover:bg-slate-200/60'
             }`}
           >
@@ -32,7 +32,7 @@ export default function TimelineAuditTabs({
             onClick={() => setActiveTab('revisions')}
             className={`px-3 py-1.5 rounded-[3px] font-semibold text-xs border transition-colors cursor-pointer ${
               activeTab === 'revisions'
-                ? 'bg-white text-blue-700 border-slate-300 font-bold shadow-2xs'
+                ? 'bg-white text-[#9E0B22] border-slate-300 font-bold shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900 border-transparent hover:bg-slate-200/60'
             }`}
           >
@@ -145,10 +145,10 @@ export default function TimelineAuditTabs({
                     <td className="py-2 px-3 border-r border-slate-200 font-mono text-slate-500 text-[11px]">
                       {rev.previous_target_date}
                     </td>
-                    <td className="py-2 px-3 border-r border-slate-200 font-mono text-blue-700 font-bold text-[11px]">
+                    <td className="py-2 px-3 border-r border-slate-200 font-mono text-[#9E0B22] font-bold text-[11px]">
                       {rev.revised_target_date}
                     </td>
-                    <td className="py-2 px-3 border-r border-slate-200 text-center font-bold text-blue-700">
+                    <td className="py-2 px-3 border-r border-slate-200 text-center font-bold text-[#9E0B22]">
                       +{rev.extension_days}d
                     </td>
                     <td className="py-2 px-3 border-r border-slate-200 text-slate-700">

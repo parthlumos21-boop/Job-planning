@@ -154,13 +154,13 @@ export default function MarketingMyTasksPage() {
     if (p === 'urgent') return 'bg-rose-100 text-rose-800 border-rose-300 font-black';
     if (p === 'high') return 'bg-amber-100 text-amber-800 border-amber-300 font-bold';
     if (p === 'low') return 'bg-slate-100 text-slate-700 border-slate-300 font-medium';
-    return 'bg-blue-50 text-blue-800 border-blue-200 font-semibold';
+    return 'bg-red-50 text-red-800 border-red-200 font-semibold';
   };
 
   const getStatusBadge = (status) => {
     const s = (status || 'Open').toLowerCase();
     if (s === 'completed') return 'bg-emerald-100 text-emerald-800 border-emerald-300';
-    if (s === 'in progress') return 'bg-blue-100 text-blue-800 border-blue-300';
+    if (s === 'in progress') return 'bg-red-100 text-red-800 border-red-300';
     if (s === 'blocked') return 'bg-rose-100 text-rose-800 border-rose-300';
     if (s === 'cancelled') return 'bg-slate-200 text-slate-700 border-slate-300';
     return 'bg-slate-100 text-slate-800 border-slate-200';
@@ -172,7 +172,7 @@ export default function MarketingMyTasksPage() {
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white/80 backdrop-blur-md p-6 rounded-3xl border border-slate-200/80 shadow-xs">
         <div className="flex items-center gap-3">
-          <div className="p-3 rounded-2xl bg-blue-600 text-white shadow-md shadow-blue-500/20">
+          <div className="p-3 rounded-2xl bg-[#C8102E] text-white shadow-md shadow-blue-500/20">
             <CheckSquare size={24} />
           </div>
           <div>
@@ -191,7 +191,7 @@ export default function MarketingMyTasksPage() {
                 onClick={() => setScope('my')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                   scope === 'my'
-                    ? 'bg-white text-blue-600 shadow-xs'
+                    ? 'bg-white text-[#C8102E] shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -201,7 +201,7 @@ export default function MarketingMyTasksPage() {
                 onClick={() => setScope('all')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                   scope === 'all'
-                    ? 'bg-white text-blue-600 shadow-xs'
+                    ? 'bg-white text-[#C8102E] shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -215,7 +215,7 @@ export default function MarketingMyTasksPage() {
             disabled={refreshing}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold shadow-xs transition-all"
           >
-            <RefreshCw size={14} className={refreshing ? 'animate-spin text-blue-600' : ''} />
+            <RefreshCw size={14} className={refreshing ? 'animate-spin text-[#C8102E]' : ''} />
             <span>Refresh</span>
           </button>
 
@@ -224,7 +224,7 @@ export default function MarketingMyTasksPage() {
               setEditingTask(null);
               setModalOpen(true);
             }}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all"
           >
             <PlusCircle size={15} />
             <span>+ Add Task</span>
@@ -243,7 +243,7 @@ export default function MarketingMyTasksPage() {
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && fetchTasks()}
               placeholder="Search by task title, job no, client, project..."
-              className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 outline-hidden text-xs text-slate-800 font-medium"
+              className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#C8102E] outline-hidden text-xs text-slate-800 font-medium"
             />
           </div>
 
@@ -286,7 +286,7 @@ export default function MarketingMyTasksPage() {
               onClick={() => setStatusFilter(tab)}
               className={`px-3 py-1 rounded-xl text-xs font-bold transition-all border ${
                 statusFilter.toLowerCase() === tab.toLowerCase()
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  ? 'bg-[#C8102E] text-white border-[#C8102E] shadow-xs'
                   : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
               }`}
             >
@@ -300,7 +300,7 @@ export default function MarketingMyTasksPage() {
       <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
         {loading ? (
           <div className="p-16 text-center text-xs text-slate-500 flex flex-col items-center gap-2">
-            <RefreshCw size={24} className="animate-spin text-blue-600" />
+            <RefreshCw size={24} className="animate-spin text-[#C8102E]" />
             <span>Loading tasks...</span>
           </div>
         ) : tasks.length === 0 ? (
@@ -326,7 +326,7 @@ export default function MarketingMyTasksPage() {
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
                 {tasks.map((t) => (
-                  <tr key={t.id} className="hover:bg-blue-50/20 transition-colors">
+                  <tr key={t.id} className="hover:bg-red-50/20 transition-colors">
                     {/* Task Title */}
                     <td className="py-3.5 px-4 max-w-xs">
                       <div className="font-bold text-slate-900 flex items-center gap-1.5">
@@ -354,7 +354,7 @@ export default function MarketingMyTasksPage() {
                     <td className="py-3.5 px-4">
                       <Link
                         to={`/jobs/${t.job_id}`}
-                        className="inline-flex items-center gap-1 font-bold text-blue-600 hover:text-blue-800 hover:underline"
+                        className="inline-flex items-center gap-1 font-bold text-[#C8102E] hover:text-red-800 hover:underline"
                       >
                         <Briefcase size={13} />
                         <span>Job #{cleanJobNo(t.job_no || t.job_id)}</span>
@@ -367,7 +367,7 @@ export default function MarketingMyTasksPage() {
                     {/* Assigned To */}
                     <td className="py-3.5 px-4">
                       <div className="font-semibold text-slate-800 flex items-center gap-1.5">
-                        <UserCheck size={13} className="text-blue-600 shrink-0" />
+                        <UserCheck size={13} className="text-[#C8102E] shrink-0" />
                         <span>{t.assigned_to_name}</span>
                       </div>
                       <span className="text-[10px] text-slate-400">By {t.created_by_name}</span>
@@ -421,7 +421,7 @@ export default function MarketingMyTasksPage() {
                         {t.status === 'Open' && (
                           <button
                             onClick={() => handleStartTask(t.id)}
-                            className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors font-bold flex items-center gap-1"
+                            className="p-1.5 text-[#C8102E] hover:bg-red-50 rounded-lg transition-colors font-bold flex items-center gap-1"
                             title="Start Task"
                           >
                             <Play size={13} />
@@ -459,7 +459,7 @@ export default function MarketingMyTasksPage() {
                             setEditingTask(t);
                             setModalOpen(true);
                           }}
-                          className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                          className="p-1.5 text-slate-500 hover:text-[#C8102E] hover:bg-red-50 rounded-lg transition-colors"
                           title="Edit Task"
                         >
                           <Edit3 size={14} />

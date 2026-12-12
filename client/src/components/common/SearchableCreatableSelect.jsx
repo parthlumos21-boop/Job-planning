@@ -93,7 +93,7 @@ export default function SearchableCreatableSelect({
                 onChange(String(value).trim());
                 setOpen(false);
               }}
-              className="w-full text-left px-3 py-2 bg-blue-50/70 hover:bg-blue-100 text-[#0000AA] font-semibold flex items-center gap-1.5 border-b border-slate-100 cursor-pointer"
+              className="w-full text-left px-3 py-2 bg-red-50/70 hover:bg-red-100 text-[#C8102E] font-semibold flex items-center gap-1.5 border-b border-slate-100 cursor-pointer"
             >
               <Plus size={13} />
               <span>Use "{String(value).trim()}"</span>
@@ -111,7 +111,7 @@ export default function SearchableCreatableSelect({
                 }}
                 className={`w-full text-left px-3 py-2 hover:bg-slate-100 transition-colors cursor-pointer ${
                   String(opt).toLowerCase() === String(value || '').trim().toLowerCase()
-                    ? 'bg-blue-50 font-semibold text-[#0000AA]'
+                    ? 'bg-red-50 font-semibold text-[#C8102E]'
                     : 'text-slate-700'
                 }`}
               >

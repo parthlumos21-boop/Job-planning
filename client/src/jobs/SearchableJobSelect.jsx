@@ -64,10 +64,10 @@ export default function SearchableJobSelect({
       {/* Trigger Button */}
       <div
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full h-[32px] bg-white border border-slate-300 hover:border-[#0000AA] rounded-md px-2.5 text-xs cursor-pointer shadow-2xs flex items-center justify-between transition-colors"
+        className="w-full h-[32px] bg-white border border-slate-300 hover:border-[#C8102E] rounded-md px-2.5 text-xs cursor-pointer shadow-2xs flex items-center justify-between transition-colors"
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <div className="w-1.5 h-1.5 rounded-full bg-[#0000AA] shrink-0"></div>
+          <div className="w-1.5 h-1.5 rounded-full bg-[#C8102E] shrink-0"></div>
           {selectedJob ? (
             <div className="truncate text-xs">
               <span className="font-bold text-slate-900">Job {selectedJob.jobNo}</span>
@@ -121,7 +121,7 @@ export default function SearchableJobSelect({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search by Job No, Panel, Client, Project, Engineer..."
-                className="w-full h-[28px] pl-7 pr-6 text-xs bg-white border border-slate-300 rounded-[5px] focus:outline-none focus:ring-1 focus:ring-[#0000AA] focus:border-[#0000AA] font-medium"
+                className="w-full h-[28px] pl-7 pr-6 text-xs bg-white border border-slate-300 rounded-[5px] focus:outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E] font-medium"
               />
               {searchQuery && (
                 <button
@@ -136,19 +136,19 @@ export default function SearchableJobSelect({
           </div>
 
           {/* Quick Option: Blank Job */}
-          <div className="p-1 border-b border-slate-100 bg-blue-50/30">
+          <div className="p-1 border-b border-slate-100 bg-red-50/30">
             <button
               type="button"
               onClick={handleResetToNew}
               className={`w-full text-left px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center justify-between transition-colors ${
-                !selectedJobId ? 'bg-blue-100/70 text-[#0000AA]' : 'text-blue-700 hover:bg-blue-100/50'
+                !selectedJobId ? 'bg-red-100/70 text-[#C8102E]' : 'text-[#9E0B22] hover:bg-red-100/50'
               }`}
             >
               <div className="flex items-center gap-1.5">
                 <PlusCircle size={12} />
                 <span>+ Create New Job (Blank Form)</span>
               </div>
-              {!selectedJobId && <Check size={12} className="text-[#0000AA]" />}
+              {!selectedJobId && <Check size={12} className="text-[#C8102E]" />}
             </button>
           </div>
 
@@ -156,7 +156,7 @@ export default function SearchableJobSelect({
           <div className="max-h-56 overflow-y-auto p-1 divide-y divide-slate-100">
             {loading ? (
               <div className="py-4 text-center text-xs text-slate-400 font-medium flex items-center justify-center gap-2">
-                <span className="w-3.5 h-3.5 border-2 border-[#0000AA] border-t-transparent rounded-full animate-spin"></span>
+                <span className="w-3.5 h-3.5 border-2 border-[#C8102E] border-t-transparent rounded-full animate-spin"></span>
                 Loading jobs from database...
               </div>
             ) : filteredJobs.length === 0 ? (
@@ -172,7 +172,7 @@ export default function SearchableJobSelect({
                     onClick={() => handleSelect(j)}
                     className={`px-2.5 py-1.5 rounded-md cursor-pointer transition-all ${
                       isSelected
-                        ? 'bg-blue-50/90 border border-blue-200'
+                        ? 'bg-red-50/90 border border-red-200'
                         : 'hover:bg-slate-50 border border-transparent'
                     }`}
                   >
@@ -205,7 +205,7 @@ export default function SearchableJobSelect({
                           </span>
                         )}
                         {isSelected && (
-                          <div className="w-3.5 h-3.5 rounded-full bg-[#0000AA] text-white flex items-center justify-center shrink-0">
+                          <div className="w-3.5 h-3.5 rounded-full bg-[#C8102E] text-white flex items-center justify-center shrink-0">
                             <Check size={9} strokeWidth={3} />
                           </div>
                         )}

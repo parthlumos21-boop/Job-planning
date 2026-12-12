@@ -45,7 +45,7 @@ export default function HandoverInfoBar({ job, activeDepartment = '' }) {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
         {/* 1. HANDED OVER BY */}
         <div className="flex items-start gap-2.5 min-w-0 pt-0">
-          <div className="w-8 h-8 rounded-lg bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
             <Send size={14} />
           </div>
           <div className="min-w-0">
@@ -55,7 +55,7 @@ export default function HandoverInfoBar({ job, activeDepartment = '' }) {
             <p className="text-xs font-bold text-slate-900 truncate mt-0.5" title={`${senderName}${senderDept ? ` (${senderDept})` : ''}`}>
               {senderName || '—'}
               {senderDept && (
-                <span className="ml-1 text-[11px] font-semibold text-[#0000AA]">
+                <span className="ml-1 text-[11px] font-semibold text-[#C8102E]">
                   ({senderDept})
                 </span>
               )}

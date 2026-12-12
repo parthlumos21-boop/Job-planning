@@ -74,7 +74,7 @@ function getStatusChipClass(statusEnum) {
     case 'completed':
       return 'bg-emerald-50 text-emerald-700 border-emerald-200';
     case 'active':
-      return 'bg-blue-50 text-blue-700 border-blue-200';
+      return 'bg-red-50 text-[#9E0B22] border-red-200';
     case 'on_hold':
       return 'bg-amber-50 text-amber-800 border-amber-200';
     case 'overdue':
@@ -337,16 +337,16 @@ export default function ActiveJobTimelineDrawer({
   }).length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#F4F7FC] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-[#F9FAFB] flex flex-col overflow-hidden">
       <div className="w-full h-full flex flex-col overflow-hidden">
         {/* 1. Page Header */}
-        <div className="bg-white border-b border-[#DCE4F2] shrink-0">
+        <div className="bg-white border-b border-[#E5E7EB] shrink-0">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#DCE4F2] bg-white hover:bg-[#F4F7FC] text-xs font-semibold text-slate-700 cursor-pointer shrink-0 transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F9FAFB] text-xs font-semibold text-slate-700 cursor-pointer shrink-0 transition-colors"
               >
                 <ArrowLeft size={14} />
                 <span>Back</span>
@@ -356,7 +356,7 @@ export default function ActiveJobTimelineDrawer({
                   <h2 className="text-sm sm:text-base font-bold text-slate-900">
                     Live monitor and analytics
                   </h2>
-                  <span className="text-xs font-bold text-[#0000AA]">
+                  <span className="text-xs font-bold text-[#C8102E]">
                     · Job #{cleanJobNo(job.jobNo) || job.id}
                   </span>
                 </div>
@@ -382,7 +382,7 @@ export default function ActiveJobTimelineDrawer({
               )}
               <Link
                 to={`/admin/jobs/${job.id}`}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-semibold"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-semibold"
               >
                 <span>Open Job</span>
                 <ExternalLink size={12} />
@@ -403,11 +403,11 @@ export default function ActiveJobTimelineDrawer({
         <div className="flex-1 overflow-y-auto">
           <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-5 text-xs">
             {/* 2. Current Worker Card */}
-            <div className="bg-white rounded-xl border border-[#DCE4F2] p-4 space-y-3">
+            <div className="bg-white rounded-xl border border-[#E5E7EB] p-4 space-y-3">
               {primaryWorker.worker ? (
                 <>
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-[#EEF4FF] border border-[#0000AA]/20 text-[#0000AA] font-bold text-xs flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-full bg-[#F1F5F9] border border-[#C8102E]/20 text-[#C8102E] font-bold text-xs flex items-center justify-center shrink-0">
                       {getInitials(primaryWorker.worker)}
                     </div>
                     <div className="min-w-0">
@@ -456,7 +456,7 @@ export default function ActiveJobTimelineDrawer({
             </div>
 
             {/* 3. Department Timeline Card */}
-            <div className="bg-white rounded-xl border border-[#DCE4F2] p-4 space-y-3">
+            <div className="bg-white rounded-xl border border-[#E5E7EB] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                   Department timeline
@@ -467,7 +467,7 @@ export default function ActiveJobTimelineDrawer({
                     Planned
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-3 h-2 rounded-xs bg-blue-600" />
+                    <span className="w-3 h-2 rounded-xs bg-[#C8102E]" />
                     Active
                   </span>
                   <span className="inline-flex items-center gap-1.5">
@@ -581,7 +581,7 @@ export default function ActiveJobTimelineDrawer({
                         ? 'bg-amber-500'
                         : row.isOverdue
                         ? 'bg-rose-600'
-                        : 'bg-blue-600';
+                        : 'bg-[#C8102E]';
 
                       const timeCaption = row.startTs
                         ? `${formatTime12(row.startTs)} – ${row.endTs ? formatTime12(row.endTs) : 'Now'}${row.durationSecs > 0 ? ` · ${formatCompactDuration(row.durationSecs)}` : ''}`
@@ -668,7 +668,7 @@ export default function ActiveJobTimelineDrawer({
             {/* 4. Two-Column Bottom Grid: Work History (compact rows) & Handovers & Clarifications */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
               {/* Work History as Compact Rows */}
-              <div className="bg-white rounded-xl border border-[#DCE4F2] p-4 space-y-3">
+              <div className="bg-white rounded-xl border border-[#E5E7EB] p-4 space-y-3">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                   Work history
                 </h3>
@@ -678,7 +678,7 @@ export default function ActiveJobTimelineDrawer({
                     No department work history recorded yet.
                   </p>
                 ) : (
-                  <div className="divide-y divide-slate-100 border border-[#DCE4F2] rounded-xl">
+                  <div className="divide-y divide-slate-100 border border-[#E5E7EB] rounded-xl">
                     {departmentRows.map((row) => (
                       <div
                         key={row.key}
@@ -713,12 +713,12 @@ export default function ActiveJobTimelineDrawer({
               </div>
 
               {/* Handovers & Clarifications Vertical Timeline Feed */}
-              <div className="bg-white rounded-xl border border-[#DCE4F2] p-4 space-y-3">
+              <div className="bg-white rounded-xl border border-[#E5E7EB] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                     Handovers &amp; clarifications
                   </h3>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EEF4FF] text-[#0000AA] border border-[#0000AA]/20">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F1F5F9] text-[#C8102E] border border-[#C8102E]/20">
                     {newHandoversCount} new
                   </span>
                 </div>
@@ -728,15 +728,15 @@ export default function ActiveJobTimelineDrawer({
                     No handovers or clarifications recorded yet.
                   </p>
                 ) : (
-                  <div className="relative pl-4 space-y-3 before:content-[''] before:absolute before:left-[5px] before:top-2 before:bottom-2 before:w-px before:bg-[#DCE4F2]">
+                  <div className="relative pl-4 space-y-3 before:content-[''] before:absolute before:left-[5px] before:top-2 before:bottom-2 before:w-px before:bg-[#E5E7EB]">
                     {handovers.map((h, i) => {
                       const fromDept = DEPT_META_MAP[normalizeDeptKey(h.senderDepartment)]?.label || h.senderDepartment || 'Dept';
                       const toDept = DEPT_META_MAP[normalizeDeptKey(h.toDepartment)]?.label || h.toDepartment || 'Dept';
 
                       return (
                         <div key={h.id || i} className="relative">
-                          <span className="absolute -left-4 top-1.5 w-2.5 h-2.5 rounded-full bg-[#0000AA] border-2 border-white" />
-                          <div className="rounded-xl border border-[#DCE4F2] p-3 space-y-1.5">
+                          <span className="absolute -left-4 top-1.5 w-2.5 h-2.5 rounded-full bg-[#C8102E] border-2 border-white" />
+                          <div className="rounded-xl border border-[#E5E7EB] p-3 space-y-1.5">
                             <div className="flex items-start justify-between gap-2">
                               <span className="font-semibold text-slate-900">
                                 {h.senderName || 'Sender'} ({fromDept}) to {h.receiverName || 'Receiver'} ({toDept})

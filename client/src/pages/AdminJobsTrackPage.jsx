@@ -490,7 +490,7 @@ export default function AdminJobsTrackPage() {
       <div className="space-y-2">
         {/* Required Compact Breadcrumb: [Home Icon] Home > Active Jobs & Planning */}
         <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
-          <Link to="/" className="flex items-center gap-1 text-slate-600 hover:text-blue-600 transition-colors">
+          <Link to="/" className="flex items-center gap-1 text-slate-600 hover:text-[#C8102E] transition-colors">
             <Home size={14} className="text-slate-500" />
             <span>Home</span>
           </Link>
@@ -577,7 +577,7 @@ export default function AdminJobsTrackPage() {
             <div className="overflow-x-auto scrollbar-thin">
               <table className="w-full text-left border-collapse text-xs min-w-[1100px]">
                 <thead className="border-b border-slate-200 text-[10px]">
-                  {/* Row 1: Column Header Names with theme #0000AA background */}
+                  {/* Row 1: Column Header Names with theme #C8102E background */}
                   <tr className="bg-brand-primary text-white font-bold uppercase tracking-wider divide-x divide-white/20">
                     {TABLE_COLUMNS.map((col) => (
                       <th
@@ -652,7 +652,7 @@ export default function AdminJobsTrackPage() {
                     <tr
                       key={j.id}
                       className={`hover:bg-slate-50/80 transition-colors ${
-                        isSelected ? 'bg-blue-50/50 ring-1 ring-inset ring-blue-200' : ''
+                        isSelected ? 'bg-red-50/50 ring-1 ring-inset ring-red-200' : ''
                       }`}
                     >
                       {/* 1. Job Number (Solid Blue Pill matching reference image, without hash or brackets) */}
@@ -684,7 +684,7 @@ export default function AdminJobsTrackPage() {
                               ? 'bg-orange-100 text-orange-800 border border-orange-200'
                               : j.priority === 'Low'
                               ? 'bg-slate-100 text-slate-700 border border-slate-200'
-                              : 'bg-blue-100 text-blue-800 border border-blue-200'
+                              : 'bg-red-100 text-red-800 border border-red-200'
                           }`}
                         >
                           {j.priority === 'Urgent' && <AlertTriangle size={9} />}
@@ -769,7 +769,7 @@ export default function AdminJobsTrackPage() {
                         <div className="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
                           <div
                             className={`h-full transition-all duration-300 ${
-                              isOverrun ? 'bg-rose-500' : budgetPercent > 80 ? 'bg-amber-500' : 'bg-blue-600'
+                              isOverrun ? 'bg-rose-500' : budgetPercent > 80 ? 'bg-amber-500' : 'bg-[#C8102E]'
                             }`}
                             style={{ width: `${Math.min(100, j.progressPercent || budgetPercent || 0)}%` }}
                           />
@@ -782,7 +782,7 @@ export default function AdminJobsTrackPage() {
                           <button
                             onClick={() => openHandoverModal(j)}
                             disabled={isCompleted}
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[5px] bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold border border-blue-200/80 shadow-2xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[5px] bg-red-50 hover:bg-red-100 text-[#9E0B22] text-[10px] font-bold border border-red-200/80 shadow-2xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                             title="Perform shift/department handover"
                           >
                             <ArrowRightLeft size={11} />
@@ -804,7 +804,7 @@ export default function AdminJobsTrackPage() {
                               setTimelineDrawerJob(j);
                               setTimelineDrawerOpen(true);
                             }}
-                            className="inline-flex items-center p-1 rounded-[5px] bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold border border-blue-200 shadow-2xs transition-all cursor-pointer"
+                            className="inline-flex items-center p-1 rounded-[5px] bg-red-50 hover:bg-red-100 text-[#9E0B22] text-[10px] font-bold border border-red-200 shadow-2xs transition-all cursor-pointer"
                             title="View Day-Wise Formula Milestones & Delay Tracking"
                           >
                             <Calendar size={11} />
@@ -849,7 +849,7 @@ export default function AdminJobsTrackPage() {
                               <button
                                 onClick={() => handleComplete(j.id)}
                                 disabled={actionLoading === `complete-${j.id}`}
-                                className="px-2 py-0.5 rounded-[5px] bg-blue-600 hover:bg-blue-500 text-white font-bold text-[10px] flex items-center gap-0.5 shadow-2xs transition-all cursor-pointer disabled:opacity-50"
+                                className="px-2 py-0.5 rounded-[5px] bg-[#C8102E] hover:bg-[#C8102E] text-white font-bold text-[10px] flex items-center gap-0.5 shadow-2xs transition-all cursor-pointer disabled:opacity-50"
                               >
                                 <CheckCircle2 size={10} />
                                 <span>Complete</span>
@@ -870,7 +870,7 @@ export default function AdminJobsTrackPage() {
                               <button
                                 onClick={() => handleComplete(j.id)}
                                 disabled={actionLoading === `complete-${j.id}`}
-                                className="px-2 py-0.5 rounded-[5px] bg-blue-600 hover:bg-blue-500 text-white font-bold text-[10px] flex items-center gap-0.5 shadow-2xs transition-all cursor-pointer disabled:opacity-50"
+                                className="px-2 py-0.5 rounded-[5px] bg-[#C8102E] hover:bg-[#C8102E] text-white font-bold text-[10px] flex items-center gap-0.5 shadow-2xs transition-all cursor-pointer disabled:opacity-50"
                               >
                                 <CheckCircle2 size={10} />
                                 <span>Finish</span>
@@ -1012,7 +1012,7 @@ export default function AdminJobsTrackPage() {
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex justify-between items-center">
               <div className="flex items-center gap-2">
-                <div className="p-2 rounded-lg bg-blue-100 text-blue-700">
+                <div className="p-2 rounded-lg bg-red-100 text-[#9E0B22]">
                   <ArrowRightLeft size={18} />
                 </div>
                 <div>
@@ -1055,7 +1055,7 @@ export default function AdminJobsTrackPage() {
                     if (found) setToWorkerId(found.id);
                   }}
                   required
-                  className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-medium text-slate-800 focus:outline-none focus:border-blue-500"
+                  className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-medium text-slate-800 focus:outline-none focus:border-[#C8102E]"
                 >
                   <option value="">-- Select Receiving Worker --</option>
                   {(employeesList.length > 0 ? employeesList.map(e => e.name || e.username) : allUsers).map((opt) => (
@@ -1069,7 +1069,7 @@ export default function AdminJobsTrackPage() {
                 <select
                   value={handoverReason}
                   onChange={(e) => setHandoverReason(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-medium text-slate-800 focus:outline-none focus:border-blue-500"
+                  className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-medium text-slate-800 focus:outline-none focus:border-[#C8102E]"
                 >
                   {HANDOVER_REASONS.map((r) => (
                     <option key={r} value={r}>{r}</option>
@@ -1088,7 +1088,7 @@ export default function AdminJobsTrackPage() {
                 <button
                   type="submit"
                   disabled={actionLoading !== null}
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-[#C8102E] hover:bg-[#C8102E] text-white font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer disabled:opacity-50"
                 >
                   Assign Handover
                 </button>
@@ -1126,7 +1126,7 @@ export default function AdminJobsTrackPage() {
           <div className="relative z-10 w-full max-w-3xl sm:max-w-3xl md:max-w-4xl bg-[#f5f6f8] h-full shadow-2xl flex flex-col overflow-hidden border-l border-slate-300 animate-in slide-in-from-right duration-200 rounded-l-xl">
             <div className="px-5 py-3 border-b border-slate-300 flex items-center justify-between bg-slate-100 sticky top-0 z-20 shrink-0">
               <div className="flex items-center gap-2 pr-2 truncate">
-                <span className="p-1 rounded-[3px] bg-blue-100 text-blue-700 shrink-0">
+                <span className="p-1 rounded-[3px] bg-red-100 text-[#9E0B22] shrink-0">
                   <Calendar size={15} />
                 </span>
                 <span className="text-xs font-bold text-slate-800 uppercase tracking-wider truncate">

@@ -224,7 +224,7 @@ export default function RegisterFieldEditor({
               handleCancelSingleEdit();
             }
           }}
-          className="w-full px-2.5 py-1.5 bg-white border border-[#0000AA]/40 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]"
+          className="w-full px-2.5 py-1.5 bg-white border border-[#C8102E]/40 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]"
         >
           <option value="">Select...</option>
           {options.map(opt => (
@@ -264,7 +264,7 @@ export default function RegisterFieldEditor({
           }
         }}
         placeholder={`Enter ${f.label}`}
-        className="w-full px-2.5 py-1.5 bg-white border border-[#0000AA]/40 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]"
+        className="w-full px-2.5 py-1.5 bg-white border border-[#C8102E]/40 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]"
       />
     );
   };
@@ -314,7 +314,7 @@ export default function RegisterFieldEditor({
                   key={f.field}
                   onClick={() => !isRowEditing && handleStartSingleEdit(f)}
                   className={`group transition-colors ${
-                    canEdit ? 'hover:bg-[#F0F0FF]/40 cursor-pointer' : 'hover:bg-slate-50/60'
+                    canEdit ? 'hover:bg-[#F8FAFC]/40 cursor-pointer' : 'hover:bg-slate-50/60'
                   }`}
                 >
                   <td className="py-2.5 px-4 font-semibold text-slate-700 bg-slate-50/30 border-r border-slate-100 break-words">
@@ -333,7 +333,7 @@ export default function RegisterFieldEditor({
                         </span>
                         <span className="shrink-0 flex items-center gap-1">
                           {isSavingRow && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#0000AA]">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#C8102E]">
                               <Loader2 size={11} className="animate-spin" />
                             </span>
                           )}
@@ -345,7 +345,7 @@ export default function RegisterFieldEditor({
                           {canEdit && !isSavingRow && (
                             <Pencil
                               size={12}
-                              className="text-[#0000AA] opacity-0 group-hover:opacity-100 transition-opacity"
+                              className="text-[#C8102E] opacity-0 group-hover:opacity-100 transition-opacity"
                               title={`Edit ${f.label}`}
                             />
                           )}
@@ -373,7 +373,7 @@ export default function RegisterFieldEditor({
             <div
               key={f.field}
               onClick={() => !isRowEditing && handleStartSingleEdit(f)}
-              className={`p-3 space-y-1.5 ${canEdit ? 'cursor-pointer active:bg-[#F0F0FF]/40' : ''}`}
+              className={`p-3 space-y-1.5 ${canEdit ? 'cursor-pointer active:bg-[#F8FAFC]/40' : ''}`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide break-words">
@@ -383,13 +383,13 @@ export default function RegisterFieldEditor({
                   )}
                 </span>
                 {isSavingRow ? (
-                  <Loader2 size={11} className="animate-spin text-[#0000AA] shrink-0" />
+                  <Loader2 size={11} className="animate-spin text-[#C8102E] shrink-0" />
                 ) : isSavedRow ? (
                   <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-600 shrink-0">
                     <Check size={11} /> Saved
                   </span>
                 ) : canEdit && !isRowEditing ? (
-                  <Pencil size={12} className="text-[#0000AA]/70 shrink-0" />
+                  <Pencil size={12} className="text-[#C8102E]/70 shrink-0" />
                 ) : null}
               </div>
               <div>

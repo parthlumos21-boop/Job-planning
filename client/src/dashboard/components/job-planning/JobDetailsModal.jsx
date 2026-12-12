@@ -44,7 +44,7 @@ export default function JobDetailsModal({ isOpen, onClose, job = null, onOpenFul
       >
         <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Briefcase size={16} className="text-[#0000AA] shrink-0" />
+            <Briefcase size={16} className="text-[#C8102E] shrink-0" />
             <h2 className="text-sm font-bold text-slate-900 truncate">
               Job Details: {meta.jobNo} &mdash; {meta.jobName}
             </h2>
@@ -57,7 +57,7 @@ export default function JobDetailsModal({ isOpen, onClose, job = null, onOpenFul
               <button
                 type="button"
                 onClick={() => onOpenFullPage(job)}
-                className="h-7 px-3 rounded-md bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                className="h-7 px-3 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
               >
                 <ExternalLink size={12} />
                 <span>Open Full Page</span>
@@ -110,7 +110,7 @@ export default function JobDetailsModal({ isOpen, onClose, job = null, onOpenFul
               <div className="space-y-2 pt-2 border-t border-slate-200">
                 {deptEntries.map(([deptKey, fieldsObj]) => (
                   <div key={deptKey} className="bg-white rounded-md border border-slate-200 p-2.5">
-                    <span className="text-[11px] font-bold uppercase text-[#0000AA] block mb-1.5">
+                    <span className="text-[11px] font-bold uppercase text-[#C8102E] block mb-1.5">
                       {deptKey}
                     </span>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

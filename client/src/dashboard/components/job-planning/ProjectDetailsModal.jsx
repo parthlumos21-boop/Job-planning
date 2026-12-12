@@ -61,7 +61,7 @@ export default function ProjectDetailsModal({
         {/* Header */}
         <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-[#EEF4FF] text-[#0000AA] flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-[#F1F5F9] text-[#C8102E] flex items-center justify-center shrink-0">
               <Folder size={15} />
             </div>
             <div className="min-w-0">
@@ -107,7 +107,7 @@ export default function ProjectDetailsModal({
           <div className="rounded-lg border border-slate-200 overflow-hidden">
             <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Briefcase size={13} className="text-[#0000AA]" />
+                <Briefcase size={13} className="text-[#C8102E]" />
                 <h3 className="text-xs font-bold text-slate-800">
                   Associated Jobs ({projectJobs.length})
                 </h3>
@@ -132,12 +132,12 @@ export default function ProjectDetailsModal({
                       onClick={() => setSelectedJobId(j.id)}
                       className={`w-full lg:w-auto lg:min-w-[210px] lg:max-w-[260px] rounded-lg border px-2.5 py-1.5 text-left transition-all cursor-pointer ${
                         isActive
-                          ? 'border-[#0000AA] bg-[#F0F0FF] ring-1 ring-[#0000AA]/40'
-                          : 'border-slate-200 bg-white hover:border-blue-300'
+                          ? 'border-[#C8102E] bg-[#F8FAFC] ring-1 ring-[#C8102E]/40'
+                          : 'border-slate-200 bg-white hover:border-red-300'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-[11.5px] font-bold text-[#0000AA] font-mono truncate">
+                        <span className="text-[11.5px] font-bold text-[#C8102E] font-mono truncate">
                           Job #{getFormattedJobNo(j)}
                         </span>
                         <span className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold border shrink-0 ${getPlanStatusBadgeClass(st)}`}>

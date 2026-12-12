@@ -15,7 +15,7 @@ from app.api.v1.jobs import router as jobs_router
 from app.api.v1.export import router as export_router
 from app.api.v1.job_execution import router as execution_router
 from app.api.v1.job_monitoring import router as monitoring_router
-from app.api.v1.job_analytics import router as analytics_router
+from app.api.v1.job_analytics import router as analytics_router, overdue_analytics_router
 from app.api.v1.job_handover import router as handover_router
 from app.api.v1.admin_dashboard import router as admin_dashboard_router
 from app.api.v1.marketing_tasks import router as marketing_tasks_router
@@ -61,6 +61,7 @@ app.include_router(export_router, prefix="/api")
 app.include_router(execution_router, prefix="/api")
 app.include_router(monitoring_router, prefix="/api")
 app.include_router(analytics_router, prefix="/api")
+app.include_router(overdue_analytics_router, prefix="/api")
 app.include_router(admin_dashboard_router, prefix="/api")
 app.include_router(marketing_tasks_router, prefix="/api")
 app.include_router(planning_router, prefix="/api")

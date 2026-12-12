@@ -231,7 +231,7 @@ export default function LiveJobsTable({
           <h2 className="text-base font-bold text-slate-900 tracking-tight">
             Live Active Jobs &amp; Planning Control Center
           </h2>
-          <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold border border-blue-200/60">
+          <span className="px-2.5 py-0.5 rounded-full bg-red-50 text-[#9E0B22] text-xs font-bold border border-red-200/60">
             {filteredJobs.length} {filteredJobs.length === 1 ? 'Job' : 'Jobs'}
           </span>
         </div>
@@ -245,7 +245,7 @@ export default function LiveJobsTable({
               placeholder="Search Job No, Panel, Customer..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-8 pr-7 py-1.5 bg-white border border-slate-300 hover:border-slate-400 rounded-full text-xs focus:outline-none focus:border-[#0000AA] focus:ring-2 focus:ring-[#0000AA]/15 text-slate-800 placeholder-slate-400 font-medium transition-all shadow-2xs"
+              className="w-full pl-8 pr-7 py-1.5 bg-white border border-slate-300 hover:border-slate-400 rounded-full text-xs focus:outline-none focus:border-[#C8102E] focus:ring-2 focus:ring-[#C8102E]/15 text-slate-800 placeholder-slate-400 font-medium transition-all shadow-2xs"
             />
             {searchTerm && (
               <button
@@ -260,7 +260,7 @@ export default function LiveJobsTable({
 
           <Link
             to="/admin/jobs-track"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0000AA] hover:bg-[#000088] text-white font-bold text-xs shadow-2xs transition-colors cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#C8102E] hover:bg-[#9E0B22] text-white font-bold text-xs shadow-2xs transition-colors cursor-pointer shrink-0"
             title="View full jobs table on dedicated page"
           >
             <span>View All</span>
@@ -286,12 +286,12 @@ export default function LiveJobsTable({
                     onClick={() => setActiveTab(tab.key)}
                     className={`px-4 py-2.5 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer relative ${
                       isActive
-                        ? 'bg-white text-blue-600 font-bold border-t-2 border-t-blue-600 shadow-2xs'
+                        ? 'bg-white text-[#C8102E] font-bold border-t-2 border-t-blue-600 shadow-2xs'
                         : 'bg-slate-50/60 hover:bg-slate-100 text-slate-600 hover:text-slate-900 border-t-2 border-t-transparent'
                     }`}
                   >
                     <span>{tab.label}</span>
-                    <span className={`text-xs ${isActive ? 'text-blue-600 font-bold' : 'text-slate-500 font-normal'}`}>
+                    <span className={`text-xs ${isActive ? 'text-[#C8102E] font-bold' : 'text-slate-500 font-normal'}`}>
                       ({count})
                     </span>
                   </button>
@@ -329,7 +329,7 @@ export default function LiveJobsTable({
                       placeholder="Search here ..."
                       value={columnFilters.jobNo}
                       onChange={(e) => handleColumnFilterChange('jobNo', e.target.value)}
-                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
+                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]/20 shadow-2xs"
                     />
                   </th>
                   {/* Panel & Customer Search */}
@@ -339,7 +339,7 @@ export default function LiveJobsTable({
                       placeholder="Search here ..."
                       value={columnFilters.panelCustomer}
                       onChange={(e) => handleColumnFilterChange('panelCustomer', e.target.value)}
-                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
+                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]/20 shadow-2xs"
                     />
                   </th>
                   {/* Priority Search */}
@@ -349,7 +349,7 @@ export default function LiveJobsTable({
                       placeholder="Search here ..."
                       value={columnFilters.priority}
                       onChange={(e) => handleColumnFilterChange('priority', e.target.value)}
-                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
+                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]/20 shadow-2xs"
                     />
                   </th>
                   {/* Status Search */}
@@ -359,7 +359,7 @@ export default function LiveJobsTable({
                       placeholder="Search here ..."
                       value={columnFilters.status}
                       onChange={(e) => handleColumnFilterChange('status', e.target.value)}
-                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
+                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]/20 shadow-2xs"
                     />
                   </th>
                   {/* Worker & Position Search */}
@@ -369,7 +369,7 @@ export default function LiveJobsTable({
                       placeholder="Search here ..."
                       value={columnFilters.worker}
                       onChange={(e) => handleColumnFilterChange('worker', e.target.value)}
-                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
+                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]/20 shadow-2xs"
                     />
                   </th>
                   {/* Prev/Next Assignee Search */}
@@ -379,7 +379,7 @@ export default function LiveJobsTable({
                       placeholder="Search here ..."
                       value={columnFilters.assignee}
                       onChange={(e) => handleColumnFilterChange('assignee', e.target.value)}
-                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
+                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]/20 shadow-2xs"
                     />
                   </th>
                   {/* Live Elapsed Time Search */}
@@ -389,7 +389,7 @@ export default function LiveJobsTable({
                       placeholder="Search here ..."
                       value={columnFilters.elapsed}
                       onChange={(e) => handleColumnFilterChange('elapsed', e.target.value)}
-                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
+                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]/20 shadow-2xs"
                     />
                   </th>
                   {/* Progress / Budget Search */}
@@ -399,7 +399,7 @@ export default function LiveJobsTable({
                       placeholder="Search here ..."
                       value={columnFilters.progress}
                       onChange={(e) => handleColumnFilterChange('progress', e.target.value)}
-                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
+                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]/20 shadow-2xs"
                     />
                   </th>
                   {/* Handover Search */}
@@ -409,7 +409,7 @@ export default function LiveJobsTable({
                       placeholder="Search here ..."
                       value={columnFilters.handover}
                       onChange={(e) => handleColumnFilterChange('handover', e.target.value)}
-                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0000AA] focus:ring-1 focus:ring-[#0000AA]/20 shadow-2xs"
+                      className="w-full px-2 py-1 bg-white border border-slate-200 hover:border-slate-300 rounded text-[11px] font-normal text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#C8102E] focus:ring-1 focus:ring-[#C8102E]/20 shadow-2xs"
                     />
                   </th>
                   {/* Clear / Action Column Header */}
@@ -455,14 +455,14 @@ export default function LiveJobsTable({
                     key={j.id}
                     onClick={() => onSelectJob && onSelectJob(j)}
                     className={`hover:bg-slate-50/80 transition-colors cursor-pointer ${
-                      isSelected ? 'bg-blue-50/40 ring-1 ring-inset ring-blue-200' : ''
+                      isSelected ? 'bg-red-50/40 ring-1 ring-inset ring-red-200' : ''
                     }`}
                   >
                     {/* 1. JOB NUMBER */}
                     <td className="py-1.5 px-2.5 whitespace-nowrap align-middle">
-                      <div className="inline-flex items-center gap-1 font-bold text-[11px] text-blue-600 hover:text-blue-800">
+                      <div className="inline-flex items-center gap-1 font-bold text-[11px] text-[#C8102E] hover:text-red-800">
                         <span>#{j.jobNo || j.id}</span>
-                        <Eye size={11} className="text-blue-500 opacity-80" />
+                        <Eye size={11} className="text-[#C8102E] opacity-80" />
                       </div>
                     </td>
 
@@ -501,7 +501,7 @@ export default function LiveJobsTable({
                             : isPaused
                             ? 'bg-amber-50 text-amber-700 border-amber-200'
                             : isCompleted
-                            ? 'bg-blue-50 text-blue-700 border-blue-200'
+                            ? 'bg-red-50 text-[#9E0B22] border-red-200'
                             : 'bg-slate-50 text-slate-600 border-slate-200'
                         }`}
                       >
@@ -516,7 +516,7 @@ export default function LiveJobsTable({
                     {/* 5. CURRENT WORKER & POSITION */}
                     <td className="py-1.5 px-2.5 align-middle max-w-[150px]">
                       <div className="font-bold text-slate-900 text-[11px] flex items-center gap-1 truncate" title={j.currentWorkerName}>
-                        <User size={11} className="text-blue-600 shrink-0" />
+                        <User size={11} className="text-[#C8102E] shrink-0" />
                         <span className="truncate">{j.currentWorkerName || j.assignedEngineer || 'Unassigned'}</span>
                       </div>
                       <div className="inline-flex items-center text-[9px] font-medium text-slate-600 bg-slate-50 border border-slate-200 px-1 py-0.2 rounded mt-0.5">
@@ -591,7 +591,7 @@ export default function LiveJobsTable({
                             e.stopPropagation();
                             onOpenProgress && onOpenProgress(j);
                           }}
-                          className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-[5px] bg-blue-50 hover:bg-blue-100 text-blue-600 text-[10px] font-bold border border-blue-200 shadow-2xs transition-all cursor-pointer"
+                          className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-[5px] bg-red-50 hover:bg-red-100 text-[#C8102E] text-[10px] font-bold border border-red-200 shadow-2xs transition-all cursor-pointer"
                           title="Update Progress"
                         >
                           <Activity size={10} />
@@ -604,7 +604,7 @@ export default function LiveJobsTable({
                             e.stopPropagation();
                             onOpenTimeline && onOpenTimeline(j);
                           }}
-                          className="p-1 rounded-[5px] bg-white hover:bg-slate-50 text-blue-600 border border-slate-200 shadow-2xs transition-all cursor-pointer"
+                          className="p-1 rounded-[5px] bg-white hover:bg-slate-50 text-[#C8102E] border border-slate-200 shadow-2xs transition-all cursor-pointer"
                           title="View Milestones & Timeline"
                         >
                           <Calendar size={11} />
@@ -616,7 +616,7 @@ export default function LiveJobsTable({
                             e.stopPropagation();
                             onOpenHistory && onOpenHistory(j.id);
                           }}
-                          className="p-1 rounded-[5px] bg-white hover:bg-slate-50 text-blue-600 border border-slate-200 shadow-2xs transition-all cursor-pointer"
+                          className="p-1 rounded-[5px] bg-white hover:bg-slate-50 text-[#C8102E] border border-slate-200 shadow-2xs transition-all cursor-pointer"
                           title="View Audit History"
                         >
                           <Clock size={11} />
@@ -669,7 +669,7 @@ export default function LiveJobsTable({
                         )}
 
                         {isCompleted && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-blue-600 px-1.5 py-0.5">
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#C8102E] px-1.5 py-0.5">
                             <CheckCircle2 size={11} />
                             Done
                           </span>
@@ -715,7 +715,7 @@ export default function LiveJobsTable({
                 onClick={() => setCurrentPage(p)}
                 className={`w-7 h-7 rounded-[7px] font-bold transition-all cursor-pointer ${
                   currentPage === p
-                    ? 'bg-[#0000AA] text-white shadow-2xs'
+                    ? 'bg-[#C8102E] text-white shadow-2xs'
                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                 }`}
               >

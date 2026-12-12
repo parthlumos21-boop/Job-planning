@@ -296,7 +296,7 @@ export default function DepartmentMyTasksPage() {
           )}
           {loading ? (
             <div className="bg-white rounded-xl border border-slate-200/90 p-10 text-center text-slate-400 text-xs font-medium space-y-2">
-              <RefreshCw size={22} className="animate-spin text-[#0000AA] mx-auto" />
+              <RefreshCw size={22} className="animate-spin text-[#C8102E] mx-auto" />
               <p>Loading tasks...</p>
             </div>
           ) : filteredTasks.length === 0 ? (
@@ -327,7 +327,7 @@ export default function DepartmentMyTasksPage() {
         <div className="space-y-2.5">
           <div className="flex items-center justify-between px-1">
             <div className="flex items-center gap-2">
-              <Briefcase size={14} className="text-[#0000AA]" />
+              <Briefcase size={14} className="text-[#C8102E]" />
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                 My Jobs ({filteredJobs.length})
               </h2>
@@ -338,25 +338,25 @@ export default function DepartmentMyTasksPage() {
           </div>
 
           {loading ? (
-            <div className="bg-white rounded-xl border border-[#DCE4F2] p-8 text-center text-xs text-slate-400">
+            <div className="bg-white rounded-xl border border-[#E5E7EB] p-8 text-center text-xs text-slate-400">
               Loading jobs...
             </div>
           ) : filteredJobs.length === 0 ? (
-            <div className="bg-white rounded-xl border border-[#DCE4F2] p-8 text-center text-xs text-slate-500">
+            <div className="bg-white rounded-xl border border-[#E5E7EB] p-8 text-center text-xs text-slate-500">
               No jobs found for this filter.
             </div>
           ) : (
             <div className="space-y-4">
               {jobsByDepartment.map((group) => (
                 <div key={group.deptKey} className="space-y-2.5">
-                  <div className="flex items-center justify-between px-3 py-2 bg-white rounded-lg border border-[#DCE4F2] shadow-2xs">
+                  <div className="flex items-center justify-between px-3 py-2 bg-white rounded-lg border border-[#E5E7EB] shadow-2xs">
                     <div className="flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-[#0000AA]" />
+                      <span className="w-2 h-2 rounded-full bg-[#C8102E]" />
                       <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
                         {group.deptLabel}
                       </h3>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EBF0FF] text-[#0000AA] border border-[#0000AA]/20">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20">
                       {group.jobs.length} {group.jobs.length === 1 ? 'Job' : 'Jobs'}
                     </span>
                   </div>
@@ -381,14 +381,14 @@ export default function DepartmentMyTasksPage() {
                       return (
                         <div
                           key={jId}
-                          className="bg-white rounded-xl border border-[#DCE4F2] p-4 hover:border-[#0000AA]/60 hover:shadow-sm transition-all flex flex-col justify-between border-l-4 border-l-[#0000AA]"
+                          className="bg-white rounded-xl border border-[#E5E7EB] p-4 hover:border-[#C8102E]/60 hover:shadow-sm transition-all flex flex-col justify-between border-l-4 border-l-[#C8102E]"
                         >
                           <div className="space-y-2">
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <Link
                                   to={jobLink}
-                                  className="font-mono text-sm font-black text-[#0000AA] hover:underline"
+                                  className="font-mono text-sm font-black text-[#C8102E] hover:underline"
                                 >
                                   #{cleanJobNo(job.jobNo) || jId}
                                 </Link>
@@ -404,7 +404,7 @@ export default function DepartmentMyTasksPage() {
                                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                       : workingLabel === 'Working Now'
                                         ? 'bg-[#3ea9c4]/15 text-[#0e6b82] border-[#3ea9c4]/40'
-                                        : 'bg-[#EBF0FF] text-[#0000AA] border-[#0000AA]/20'
+                                        : 'bg-[#F8FAFC] text-[#C8102E] border-[#C8102E]/20'
                                   }`}
                                 >
                                   {workingLabel}
@@ -436,7 +436,7 @@ export default function DepartmentMyTasksPage() {
                               )}
 
                               <div className="flex items-center gap-1.5 text-slate-600 truncate">
-                                <User size={12} className="text-[#0000AA] shrink-0" />
+                                <User size={12} className="text-[#C8102E] shrink-0" />
                                 <span className="truncate">{activeWorker}</span>
                               </div>
                             </div>
@@ -444,7 +444,7 @@ export default function DepartmentMyTasksPage() {
                             <div className="pt-2 border-t border-slate-100 space-y-1">
                               <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
                                 <span>Progress</span>
-                                <span className="text-[#0000AA] font-bold">{pct}%</span>
+                                <span className="text-[#C8102E] font-bold">{pct}%</span>
                               </div>
                               <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                                 <div
@@ -462,7 +462,7 @@ export default function DepartmentMyTasksPage() {
                             </div>
                             <Link
                               to={jobLink}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0000AA] hover:bg-[#000088] text-white font-bold text-[11px] transition-colors"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white font-bold text-[11px] transition-colors"
                             >
                               <Eye size={11} />
                               <span>View Job</span>

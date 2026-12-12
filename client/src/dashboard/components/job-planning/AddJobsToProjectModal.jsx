@@ -146,7 +146,7 @@ export default function AddJobsToProjectModal({
   );
 
   const inputCls =
-    'mt-1 w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:border-[#0000AA] focus:outline-none';
+    'mt-1 w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:border-[#C8102E] focus:outline-none';
   const labelCls = 'block text-[11px] font-semibold text-slate-600';
 
   return (
@@ -154,12 +154,12 @@ export default function AddJobsToProjectModal({
       <div className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Briefcase size={16} className="text-[#0000AA] shrink-0" />
+            <Briefcase size={16} className="text-[#C8102E] shrink-0" />
             <h2 className="text-sm font-bold text-slate-900 truncate">
               Add Job(s) to Project: {projectName}
             </h2>
             {totalJobCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-[#EEF4FF] text-[#0000AA]">
+              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-[#F1F5F9] text-[#C8102E]">
                 {totalJobCount} job{totalJobCount === 1 ? '' : 's'}
               </span>
             )}
@@ -194,7 +194,7 @@ export default function AddJobsToProjectModal({
               <button
                 type="button"
                 onClick={handleAddRow}
-                className="h-7 px-2.5 rounded-md border border-[#0000AA]/30 bg-[#F0F0FF] hover:bg-[#E4E4FF] text-[#0000AA] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                className="h-7 px-2.5 rounded-md border border-[#C8102E]/30 bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[#C8102E] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <Plus size={12} />
                 <span>Add Row</span>
@@ -345,7 +345,7 @@ export default function AddJobsToProjectModal({
             <button
               type="submit"
               disabled={saving}
-              className="h-8 px-4 rounded-md bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="h-8 px-4 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
               <span>{saving ? 'Creating...' : `Create ${totalJobCount || ''} Job${totalJobCount === 1 ? '' : 's'}`}</span>

@@ -18,6 +18,7 @@ import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
 import MarketingJobDashboard from './MarketingJobDashboard';
 import DepartmentDashboard, { resolveDepartmentKey } from './DepartmentDashboard';
 import ProjectJobPlanningView from './components/job-planning/ProjectJobPlanningView';
+import OverdueMonitoringSection from './components/OverdueMonitoringSection';
 
 const TRACKED_DEPTS = TRACKED_DEPARTMENTS.map((d) => d.key);
 
@@ -183,7 +184,7 @@ export default function Dashboard() {
           <div className="flex justify-end pt-2">
             <button
               onClick={() => setViewMode('master')}
-              className="text-xs font-bold text-[#0000AA] bg-[#F0F0FF] hover:bg-[#E4E4FF] border border-[#0000AA]/20 px-3 py-1.5 rounded-lg transition-all"
+              className="text-xs font-bold text-[#C8102E] bg-[#F8FAFC] hover:bg-[#E2E8F0] border border-[#C8102E]/20 px-3 py-1.5 rounded-lg transition-all"
             >
               ← Back to Master Planning Register
             </button>
@@ -233,7 +234,7 @@ export default function Dashboard() {
           {isAdmin && selectedDept !== 'all' && (
             <button
               onClick={() => handleDeptChange('all')}
-              className="text-xs font-semibold text-[#0000AA] hover:text-[#000088] inline-flex items-center gap-1 cursor-pointer bg-[#F0F0FF] px-2.5 py-1 rounded-full border border-[#0000AA]/20 shrink-0"
+              className="text-xs font-semibold text-[#C8102E] hover:text-[#9E0B22] inline-flex items-center gap-1 cursor-pointer bg-[#F8FAFC] px-2.5 py-1 rounded-full border border-[#C8102E]/20 shrink-0"
             >
               <X size={12} /> Clear
             </button>
@@ -245,7 +246,7 @@ export default function Dashboard() {
             <button
               onClick={handleExportExcel}
               disabled={exporting}
-              className="h-[34px] px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold text-[#0000AA] bg-[#F0F0FF] border border-[#0000AA]/20 hover:bg-[#E4E4FF] transition-all cursor-pointer shrink-0 disabled:opacity-60"
+              className="h-[34px] px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold text-[#C8102E] bg-[#F8FAFC] border border-[#C8102E]/20 hover:bg-[#E2E8F0] transition-all cursor-pointer shrink-0 disabled:opacity-60"
               title="Export Excel Report"
             >
               <FileSpreadsheet size={14} strokeWidth={2} />
@@ -264,14 +265,14 @@ export default function Dashboard() {
             <RefreshCw
               size={13}
               strokeWidth={2}
-              className={`text-slate-500 ${refreshing ? 'animate-spin text-[#0000AA]' : ''}`}
+              className={`text-slate-500 ${refreshing ? 'animate-spin text-[#C8102E]' : ''}`}
             />
             <span className="whitespace-nowrap">Refresh</span>
           </button>
 
           <button
             onClick={() => navigate(isAdmin ? '/admin/jobs/new' : '/jobs/new')}
-            className="h-[34px] px-3.5 rounded-full flex items-center gap-1.5 text-xs font-bold text-white bg-[#0000AA] hover:bg-[#000088] shadow-xs transition-all cursor-pointer shrink-0"
+            className="h-[34px] px-3.5 rounded-full flex items-center gap-1.5 text-xs font-bold text-white bg-[#C8102E] hover:bg-[#9E0B22] shadow-xs transition-all cursor-pointer shrink-0"
             title="Create Job"
           >
             <PlusCircle size={14} strokeWidth={2.2} />
@@ -280,35 +281,41 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* KPI Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatsCard
-          title="Total Jobs"
-          value={totalJobsCount}
-          icon={<Briefcase size={14} strokeWidth={2} />}
-        />
-        <StatsCard
-          title="In Progress"
-          value={inProgressJobsCount}
-          icon={<Clock size={14} strokeWidth={2} />}
-        />
-        <StatsCard
-          title="Completed"
-          value={completedJobsCount}
-          icon={<CheckCircle2 size={14} strokeWidth={2} />}
-        />
-        <StatsCard
-          title="Active Clients"
-          value={uniqueClientsCount}
-          icon={<Building size={14} strokeWidth={2} />}
-        />
-      </div>
+      {/* Combined Compact Top Row: KPI Summary Cards + Job Workflow Roadmap */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+        <div className="lg:col-span-5 min-w-0 grid grid-cols-2 gap-2.5 h-full">
+          <StatsCard
+            title="Total Jobs"
+            value={totalJobsCount}
+            icon={<Briefcase size={13} strokeWidth={2} />}
+          />
+          <StatsCard
+            title="In Progress"
+            value={inProgressJobsCount}
+            icon={<Clock size={13} strokeWidth={2} />}
+          />
+          <StatsCard
+            title="Completed"
+            value={completedJobsCount}
+            icon={<CheckCircle2 size={13} strokeWidth={2} />}
+          />
+          <StatsCard
+            title="Active Clients"
+            value={uniqueClientsCount}
+            icon={<Building size={13} strokeWidth={2} />}
+          />
+        </div>
 
-      {/* Job Workflow Roadmap */}
-      <WorkflowRoadmap jobs={jobs} stats={stats} />
+        <div className="lg:col-span-7 min-w-0">
+          <WorkflowRoadmap jobs={jobs} stats={stats} />
+        </div>
+      </div>
 
       {/* Project Job Planning (Clean Tree + Planning Details + Planning List) */}
       <ProjectJobPlanningView jobs={jobs} isAdmin={isAdmin} onRefresh={fetchData} />
+
+      {/* Overdue Tracking & Department Timelines */}
+      <OverdueMonitoringSection isAdmin={isAdmin} currentUser={user} />
 
       {/* Main Content Grid: Jobs Register + Live Activity & Quick Reports */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
@@ -338,14 +345,14 @@ export default function Dashboard() {
             <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
               <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
                 <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-7 h-7 rounded-lg bg-[#F0F0FF] text-[#0000AA] flex items-center justify-center shrink-0">
+                  <div className="w-7 h-7 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
                     <FileSpreadsheet size={14} strokeWidth={2.2} />
                   </div>
                   <h3 className="text-sm font-bold text-slate-900 truncate">Reports &amp; Export</h3>
                 </div>
                 <Link
                   to="/admin/reports"
-                  className="text-[11px] font-semibold text-[#0000AA] hover:text-[#000088] inline-flex items-center gap-1 shrink-0"
+                  className="text-[11px] font-semibold text-[#C8102E] hover:text-[#9E0B22] inline-flex items-center gap-1 shrink-0"
                 >
                   <span>Full Reports</span>
                   <ArrowRight size={12} />
@@ -358,7 +365,7 @@ export default function Dashboard() {
                 type="button"
                 onClick={handleExportExcel}
                 disabled={exporting}
-                className="w-full h-9 rounded-lg bg-[#0000AA] hover:bg-[#000088] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                className="w-full h-9 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
               >
                 <FileSpreadsheet size={14} />
                 <span>{exporting ? 'Generating Excel...' : `Download ${selectedDeptLabel} Excel`}</span>

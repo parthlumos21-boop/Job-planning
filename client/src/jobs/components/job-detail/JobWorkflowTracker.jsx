@@ -165,7 +165,7 @@ export default function JobWorkflowTracker({
       {/* Header Summary Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 text-xs">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="w-1.5 h-4 rounded-full bg-[#0000AA] shrink-0" />
+          <span className="w-1.5 h-4 rounded-full bg-[#C8102E] shrink-0" />
           <h3 className="font-bold text-slate-900 truncate">
             {activeDeptLabel} Workflow Pipeline
           </h3>
@@ -176,7 +176,7 @@ export default function JobWorkflowTracker({
             className={`px-2 py-0.5 rounded-full font-bold border ${
               allDone
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : 'bg-[#F0F0FF] text-[#0000AA] border-[#0000AA]/20'
+                : 'bg-[#F8FAFC] text-[#C8102E] border-[#C8102E]/20'
             }`}
           >
             Status: {statusBadgeText}
@@ -204,7 +204,7 @@ export default function JobWorkflowTracker({
               type="button"
               onClick={handleAdvanceStep}
               disabled={updatingStage}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0000AA] hover:bg-[#000088] text-white font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] text-white font-semibold transition-colors cursor-pointer disabled:opacity-60"
             >
               {updatingStage ? (
                 <Loader2 size={11} className="animate-spin" />
@@ -244,7 +244,7 @@ export default function JobWorkflowTracker({
                   isCompleted
                     ? 'bg-emerald-600 border-emerald-600 text-white'
                     : isWorking
-                    ? 'bg-[#0000AA] border-[#0000AA] text-white ring-4 ring-[#0000AA]/15'
+                    ? 'bg-[#C8102E] border-[#C8102E] text-white ring-4 ring-[#C8102E]/15'
                     : 'bg-white border-slate-300 text-slate-400'
                 }`}
               >
@@ -263,7 +263,7 @@ export default function JobWorkflowTracker({
                   isCompleted
                     ? 'text-emerald-700'
                     : isWorking
-                    ? 'text-[#0000AA]'
+                    ? 'text-[#C8102E]'
                     : 'text-slate-500'
                 }`}
               >
@@ -290,7 +290,7 @@ export default function JobWorkflowTracker({
                 isCompleted
                   ? 'bg-emerald-50/70 border-emerald-200 text-emerald-800'
                   : isWorking
-                  ? 'bg-[#F0F0FF] border-[#0000AA] text-[#0000AA]'
+                  ? 'bg-[#F8FAFC] border-[#C8102E] text-[#C8102E]'
                   : 'bg-slate-50 border-slate-200 text-slate-500'
               }`}
             >
@@ -299,7 +299,7 @@ export default function JobWorkflowTracker({
                   isCompleted
                     ? 'bg-emerald-600 text-white'
                     : isWorking
-                    ? 'bg-[#0000AA] text-white'
+                    ? 'bg-[#C8102E] text-white'
                     : 'bg-slate-200 text-slate-500'
                 }`}
               >

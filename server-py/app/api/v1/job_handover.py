@@ -16,6 +16,7 @@ from app.schemas import UserPayload
 from app.core.events import broadcaster
 from app.core.department_fields import get_department_required_fields, get_missing_required_fields
 from app.api.v1.jobs import format_job_row, serialize_handover_row
+from app.services.overdue_service import sync_handover_schedules, sync_accept_schedule
 
 router = APIRouter(prefix="/jobs", tags=["Job Handover"])
 
@@ -1923,7 +1924,7 @@ async def get_all_department_activities(
     search: str | None = Query(None),
     limit: int = Query(200, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
-    user: UserPayload = Depends(require_admin)
+    user: UserPayload = Depends(get_current_user)
 ):
     stmt = (
         select(DepartmentActivity, Job)
@@ -1931,6 +1932,31 @@ async def get_all_department_activities(
         .order_by(desc(DepartmentActivity.created_at))
         .limit(limit)
     )
+    if not is_admin_or_keval(user):
+        user_name_lower = str(getattr(user, "username", "") or "").strip().lower()
+        task_job_rows = await db.execute(
+            select(DepartmentTask.job_id).where(
+                or_(
+                    DepartmentTask.assigned_to_user_id == user.id,
+                    DepartmentTask.created_by_user_id == user.id,
+                    func.lower(DepartmentTask.assigned_to_name) == user_name_lower,
+                )
+            )
+        )
+        task_job_ids = [r[0] for r in task_job_rows.all() if r[0] is not None]
+        own_job_filters = [
+            Job.assigned_engineer_id == user.id,
+            func.lower(Job.responsible_engg_name) == user_name_lower,
+            func.lower(Job.createdBy) == user_name_lower,
+        ]
+        if task_job_ids:
+            own_job_filters.append(Job.id.in_(task_job_ids))
+        stmt = stmt.where(
+            or_(
+                *own_job_filters,
+                func.lower(DepartmentActivity.updated_by) == user_name_lower,
+            )
+        )
     if department and department.lower() != "all":
         stmt = stmt.where(func.lower(DepartmentActivity.department) == department.lower())
     if action and action.lower() != "all":
@@ -3060,6 +3086,7 @@ async def handover_to_next_department(
         resp_engineers_list = list(dict.fromkeys(s.strip() for s in raw_single.split(",") if s.strip()))
     resp_engg = ", ".join(resp_engineers_list)[:255]
     notes = (body.get("notes") or body.get("handoverNote") or "").strip()
+    handover_status = str(body.get("handoverStatus") or "").strip()
     tasks_payload = body.get("tasks") or []
     if not tasks_payload and body.get("task"):
         tasks_payload = [body.get("task")]
@@ -3226,9 +3253,27 @@ async def handover_to_next_department(
     from_fields = dict(fields_map.get(from_dept) or {})
     from_fields["pipelineStage"] = "completed"
     from_fields["handoverConfirmed"] = True
+    if handover_status:
+        from_fields["handoverStatus"] = handover_status
+    received_date_val = body.get("receivedDate") or body.get("received_date")
+    end_date_val = body.get("endDate") or body.get("end_date")
+    if received_date_val:
+        from_fields["finalApprovedDrawingsReceivedDate"] = str(received_date_val)[:10]
+    if end_date_val:
+        from_fields["handoverEndDate"] = str(end_date_val)[:10]
     fields_map[from_dept] = from_fields
     setattr(job, "fields", fields_map)
     flag_modified(job, "fields")
+
+    await sync_handover_schedules(
+        db,
+        job,
+        from_dept=from_dept,
+        target_dept=target_dept_norm,
+        received_date=received_date_val,
+        end_date=end_date_val,
+        now_dt=now,
+    )
 
     # Update job stage & ownership (preserve Marketing's original responsible_engg_name; assign receiver to target_dept)
     job.current_department = target_dept
@@ -3626,6 +3671,8 @@ async def accept_incoming_job(
     for t in t_res.scalars().all():
         if t.status in ["Pending Review", "Open"]:
             t.status = "In Progress"
+
+    await sync_accept_schedule(db, job, normalize_dept_key(job.current_department), now_dt=now)
 
     await db.commit()
     await db.refresh(job)

@@ -144,7 +144,7 @@ export default function DocumentPreviewModal({ file, onClose }) {
         {/* Top Header Bar */}
         <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-3 truncate pr-4">
-            <div className="p-2 rounded-xl bg-blue-600/30 text-blue-400 border border-blue-500/30 shrink-0">
+            <div className="p-2 rounded-xl bg-[#C8102E]/30 text-blue-400 border border-[#C8102E]/30 shrink-0">
               {isExcel ? <FileSpreadsheet size={18} /> : isPdf ? <FileText size={18} /> : isImage ? <ImageIcon size={18} /> : <FileText size={18} />}
             </div>
             <div className="truncate">
@@ -196,7 +196,7 @@ export default function DocumentPreviewModal({ file, onClose }) {
         <div className="flex-1 bg-slate-50 overflow-hidden flex flex-col relative">
           {loading ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-3 text-slate-500">
-              <Loader2 size={32} className="animate-spin text-blue-600" />
+              <Loader2 size={32} className="animate-spin text-[#C8102E]" />
               <p className="text-xs font-semibold">Loading document preview...</p>
             </div>
           ) : error ? (
@@ -212,7 +212,7 @@ export default function DocumentPreviewModal({ file, onClose }) {
                 <a
                   href={fileUrl}
                   download={fileName}
-                  className="mt-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-2 hover:bg-blue-700 transition-colors shadow-sm"
+                  className="mt-2 px-4 py-2 bg-[#C8102E] text-white rounded-xl text-xs font-bold flex items-center gap-2 hover:bg-[#9E0B22] transition-colors shadow-sm"
                 >
                   <Download size={14} />
                   Download File
@@ -280,7 +280,7 @@ export default function DocumentPreviewModal({ file, onClose }) {
                           return (
                             <tr
                               key={rowIdx}
-                              className={isHeader ? 'bg-slate-100/90 font-bold text-slate-900 border-b border-slate-300' : 'hover:bg-blue-50/40 border-b border-slate-100'}
+                              className={isHeader ? 'bg-slate-100/90 font-bold text-slate-900 border-b border-slate-300' : 'hover:bg-red-50/40 border-b border-slate-100'}
                             >
                               {/* Row Index Number */}
                               <td className="px-2.5 py-1.5 text-[10px] font-mono text-slate-400 bg-slate-50 border-r border-slate-200 select-none text-right w-10">
@@ -338,7 +338,7 @@ export default function DocumentPreviewModal({ file, onClose }) {
                 <a
                   href={fileUrl}
                   download={fileName}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-2 hover:bg-blue-700 transition-colors shadow-sm"
+                  className="px-4 py-2 bg-[#C8102E] text-white rounded-xl text-xs font-bold flex items-center gap-2 hover:bg-[#9E0B22] transition-colors shadow-sm"
                 >
                   <Download size={14} />
                   Download {fileName}
