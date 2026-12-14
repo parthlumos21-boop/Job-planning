@@ -363,7 +363,7 @@ export default function DepartmentDashboard({ departmentKey }) {
   };
 
   return (
-    <div className="space-y-5 pb-10">
+    <div className="space-y-3 pb-4">
       {/* 1. Simplified Department Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -396,10 +396,10 @@ export default function DepartmentDashboard({ departmentKey }) {
       </div>
 
       {/* 3. Main Content Grid: Department Jobs (8 cols) + Activity & Reports (4 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
         {/* Left: Department Jobs Table */}
-        <section className="xl:col-span-8 bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 sm:p-5 space-y-4 min-w-0">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+        <section className="xl:col-span-8 bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3 sm:p-3.5 space-y-2.5 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <h3 className="text-sm sm:text-base font-bold text-slate-900">{meta.tableTitle}</h3>
               <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20">
@@ -436,12 +436,12 @@ export default function DepartmentDashboard({ departmentKey }) {
 
           <div className="border border-slate-200 rounded-xl overflow-hidden min-w-0">
             {loading ? (
-              <div className="py-14 text-center text-xs text-slate-400">
+              <div className="py-8 text-center text-xs text-slate-400">
                 <RefreshCw size={22} className="animate-spin text-[#C8102E] mx-auto mb-2" />
                 Loading {meta.name} jobs...
               </div>
             ) : fetchError ? (
-              <div className="py-12 text-center text-xs text-rose-600 space-y-2">
+              <div className="py-8 text-center text-xs text-rose-600 space-y-2">
                 <p className="font-semibold">{fetchError}</p>
                 <button
                   type="button"
@@ -455,7 +455,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                 </button>
               </div>
             ) : paginatedJobs.length === 0 ? (
-              <div className="py-12 text-center text-xs text-slate-400">
+              <div className="py-8 text-center text-xs text-slate-400">
                 No jobs found in {meta.name}.
               </div>
             ) : (
@@ -816,10 +816,10 @@ export default function DepartmentDashboard({ departmentKey }) {
         </section>
 
         {/* Right: Department-Only Activity & Reports */}
-        <aside className="xl:col-span-4 space-y-4 min-w-0">
+        <aside className="xl:col-span-4 space-y-3 min-w-0">
           {/* Department Activity Log */}
-          <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+          <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-7 h-7 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
                   <Activity size={14} />
@@ -846,7 +846,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                 ))}
               </div>
             ) : activities.length === 0 ? (
-              <p className="text-xs text-slate-400 py-6 text-center">
+              <p className="text-xs text-slate-400 py-4 text-center">
                 No recent {meta.name.toLowerCase()} activity.
               </p>
             ) : (
@@ -857,7 +857,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                   const relTime = formatRelativeTime(act.timestamp);
 
                   return (
-                    <li key={act.id || idx} className="py-2.5 first:pt-1 last:pb-1">
+                    <li key={act.id || idx} className="py-2 first:pt-1 last:pb-1">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
@@ -906,8 +906,8 @@ export default function DepartmentDashboard({ departmentKey }) {
           </div>
 
           {/* Department Reports & Export */}
-          <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
-            <div className="flex items-center gap-2 pb-2.5 border-b border-slate-100">
+          <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3 space-y-2">
+            <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
               <div className="w-7 h-7 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
                 <FileSpreadsheet size={14} />
               </div>

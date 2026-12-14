@@ -1,9 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  FileWarning,
   ExternalLink,
   MessageSquarePlus,
 } from 'lucide-react';
@@ -128,13 +124,6 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
     }
   };
 
-  const kpis = data?.kpis || {
-    totalJobs: 0,
-    onTimeJobs: 0,
-    dueTodayJobs: 0,
-    overdueJobs: 0,
-    pendingDelayReasons: 0,
-  };
   const items = data?.items || [];
   const ganttJobs = data?.ganttJobs || [];
   const activeTotal = viewMode === 'gantt' ? ganttJobs.length : items.length;
@@ -176,47 +165,6 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
           >
             Gantt Timeline
           </button>
-        </div>
-      </div>
-
-      {/* 4 Compact Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-3 rounded-lg border border-slate-200 bg-white flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold text-slate-500">
-              {isAdmin ? 'Total Jobs' : 'My Active Jobs'}
-            </p>
-            <p className="text-lg font-bold text-slate-900 mt-0.5">{kpis.totalJobs}</p>
-          </div>
-          <Clock size={18} className="text-[#2B4FA8]" />
-        </div>
-
-        <div className="p-3 rounded-lg border border-slate-200 bg-white flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold text-slate-500">
-              {isAdmin ? 'On Time Jobs' : 'Due Today'}
-            </p>
-            <p className="text-lg font-bold text-slate-900 mt-0.5">
-              {isAdmin ? kpis.onTimeJobs : kpis.dueTodayJobs}
-            </p>
-          </div>
-          <CheckCircle2 size={18} className="text-[#18A058]" />
-        </div>
-
-        <div className="p-3 rounded-lg border border-slate-200 bg-white flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold text-slate-500">Overdue Jobs</p>
-            <p className="text-lg font-bold text-[#C8102E] mt-0.5">{kpis.overdueJobs}</p>
-          </div>
-          <AlertTriangle size={18} className="text-[#C8102E]" />
-        </div>
-
-        <div className="p-3 rounded-lg border border-slate-200 bg-white flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold text-slate-500">Pending Delay Reasons</p>
-            <p className="text-lg font-bold text-amber-600 mt-0.5">{kpis.pendingDelayReasons}</p>
-          </div>
-          <FileWarning size={18} className="text-amber-500" />
         </div>
       </div>
 
@@ -287,20 +235,25 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
       {loading ? (
         <div className="py-8 text-center text-xs text-slate-400">Loading overdue tracking...</div>
       ) : viewMode === 'gantt' ? (
-        <div className="space-y-3">
+        <div className="space-y-4">
           {paginatedGanttJobs.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">No timeline records match the selected filters.</div>
           ) : (
             paginatedGanttJobs.map((gj) => (
-              <div key={gj.jobId} className="space-y-1">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-bold text-slate-800">
-                    #{gj.jobNo} · {gj.panelName} ({gj.projectName})
-                  </span>
+              <div key={gj.jobId} className="space-y-1.5">
+                <div className="flex items-start justify-between gap-3 px-2.5 py-2 rounded-lg bg-slate-50/80 border border-slate-200/80">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900 truncate">
+                      {gj.projectName || 'Unnamed Project'}
+                    </h3>
+                    <p className="text-[11px] font-medium text-slate-500 truncate">
+                      Job #{gj.jobNo} · {gj.panelName}
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setDrawerJobId(gj.jobId)}
-                    className="text-[11px] font-semibold text-[#C8102E] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    className="shrink-0 mt-0.5 text-[11px] font-semibold text-[#C8102E] hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
                     <span>Open Full Audit</span>
                     <ExternalLink size={11} />
