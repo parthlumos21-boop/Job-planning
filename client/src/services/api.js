@@ -20,8 +20,11 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // Retry transient network errors or 502/504 Bad Gateway (backend starting up)
-    if (!error.response || error.response.status === 502 || error.response.status === 504) {
+    // Retry transient network errors or 502/504 Bad Gateway only for idempotent requests
+    const method = (error.config?.method || 'get').toLowerCase();
+    const isIdempotent = ['get', 'head', 'options'].includes(method);
+    const isTransient = !error.response || error.response.status === 502 || error.response.status === 504;
+    if (isIdempotent && isTransient) {
       const config = error.config;
       if (config) {
         config.__retryCount = config.__retryCount || 0;

@@ -25,8 +25,17 @@ import os
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    except Exception as exc:
+        print(
+            "[STARTUP ERROR] Could not connect to PostgreSQL database. "
+            "Verify PostgreSQL is running on the host/port configured in server-py/.env.\n"
+            f"Details: {exc}",
+            flush=True,
+        )
+        raise
     yield
 
 app = FastAPI(

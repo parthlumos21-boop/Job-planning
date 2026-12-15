@@ -11,6 +11,14 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
+        configure: (proxy) => {
+          proxy.on('error', (err, req) => {
+            console.error(
+              `[vite proxy] ${req.url} -> backend http://127.0.0.1:8000 unreachable (${err.code || err.message}). ` +
+              'Ensure server-py is running (npm run dev:server).'
+            );
+          });
+        },
       },
       '/uploads': {
         target: 'http://127.0.0.1:8000',

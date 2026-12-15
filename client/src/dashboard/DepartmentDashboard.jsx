@@ -21,8 +21,12 @@ import {
   extractMarketingFieldValue,
   getMissingMarketingFields
 } from '../config/marketingFormConfig';
+import { useAuth } from '../context/AuthContext';
+import { isAdminUser, isKevalUser } from '../config/authUtils';
 import { normalizeDepartment } from './LiveActivityDashboard';
 import OverdueMonitoringSection from './components/OverdueMonitoringSection';
+import ProjectJobStatusMonitor from './components/ProjectJobStatusMonitor';
+import { formatDateDMY } from '../utils/dateFormat';
 
 export const DEPARTMENT_DASHBOARD_META = {
   marketing: {
@@ -92,10 +96,35 @@ export function resolveDepartmentKey(rawSlug) {
 const ITEMS_PER_PAGE = 10;
 
 function formatDate(val) {
-  if (!val) return '—';
-  const d = new Date(val);
-  if (isNaN(d.getTime())) return String(val);
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return formatDateDMY(val, '—');
+}
+
+function toDayUtcMs(val) {
+  if (!val) return null;
+  const s = String(val).trim();
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    return Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  }
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return null;
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+function getJobTargetDate(job, deptKey) {
+  const deptSchedule = job?.schedulesByDept?.[deptKey] || job?.departmentSchedule || null;
+  return (
+    deptSchedule?.approved_target_date ||
+    deptSchedule?.calculated_target_date ||
+    deptSchedule?.original_target_date ||
+    job?.targetDate ||
+    job?.plannedEndDate ||
+    job?.expectedEndDate ||
+    job?.expectedEndAt ||
+    job?.endDate ||
+    job?.originalTargetDate ||
+    null
+  );
 }
 
 function getJobStatusInfo(job, deptKey) {
@@ -103,19 +132,58 @@ function getJobStatusInfo(job, deptKey) {
   const lifecycle = String(job?.lifecycleStatus || '').toLowerCase();
   const stage = String(job?.currentStage || '').toUpperCase();
 
-  if (deptStatus === 'completed' || lifecycle === 'completed' || Boolean(job?.actualEndAt)) {
-    return { bucket: 'completed', label: 'Completed', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  const targetMs = toDayUtcMs(getJobTargetDate(job, deptKey));
+  const actualMs = toDayUtcMs(job?.actualEndAt || job?.actualCompletionDate || job?.completedAt);
+  const now = new Date();
+  const todayMs = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+
+  const isCompleted = deptStatus === 'completed' || lifecycle === 'completed' || Boolean(job?.actualEndAt);
+  if (isCompleted) {
+    return {
+      bucket: 'completed',
+      statusKey: 'completed',
+      label: 'Completed',
+      badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    };
   }
-  if (stage === 'NEEDS_CLARIFICATION' || String(job?.handoverStatus || '').toLowerCase().includes('returned')) {
-    return { bucket: 'inProgress', label: 'Clarification', badge: 'bg-red-50 text-red-700 border-red-200' };
+
+  // Keep overdue jobs visible inside the department table with explicit Overdue status
+  if (targetMs !== null && todayMs > targetMs) {
+    return {
+      bucket: 'inProgress',
+      statusKey: 'overdue',
+      label: 'Overdue',
+      badge: 'bg-red-50 text-[#C8102E] border-red-200',
+    };
   }
-  if (deptStatus === 'in_progress' || stage === 'PLANNING_ACTIVE' || stage === 'PLANNING_ASSIGNED' || stage === 'RELEASED') {
-    return { bucket: 'inProgress', label: 'In Progress', badge: 'bg-amber-50 text-amber-700 border-amber-200' };
+
+  if (
+    deptStatus === 'in_progress' ||
+    stage === 'PLANNING_ACTIVE' ||
+    stage === 'PLANNING_ASSIGNED' ||
+    stage === 'RELEASED' ||
+    stage === 'NEEDS_CLARIFICATION' ||
+    String(job?.handoverStatus || '').toLowerCase().includes('returned')
+  ) {
+    return {
+      bucket: 'inProgress',
+      statusKey: 'in_progress',
+      label: 'In Progress',
+      badge: 'bg-blue-50 text-blue-700 border-blue-200',
+    };
   }
-  return { bucket: 'incoming', label: 'Incoming', badge: 'bg-slate-100 text-slate-700 border-slate-200' };
+
+  return {
+    bucket: 'incoming',
+    statusKey: 'pending',
+    label: 'Pending',
+    badge: 'bg-slate-100 text-slate-700 border-slate-300',
+  };
 }
 
 export default function DepartmentDashboard({ departmentKey }) {
+  const { user } = useAuth();
+  const showAdminInsights = isAdminUser(user) || isKevalUser(user);
   const navigate = useNavigate();
   const meta = DEPARTMENT_DASHBOARD_META[departmentKey] || DEPARTMENT_DASHBOARD_META.marketing;
 
@@ -130,6 +198,7 @@ export default function DepartmentDashboard({ departmentKey }) {
   const [showActivityModal, setShowActivityModal] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [sortField, setSortField] = useState('createdAt');
   const [sortDir, setSortDir] = useState('desc');
   const [currentPage, setCurrentPage] = useState(1);
@@ -276,26 +345,44 @@ export default function DepartmentDashboard({ departmentKey }) {
     }));
   }, [meta.kpiLabels, kpiValues]);
 
+  // Accurate status counts across unique jobs in this department
+  const statusCounts = useMemo(() => {
+    const counts = { all: uniqueJobs.length, pending: 0, in_progress: 0, overdue: 0, completed: 0 };
+    uniqueJobs.forEach((job) => {
+      const { statusKey } = getJobStatusInfo(job, meta.key);
+      if (counts[statusKey] !== undefined) counts[statusKey] += 1;
+    });
+    return counts;
+  }, [uniqueJobs, meta.key]);
+
   // Filter & Sort Jobs
   const filteredAndSortedJobs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const filtered = q
-      ? uniqueJobs.filter((j) =>
-          [j.jobNo, cleanJobNo(j.jobNo), j.clientName, j.projectName, j.panelName, j.responsibleEnggName]
-            .some((v) => String(v || '').toLowerCase().includes(q))
-        )
-      : uniqueJobs;
+    const filtered = uniqueJobs.filter((j) => {
+      if (statusFilter !== 'all' && getJobStatusInfo(j, meta.key).statusKey !== statusFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return [j.jobNo, cleanJobNo(j.jobNo), j.clientName, j.projectName, j.panelName, j.responsibleEnggName]
+        .some((v) => String(v || '').toLowerCase().includes(q));
+    });
 
     return [...filtered].sort((a, b) => {
       const dir = sortDir === 'asc' ? 1 : -1;
       if (sortField === 'createdAt') {
         return ((new Date(a.createdAt || 0).getTime()) - (new Date(b.createdAt || 0).getTime())) * dir;
       }
+      if (sortField === 'jobStatus') {
+        const order = { overdue: 0, in_progress: 1, pending: 2, completed: 3 };
+        const sA = order[getJobStatusInfo(a, meta.key).statusKey] ?? 99;
+        const sB = order[getJobStatusInfo(b, meta.key).statusKey] ?? 99;
+        return (sA - sB) * dir;
+      }
       const valA = String(a[sortField] || '').toLowerCase();
       const valB = String(b[sortField] || '').toLowerCase();
       return valA.localeCompare(valB) * dir;
     });
-  }, [uniqueJobs, searchQuery, sortField, sortDir]);
+  }, [uniqueJobs, searchQuery, statusFilter, sortField, sortDir, meta.key]);
 
   const totalPages = Math.max(1, Math.ceil(filteredAndSortedJobs.length / ITEMS_PER_PAGE));
   const paginatedJobs = useMemo(() => {
@@ -407,30 +494,48 @@ export default function DepartmentDashboard({ departmentKey }) {
               </span>
             </div>
 
-            <div className="relative w-full sm:w-64">
-              <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-              <input
-                type="text"
-                placeholder={`Search ${meta.name.toLowerCase()} jobs...`}
-                value={searchQuery}
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <select
+                value={statusFilter}
                 onChange={(e) => {
-                  setSearchQuery(e.target.value);
+                  setStatusFilter(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full h-8 pl-8 pr-7 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E]"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
+                aria-label="Filter by Job Status"
+                className="h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E]"
+              >
+                <option value="all">All ({statusCounts.all})</option>
+                <option value="pending">Pending ({statusCounts.pending})</option>
+                <option value="in_progress">In Progress ({statusCounts.in_progress})</option>
+                <option value="overdue">Overdue ({statusCounts.overdue})</option>
+                <option value="completed">Completed ({statusCounts.completed})</option>
+              </select>
+
+              <div className="relative flex-1 sm:flex-initial sm:w-60">
+                <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder={`Search ${meta.name.toLowerCase()} jobs...`}
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
                     setCurrentPage(1);
                   }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                >
-                  <X size={12} />
-                </button>
-              )}
+                  className="w-full h-8 pl-8 pr-7 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E]"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setCurrentPage(1);
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -590,7 +695,16 @@ export default function DepartmentDashboard({ departmentKey }) {
                           </th>
                           <th className="py-2.5 px-3 w-[22%]">Specs &amp; Priority</th>
                           <th className="py-2.5 px-3 w-[18%]">Engineer &amp; Dates</th>
-                          <th className="py-2.5 px-3 w-[13%]">Readiness &amp; Status</th>
+                          <th className="py-2.5 px-3 w-[13%]">
+                            <button
+                              type="button"
+                              onClick={() => handleSort('jobStatus')}
+                              className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800"
+                            >
+                              <span>Job Status</span>
+                              <ArrowUpDown size={11} />
+                            </button>
+                          </th>
                           <th className="py-2.5 px-3 w-[9%] text-right">Action</th>
                         </tr>
                       </thead>
@@ -676,25 +790,11 @@ export default function DepartmentDashboard({ departmentKey }) {
                                 </p>
                               </td>
 
-                              {/* 5. Readiness & Status */}
+                              {/* 5. Job Status */}
                               <td className="py-2.5 px-3 min-w-0">
-                                <div className="flex flex-col items-start gap-1">
-                                  <span
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border max-w-[200px] whitespace-normal break-words ${
-                                      missingMarketing.length === 0
-                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                        : 'bg-rose-50 text-rose-700 border-rose-200'
-                                    }`}
-                                    title={missingMarketing.length > 0 ? `Missing: ${missingMarketing.join(', ')}` : 'All required fields filled'}
-                                  >
-                                    {missingMarketing.length === 0
-                                      ? 'Ready'
-                                      : `${missingMarketing.length} Missing: ${missingMarketing.slice(0, 2).join(', ')}${missingMarketing.length > 2 ? ` +${missingMarketing.length - 2}` : ''}`}
-                                  </span>
-                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${status.badge}`}>
-                                    {status.label}
-                                  </span>
-                                </div>
+                                <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border whitespace-nowrap ${status.badge}`}>
+                                  {status.label}
+                                </span>
                               </td>
 
                               {/* 6. Action */}
@@ -904,43 +1004,63 @@ export default function DepartmentDashboard({ departmentKey }) {
               </ul>
             )}
           </div>
-
-          {/* Department Reports & Export */}
-          <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3 space-y-2">
-            <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-              <div className="w-7 h-7 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
-                <FileSpreadsheet size={14} />
-              </div>
-              <h3 className="text-sm font-bold text-slate-900 truncate">{meta.reportsTitle}</h3>
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Export only <strong className="text-slate-700">{meta.name}</strong> department records in Excel or PDF format.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleExportExcel}
-                disabled={exportingExcel}
-                className="h-9 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
-              >
-                <FileSpreadsheet size={14} />
-                <span>{exportingExcel ? 'Exporting...' : 'Excel Export'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleExportPDF}
-                className="h-9 rounded-lg bg-white hover:bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <FileText size={14} />
-                <span>PDF Report</span>
-              </button>
-            </div>
-          </div>
         </aside>
       </div>
 
-      {/* Department Scoped Overdue Tracking & Delay Reason Submission */}
-      <OverdueMonitoringSection isAdmin={false} />
+      {/* Department Scoped Overdue Tracking & Delay Reason Submission (5-row preview + View All) */}
+      <OverdueMonitoringSection
+        isAdmin={false}
+        currentUser={user}
+        initialFilters={{ department: meta.key }}
+        previewMode
+        previewLimit={5}
+        viewAllPath="/admin/overdue-monitoring"
+      />
+
+      {/* Project & Job Status Monitoring Donut Chart & Filtered Table (Keval V Shah / Admin) */}
+      {showAdminInsights && (
+        <ProjectJobStatusMonitor
+          defaultDepartment={meta.key}
+          previewMode
+          defaultPageSize={5}
+          viewAllPath="/admin/project-job-status"
+          isAdmin={showAdminInsights}
+        />
+      )}
+
+      {/* Department Reports & Export (placed after My Deadlines & Overdue Tracking for all departments) */}
+      <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
+              <FileSpreadsheet size={14} />
+            </div>
+            <h3 className="text-sm font-bold text-slate-900 truncate">{meta.reportsTitle}</h3>
+          </div>
+          <p className="text-xs text-slate-500 mt-1">
+            Export only <strong className="text-slate-700">{meta.name}</strong> department records in Excel or PDF format.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={exportingExcel}
+            className="h-9 px-4 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <FileSpreadsheet size={14} />
+            <span>{exportingExcel ? 'Exporting...' : 'Excel Export'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPDF}
+            className="h-9 px-4 rounded-lg bg-white hover:bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <FileText size={14} />
+            <span>PDF Report</span>
+          </button>
+        </div>
+      </div>
 
       <DepartmentActivityModal
         isOpen={showActivityModal}

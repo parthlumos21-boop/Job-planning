@@ -1,13 +1,19 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
+  ArrowRight,
+  CalendarRange,
   ExternalLink,
   MessageSquarePlus,
+  Search,
+  X,
 } from 'lucide-react';
 import api from '../../services/api';
 import JobGanttTimeline from '../../components/timeline/JobGanttTimeline';
-import ActiveJobTimelineDrawer from '../../components/timeline/ActiveJobTimelineDrawer';
+import JobGanttModal from '../../components/timeline/JobGanttModal';
 import DelayEventModal from '../../components/timeline/DelayEventModal';
 import Pagination from '../../components/common/Pagination';
+import { formatDateDMY } from '../../utils/dateFormat';
 
 const STATUS_BADGE = {
   Completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -29,21 +35,33 @@ const DEPT_OPTIONS = [
   { value: 'dispatch', label: 'Dispatch' },
 ];
 
-export default function OverdueMonitoringSection({ isAdmin = false, currentUser = null }) {
+export default function OverdueMonitoringSection({
+  isAdmin = false,
+  currentUser = null,
+  previewMode = false,
+  previewLimit = 5,
+  viewAllPath = '/admin/overdue-monitoring',
+  defaultPageSize = 5,
+  pageSizeOptions = [5, 10, 20, 50],
+  initialViewMode = 'list',
+  initialFilters = null,
+  hideHeader = false,
+}) {
+  const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState('list'); // 'list' | 'gantt'
+  const [viewMode, setViewMode] = useState(initialViewMode === 'gantt' ? 'gantt' : 'list'); // 'list' | 'gantt'
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
-  const [filters, setFilters] = useState({
-    project: '',
-    job: '',
-    department: '',
-    engineer: '',
-    startDate: '',
-    endDate: '',
-  });
-  const [drawerJobId, setDrawerJobId] = useState(null);
+  const [pageSize, setPageSize] = useState(previewMode ? previewLimit : defaultPageSize);
+  const [filters, setFilters] = useState(() => ({
+    department: initialFilters?.department || '',
+    startDate: initialFilters?.startDate || '',
+    endDate: initialFilters?.endDate || '',
+  }));
+  const [searchQuery, setSearchQuery] = useState(
+    initialFilters?.search || initialFilters?.project || initialFilters?.job || initialFilters?.engineer || ''
+  );
+  const [selectedGanttJob, setSelectedGanttJob] = useState(null);
   const [delayModalItem, setDelayModalItem] = useState(null);
   const [delayReasons, setDelayReasons] = useState([]);
   const [submittingDelay, setSubmittingDelay] = useState(false);
@@ -70,7 +88,7 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [filters, viewMode]);
+  }, [filters, searchQuery, viewMode]);
 
   const openDelayModal = async (item) => {
     try {
@@ -124,66 +142,205 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
     }
   };
 
-  const items = data?.items || [];
-  const ganttJobs = data?.ganttJobs || [];
-  const activeTotal = viewMode === 'gantt' ? ganttJobs.length : items.length;
-  const startIndex = (currentPage - 1) * pageSize;
-  const paginatedItems = items.slice(startIndex, startIndex + pageSize);
-  const paginatedGanttJobs = ganttJobs.slice(startIndex, startIndex + pageSize);
+  const items = useMemo(() => data?.items || [], [data]);
+  const ganttJobs = useMemo(() => data?.ganttJobs || [], [data]);
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return items;
+    const qNoHash = q.startsWith('#') ? q.slice(1).trim() : q;
+    return items.filter((item) => {
+      const haystack = [
+        item.projectName,
+        item.jobNo,
+        item.panelName,
+        item.department,
+        item.departmentLabel,
+        item.responsibleEngineer,
+        item.originalEndDate,
+        formatDateDMY(item.originalEndDate, ''),
+        item.revisedEndDate,
+        formatDateDMY(item.revisedEndDate, ''),
+        item.actualCompletionDate,
+        formatDateDMY(item.actualCompletionDate, ''),
+        item.overdueStatus,
+        item.overdueDays > 0 ? `${item.overdueStatus} (${item.overdueDays}d)` : '',
+        item.latestDelayReason,
+        item.pendingReason ? 'pending reason' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q) || (qNoHash && haystack.includes(qNoHash));
+    });
+  }, [items, searchQuery]);
+
+  const filteredGanttJobs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return ganttJobs;
+    const qNoHash = q.startsWith('#') ? q.slice(1).trim() : q;
+    return ganttJobs.filter((gj) => {
+      const jobFields = [gj.projectName, gj.jobNo, gj.panelName];
+      const schedFields = (gj.schedules || []).flatMap((s) => [
+        s.department,
+        s.responsible_engineer,
+        s.responsibleEngineer,
+        s.overdue_status,
+        s.overdueStatus,
+        s.planned_start_date,
+        formatDateDMY(s.planned_start_date, ''),
+        s.original_target_date,
+        formatDateDMY(s.original_target_date, ''),
+        s.revised_end_date,
+        formatDateDMY(s.revised_end_date, ''),
+        s.actual_completion_date,
+        formatDateDMY(s.actual_completion_date, ''),
+        s.latest_delay_reason,
+        s.latestDelayReason,
+        s.pending_reason || s.pendingReason ? 'pending reason' : '',
+      ]);
+      const haystack = [...jobFields, ...schedFields].filter(Boolean).join(' ').toLowerCase();
+      return haystack.includes(q) || (qNoHash && haystack.includes(qNoHash));
+    });
+  }, [ganttJobs, searchQuery]);
+
+  const ganttByJobId = useMemo(() => {
+    const map = new Map();
+    ganttJobs.forEach((gj) => map.set(gj.jobId, gj));
+    return map;
+  }, [ganttJobs]);
+
+  const openGanttForItem = (item) => {
+    const existing = ganttByJobId.get(item.jobId);
+    setSelectedGanttJob(
+      existing || {
+        jobId: item.jobId,
+        jobNo: item.jobNo,
+        panelName: item.panelName,
+        projectName: item.projectName,
+        schedules: [],
+      }
+    );
+  };
+
+  const getJobDetailPath = (jobId) => (isAdmin ? `/admin/jobs/${jobId}` : `/jobs/${jobId}`);
+  const effectiveViewMode = previewMode ? 'list' : viewMode;
+  const activeTotal = effectiveViewMode === 'gantt' ? filteredGanttJobs.length : filteredItems.length;
+  const effectivePageSize = previewMode ? previewLimit : pageSize;
+  const startIndex = previewMode ? 0 : (currentPage - 1) * effectivePageSize;
+  const paginatedItems = filteredItems.slice(startIndex, startIndex + effectivePageSize);
+  const paginatedGanttJobs = filteredGanttJobs.slice(startIndex, startIndex + effectivePageSize);
+
+  const handleViewAll = () => {
+    const params = new URLSearchParams();
+    params.set('view', effectiveViewMode);
+    if (searchQuery.trim()) params.set('search', searchQuery.trim());
+    Object.entries(filters).forEach(([k, v]) => {
+      if (v && String(v).trim()) params.set(k, String(v).trim());
+    });
+    const qs = params.toString();
+    navigate(qs ? `${viewAllPath}?${qs}` : viewAllPath);
+  };
 
   return (
-    <section className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-4">
+    <section
+      className={`bg-white rounded-xl border border-slate-200 shadow-2xs ${
+        previewMode ? 'p-3.5 space-y-3' : 'p-4 space-y-4'
+      }`}
+    >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-        <div>
-          <h2 className="text-sm font-bold text-slate-900">
-            {isAdmin ? 'Overdue Monitoring & Department Timelines' : 'My Deadlines & Overdue Tracking'}
-          </h2>
-          <p className="text-[11px] text-slate-500">
-            {isAdmin
-              ? 'Cross-department overdue tracking, revised deadlines, and delay reasons.'
-              : 'Track your department deadlines, overdue days, and submit delay reasons.'}
-          </p>
-        </div>
+      <div
+        className={`flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 ${
+          previewMode ? 'pb-2.5' : 'pb-3'
+        }`}
+      >
+        {!hideHeader ? (
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              {isAdmin ? 'Overdue Monitoring & Department Timelines' : 'My Deadlines & Overdue Tracking'}
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              {isAdmin
+                ? 'Cross-department overdue tracking, revised deadlines, and delay reasons.'
+                : 'Track your department deadlines, overdue days, and submit delay reasons.'}
+            </p>
+          </div>
+        ) : (
+          <div className="text-xs font-semibold text-slate-500">
+            Showing {activeTotal} matching {effectiveViewMode === 'gantt' ? 'job timelines' : 'records'}
+          </div>
+        )}
 
-        <div className="inline-flex items-center rounded-full border border-slate-200 bg-white p-0.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setViewMode('list')}
-            className={`px-3 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
-              viewMode === 'list' ? 'bg-[#C8102E] text-white' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Overdue List
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('gantt')}
-            className={`px-3 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
-              viewMode === 'gantt' ? 'bg-[#C8102E] text-white' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Gantt Timeline
-          </button>
+        <div className="flex items-center gap-2">
+          {!previewMode && (
+            <div className="inline-flex items-center rounded-full border border-slate-200 bg-white p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`px-3 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
+                  viewMode === 'list' ? 'bg-[#C8102E] text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Overdue List
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('gantt')}
+                className={`px-3 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
+                  viewMode === 'gantt' ? 'bg-[#C8102E] text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Gantt Timeline
+              </button>
+            </div>
+          )}
+
+          {previewMode && (
+            <>
+              {!loading && activeTotal > 0 && (
+                <span className="text-[11px] font-medium text-slate-500">
+                  Showing {Math.min(previewLimit, activeTotal)} of {activeTotal}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleViewAll}
+                className="h-[30px] px-3 rounded-full border border-[#C8102E]/30 bg-[#C8102E]/5 hover:bg-[#C8102E] text-[#C8102E] hover:text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <span>View All{!loading ? ` (${activeTotal})` : ''}</span>
+                <ArrowRight size={13} />
+              </button>
+            </>
+          )}
         </div>
       </div>
 
       {/* Filters */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 items-center bg-slate-50/70 p-2.5 rounded-lg border border-slate-200">
-        <input
-          type="text"
-          value={filters.project}
-          onChange={(e) => setFilters((f) => ({ ...f, project: e.target.value }))}
-          placeholder="Filter Project..."
-          className="h-[32px] px-2.5 rounded-[5px] border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#C8102E]"
-        />
-        <input
-          type="text"
-          value={filters.job}
-          onChange={(e) => setFilters((f) => ({ ...f, job: e.target.value }))}
-          placeholder="Filter Job # / Panel..."
-          className="h-[32px] px-2.5 rounded-[5px] border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#C8102E]"
-        />
+      <div
+        className={`flex flex-wrap items-center gap-2 bg-slate-50/70 rounded-lg border border-slate-200 ${
+          previewMode ? 'p-2' : 'p-2.5'
+        }`}
+      >
+        <div className="relative w-full sm:w-[260px] md:w-[280px]">
+          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search project, job #, engineer..."
+            className="w-full h-[32px] pl-8 pr-7 rounded-[5px] border border-slate-300 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#C8102E]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
         {isAdmin && (
           <select
             value={filters.department}
@@ -198,43 +355,35 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
           </select>
         )}
         <input
-          type="text"
-          value={filters.engineer}
-          onChange={(e) => setFilters((f) => ({ ...f, engineer: e.target.value }))}
-          placeholder="Filter Engineer..."
-          className="h-[32px] px-2.5 rounded-[5px] border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#C8102E]"
-        />
-        <input
           type="date"
           value={filters.startDate}
           onChange={(e) => setFilters((f) => ({ ...f, startDate: e.target.value }))}
           title="From End Date"
           className="h-[32px] px-2 rounded-[5px] border border-slate-300 bg-white text-xs text-slate-700 focus:outline-none focus:border-[#C8102E]"
         />
-        <div className="flex items-center gap-1.5">
-          <input
-            type="date"
-            value={filters.endDate}
-            onChange={(e) => setFilters((f) => ({ ...f, endDate: e.target.value }))}
-            title="To End Date"
-            className="flex-1 h-[32px] px-2 rounded-[5px] border border-slate-300 bg-white text-xs text-slate-700 focus:outline-none focus:border-[#C8102E]"
-          />
-          <button
-            type="button"
-            onClick={() =>
-              setFilters({ project: '', job: '', department: '', engineer: '', startDate: '', endDate: '' })
-            }
-            className="h-[32px] px-2.5 rounded-[5px] border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-600 cursor-pointer"
-          >
-            Reset
-          </button>
-        </div>
+        <input
+          type="date"
+          value={filters.endDate}
+          onChange={(e) => setFilters((f) => ({ ...f, endDate: e.target.value }))}
+          title="To End Date"
+          className="h-[32px] px-2 rounded-[5px] border border-slate-300 bg-white text-xs text-slate-700 focus:outline-none focus:border-[#C8102E]"
+        />
+        <button
+          type="button"
+          onClick={() => {
+            setSearchQuery('');
+            setFilters({ department: '', startDate: '', endDate: '' });
+          }}
+          className="h-[32px] px-2.5 rounded-[5px] border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-600 cursor-pointer"
+        >
+          Reset
+        </button>
       </div>
 
       {/* Content */}
       {loading ? (
         <div className="py-8 text-center text-xs text-slate-400">Loading overdue tracking...</div>
-      ) : viewMode === 'gantt' ? (
+      ) : effectiveViewMode === 'gantt' ? (
         <div className="space-y-4">
           {paginatedGanttJobs.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">No timeline records match the selected filters.</div>
@@ -252,7 +401,7 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
                   </div>
                   <button
                     type="button"
-                    onClick={() => setDrawerJobId(gj.jobId)}
+                    onClick={() => navigate(getJobDetailPath(gj.jobId))}
                     className="shrink-0 mt-0.5 text-[11px] font-semibold text-[#C8102E] hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
                     <span>Open Full Audit</span>
@@ -261,7 +410,7 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
                 </div>
                 <JobGanttTimeline
                   schedules={gj.schedules}
-                  onSelectSchedule={() => setDrawerJobId(gj.jobId)}
+                  onSelectSchedule={() => navigate(getJobDetailPath(gj.jobId))}
                 />
               </div>
             ))
@@ -272,7 +421,8 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
           <table className="w-full text-left border-collapse text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-600 font-bold">
               <tr>
-                <th className="py-2.5 px-3">Job / Project</th>
+                <th className="py-2.5 px-3">Project Name</th>
+                <th className="py-2.5 px-3">Job No</th>
                 <th className="py-2.5 px-3">Department</th>
                 <th className="py-2.5 px-3">Engineer</th>
                 <th className="py-2.5 px-3">Original End</th>
@@ -286,7 +436,7 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
             <tbody className="divide-y divide-slate-100 bg-white">
               {paginatedItems.length === 0 ? (
                 <tr>
-                  <td colSpan="9" className="py-8 text-center text-slate-400">
+                  <td colSpan="10" className="py-8 text-center text-slate-400">
                     No schedules match the current filters.
                   </td>
                 </tr>
@@ -301,23 +451,36 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
                       <td className="py-2.5 px-3">
                         <button
                           type="button"
-                          onClick={() => setDrawerJobId(item.jobId)}
+                          onClick={() => openGanttForItem(item)}
+                          className="text-left cursor-pointer group font-bold text-slate-900 hover:text-[#C8102E]"
+                        >
+                          {item.projectName || '—'}
+                        </button>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <button
+                          type="button"
+                          onClick={() => openGanttForItem(item)}
                           className="text-left cursor-pointer group"
                         >
-                          <div className="font-bold text-slate-900 group-hover:text-[#C8102E]">
-                            #{item.jobNo} · {item.panelName}
+                          <div className="font-mono font-bold text-slate-900 group-hover:text-[#C8102E]">
+                            #{item.jobNo}
                           </div>
-                          <div className="text-[11px] text-slate-500">{item.projectName}</div>
+                          {item.panelName && (
+                            <div className="text-[11px] text-slate-500">{item.panelName}</div>
+                          )}
                         </button>
                       </td>
                       <td className="py-2.5 px-3 font-semibold text-slate-800">{item.departmentLabel}</td>
                       <td className="py-2.5 px-3 text-slate-600">{item.responsibleEngineer}</td>
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700">{item.originalEndDate || '—'}</td>
-                      <td className="py-2.5 px-3 font-mono text-[11px] font-semibold text-[#9E0B22]">
-                        {item.revisedEndDate || '—'}
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                        {formatDateDMY(item.originalEndDate)}
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700">
-                        {item.actualCompletionDate || '—'}
+                      <td className="py-2.5 px-3 font-mono text-[11px] font-semibold text-[#9E0B22] whitespace-nowrap">
+                        {formatDateDMY(item.revisedEndDate)}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                        {formatDateDMY(item.actualCompletionDate)}
                       </td>
                       <td className="py-2.5 px-3">
                         <span className={`inline-block px-2 py-0.5 rounded-[3px] border text-[10px] font-bold ${badgeCls}`}>
@@ -348,10 +511,15 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
                           </button>
                           <button
                             type="button"
-                            onClick={() => setDrawerJobId(item.jobId)}
-                            className="h-[26px] px-2 rounded-[4px] border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                            onClick={() => openGanttForItem(item)}
+                            className={`h-[26px] px-2.5 rounded-[4px] border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                              selectedGanttJob?.jobId === item.jobId
+                                ? 'border-[#C8102E] bg-[#C8102E]/10 text-[#C8102E]'
+                                : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+                            }`}
                           >
-                            Timeline
+                            <CalendarRange size={11} />
+                            <span>Gantt Timeline</span>
                           </button>
                         </div>
                       </td>
@@ -364,13 +532,13 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
         </div>
       )}
 
-      {/* Pagination (5 records per page by default) */}
-      {!loading && activeTotal > 0 && (
+      {/* Pagination on full page only (preview uses header View All button) */}
+      {!loading && activeTotal > 0 && !previewMode && (
         <Pagination
           currentPage={currentPage}
           totalItems={activeTotal}
           pageSize={pageSize}
-          pageSizeOptions={[5, 10, 20, 50]}
+          pageSizeOptions={pageSizeOptions}
           onPageChange={(page) => setCurrentPage(page)}
           onPageSizeChange={(nextSize) => {
             setPageSize(nextSize);
@@ -379,13 +547,11 @@ export default function OverdueMonitoringSection({ isAdmin = false, currentUser 
         />
       )}
 
-      {/* Drawer for full job timeline & audit trail */}
-      <ActiveJobTimelineDrawer
-        jobId={drawerJobId}
-        isOpen={Boolean(drawerJobId)}
-        onClose={() => setDrawerJobId(null)}
+      {/* Per-job Gantt Timeline Modal */}
+      <JobGanttModal
+        ganttJob={selectedGanttJob}
         isAdmin={isAdmin}
-        onTimelineUpdated={loadSummary}
+        onClose={() => setSelectedGanttJob(null)}
       />
 
       {/* Delay Reason Modal */}

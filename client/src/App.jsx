@@ -19,6 +19,8 @@ import DepartmentMyTasksPage from './jobs/DepartmentMyTasksPage';
 import UserManagementPage from './users/UserManagementPage';
 import FormulaRulesPage from './pages/FormulaRulesPage';
 import AdminJobsTrackPage from './pages/AdminJobsTrackPage';
+import OverdueMonitoringPage from './pages/OverdueMonitoringPage';
+import ProjectJobStatusPage from './pages/ProjectJobStatusPage';
 
 function PrivateRoute({ children }) {
   const { user } = useAuth();
@@ -82,6 +84,8 @@ function App() {
             <Route path="admin/late-jobs" element={<Navigate to="/admin/dashboard" replace />} />
             <Route path="admin/formula-rules" element={<AdminOnlyRoute><FormulaRulesPage /></AdminOnlyRoute>} />
             <Route path="admin/jobs-track" element={<AdminOnlyRoute><AdminJobsTrackPage /></AdminOnlyRoute>} />
+            <Route path="admin/overdue-monitoring" element={<AdminOnlyRoute><OverdueMonitoringPage /></AdminOnlyRoute>} />
+            <Route path="admin/project-job-status" element={<AdminOnlyRoute><ProjectJobStatusPage /></AdminOnlyRoute>} />
             <Route path="admin/live-monitor" element={<AdminOnlyRoute><KevalDashboard /></AdminOnlyRoute>} />
             <Route path="admin/reports" element={<AdminOnlyRoute><Reports /></AdminOnlyRoute>} />
             <Route path="admin/chart" element={<AdminOnlyRoute><ChartPage /></AdminOnlyRoute>} />

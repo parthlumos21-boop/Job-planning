@@ -19,6 +19,7 @@ import MarketingJobDashboard from './MarketingJobDashboard';
 import DepartmentDashboard, { resolveDepartmentKey } from './DepartmentDashboard';
 import ProjectJobPlanningView from './components/job-planning/ProjectJobPlanningView';
 import OverdueMonitoringSection from './components/OverdueMonitoringSection';
+import ProjectJobStatusMonitor from './components/ProjectJobStatusMonitor';
 
 const TRACKED_DEPTS = TRACKED_DEPARTMENTS.map((d) => d.key);
 
@@ -227,10 +228,21 @@ export default function Dashboard() {
 
       {/* Scope Header & Primary Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
-            {selectedDeptLabel}
-          </h2>
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
+              {selectedDeptLabel}
+            </h2>
+            <div className="flex items-center gap-1.5 mt-0.5 text-xs text-slate-500">
+              <span>Welcome,</span>
+              <span className="font-semibold text-slate-800">
+                {user?.name || user?.username || 'User'}
+              </span>
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#C8102E]/10 text-[#C8102E] border border-[#C8102E]/20">
+                {isAdmin ? 'Admin' : (DEPT_DISPLAY_NAMES[primaryDept] || primaryDept || 'User')}
+              </span>
+            </div>
+          </div>
           {isAdmin && selectedDept !== 'all' && (
             <button
               onClick={() => handleDeptChange('all')}
@@ -315,7 +327,23 @@ export default function Dashboard() {
       <ProjectJobPlanningView jobs={jobs} isAdmin={isAdmin} onRefresh={fetchData} />
 
       {/* Overdue Tracking & Department Timelines */}
-      <OverdueMonitoringSection isAdmin={isAdmin} currentUser={user} />
+      <OverdueMonitoringSection
+        isAdmin={isAdmin}
+        currentUser={user}
+        previewMode={isAdmin}
+        previewLimit={5}
+        viewAllPath="/admin/overdue-monitoring"
+      />
+
+      {/* Project & Job Status Monitoring (5-category donut chart + KPIs + filtered table) */}
+      {isAdmin && (
+        <ProjectJobStatusMonitor
+          previewMode
+          defaultPageSize={5}
+          viewAllPath="/admin/project-job-status"
+          isAdmin={isAdmin}
+        />
+      )}
 
       {/* Main Content Grid: Jobs Register + Live Activity & Quick Reports */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">

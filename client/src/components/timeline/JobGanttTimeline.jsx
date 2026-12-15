@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { Calendar, AlertTriangle, CheckCircle2, Clock } from 'lucide-react';
+import { formatDateDMY } from '../../utils/dateFormat';
 
 const DEPT_LABELS = {
   marketing: 'Marketing',
@@ -167,7 +168,7 @@ export default function JobGanttTimeline({
                     <div
                       className={`absolute top-1 h-4 rounded-sm opacity-90 ${status === 'Overdue' || status === 'Completed Late' ? 'bg-[#2B4FA8]' : style.bar}`}
                       style={{ left: `${plannedLeft}%`, width: `${plannedWidth}%` }}
-                      title={`Planned: ${s.planned_start_date || '—'} → ${s.original_target_date || '—'}`}
+                      title={`Planned: ${formatDateDMY(s.planned_start_date)} → ${formatDateDMY(s.original_target_date)}`}
                     />
                     {/* Overdue extension bar beyond original End Date */}
                     {overdueWidth > 0 && (
@@ -179,10 +180,10 @@ export default function JobGanttTimeline({
                     )}
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-slate-500 mt-1">
-                    <span>Start: <strong className="text-slate-700">{s.actual_start_date || s.planned_start_date || '—'}</strong></span>
-                    <span>Orig End: <strong className="text-slate-700">{s.original_target_date || '—'}</strong></span>
+                    <span>Start: <strong className="text-slate-700">{formatDateDMY(s.actual_start_date || s.planned_start_date)}</strong></span>
+                    <span>Orig End: <strong className="text-slate-700">{formatDateDMY(s.original_target_date)}</strong></span>
                     {s.revised_end_date && (
-                      <span>Rev: <strong className="text-[#9E0B22]">{s.revised_end_date}</strong></span>
+                      <span>Rev: <strong className="text-[#9E0B22]">{formatDateDMY(s.revised_end_date)}</strong></span>
                     )}
                   </div>
                 </div>
@@ -200,13 +201,13 @@ export default function JobGanttTimeline({
                     <span>
                       Actual:{' '}
                       <strong className="text-slate-900">
-                        {s.actual_completion_date || 'In Progress'}
+                        {s.actual_completion_date ? formatDateDMY(s.actual_completion_date) : 'In Progress'}
                       </strong>
                     </span>
                   </div>
                   {handoverDate && (
                     <span className="text-[10px] text-slate-500">
-                      Handover: <strong className="text-slate-700">{handoverDate}</strong>
+                      Handover: <strong className="text-slate-700">{formatDateDMY(handoverDate)}</strong>
                     </span>
                   )}
                 </div>

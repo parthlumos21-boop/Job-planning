@@ -17,5 +17,6 @@
     "reportCallIssue": "none",
     "reportOperatorIssue": "none",
     "reportAssignmentType": "none"
-  }
+  },
+  "python.terminal.useEnvFile": true
 }

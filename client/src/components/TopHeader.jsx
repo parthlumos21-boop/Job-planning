@@ -152,10 +152,10 @@ export default function TopHeader({
 
             {/* User Info (Name & Email) */}
             <div className="hidden md:flex flex-col min-w-0 pr-1">
-              <span className="text-[13px] font-semibold text-slate-900 tracking-tight leading-tight truncate max-w-[130px]">
+              <span className="text-[13px] font-semibold text-slate-900 tracking-tight leading-tight truncate max-w-[190px]">
                 {displayName}
               </span>
-              <span className="text-[11px] font-normal text-slate-400 leading-tight mt-0.5 truncate max-w-[130px]">
+              <span className="text-[11px] font-normal text-slate-400 leading-tight mt-0.5 truncate max-w-[190px]">
                 {displayEmail}
               </span>
             </div>

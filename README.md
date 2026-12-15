@@ -50,7 +50,42 @@ job-planning-software/
 └── README.md                 (this file)
 ```
 
-## Running it
+## Running it (Active Stack: FastAPI + React/Vite)
+
+The active application stack is:
+- **Backend API**: `server-py/` (FastAPI + PostgreSQL on `http://127.0.0.1:8000`)
+- **Frontend UI**: `client/` (React + Vite on `http://localhost:5174`, proxying `/api` to port `8000`)
+
+### First-time setup
+
+1. Ensure **Python 3.11+**, **Node.js 18+**, and **PostgreSQL** (`localhost:5432`) are installed and running.
+2. Create the Python virtual environment locally (never copy or sync `server-py/venv/` between machines):
+
+```powershell
+python -m venv server-py\venv
+server-py\venv\Scripts\python.exe -m pip install -r server-py\requirements.txt
+```
+
+3. Copy `server-py/.env.example` to `server-py/.env` and verify `DATABASE_URL` and `JWT_SECRET`.
+4. Install JS dependencies and start both servers:
+
+```bash
+npm install
+cd client && npm install && cd ..
+npm run dev
+```
+
+Then open **http://localhost:5174** in your browser. Health check: **http://localhost:5174/api/health**.
+
+> **Troubleshooting `502 Bad Gateway` on `/api/auth/login`:**
+> This means Vite cannot reach the FastAPI backend on `http://127.0.0.1:8000`. Check that:
+> - `server-py/venv` was created on **this** machine (recreate it if you copied the project via zip/OneDrive).
+> - PostgreSQL is running and matches `DATABASE_URL` in `server-py/.env`.
+> - Run `npm run dev:server` directly to see backend startup logs.
+
+*(Legacy Note: The `backend/`, `server/`, and `frontend/` folders are legacy Node/Express + static HTML files on port `3005`.)*
+
+### Legacy Node/Express startup
 
 Requires [Node.js](https://nodejs.org) 18+ installed on your machine.
 

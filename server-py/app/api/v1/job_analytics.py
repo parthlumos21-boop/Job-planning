@@ -522,3 +522,276 @@ async def get_overdue_summary(
             "plannedVsActual": planned_vs_actual,
         },
     }
+
+
+def _normalize_dept_label(raw: str | None) -> str:
+    key = (raw or "").strip().lower()
+    return _DEPT_LABELS.get(key, raw.strip().title() if raw else "Unassigned")
+
+
+@overdue_analytics_router.get("/project-job-status")
+async def get_project_job_status(
+    project: str | None = Query(None),
+    department: str | None = Query(None),
+    status: str | None = Query(None),
+    startDate: str | None = Query(None),
+    endDate: str | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    """
+    Real-time Project & Job Status Monitoring endpoint.
+    Deduplicates strictly by unique Job record (never counting Projects or schedules as Jobs)
+    and classifies every Job into exactly one of 5 mutually exclusive categories:
+      planned, in_progress, completed, on_hold, overdue.
+    """
+    from datetime import datetime, timezone
+
+    today = date.today()
+    is_admin = is_admin_or_keval(user)
+    user_depts = {str(d).strip().lower() for d in (user.departments or []) if str(d).strip()}
+
+    proj_q = (project or "").strip().lower()
+    dept_q = (department or "").strip().lower()
+    status_q = (status or "").strip().lower()
+    start_filter = parse_date_safe(startDate)
+    end_filter = parse_date_safe(endDate)
+
+    jobs_res = await db.execute(select(Job).order_by(Job.id.desc()))
+    all_jobs = list(jobs_res.scalars().all())
+
+    sched_res = await db.execute(select(JobDepartmentSchedule).order_by(JobDepartmentSchedule.id.desc()))
+    all_schedules = list(sched_res.scalars().all())
+
+    de_res = await db.execute(select(JobDepartmentDelayEvent).order_by(JobDepartmentDelayEvent.reported_at.desc()))
+    all_delays = list(de_res.scalars().all())
+
+    # Build lookup maps
+    job_id_to_canonical: dict[int, int] = {}
+    for j in all_jobs:
+        job_id_to_canonical[j.id] = j.id
+        if j.external_id is not None:
+            job_id_to_canonical[j.external_id] = j.id
+
+    schedules_by_job: dict[int, list[JobDepartmentSchedule]] = {}
+    for s in all_schedules:
+        cid = job_id_to_canonical.get(s.job_id)
+        if cid is not None:
+            schedules_by_job.setdefault(cid, []).append(s)
+
+    latest_delay_by_sched: dict[int, JobDepartmentDelayEvent] = {}
+    for ev in all_delays:
+        if ev.schedule_id not in latest_delay_by_sched:
+            latest_delay_by_sched[ev.schedule_id] = ev
+
+    # Collect project options from all visible jobs (before project filter)
+    project_set: set[str] = set()
+    records_all_statuses: list[dict] = []
+    seen_job_keys: set[str] = set()
+
+    for j in all_jobs:
+        # Strict deduplication per unique Job
+        job_no_clean = (j.job_no or "").strip()
+        dedup_key = job_no_clean.lower() if job_no_clean else f"__id_{j.id}"
+        if dedup_key in seen_job_keys:
+            continue
+        seen_job_keys.add(dedup_key)
+
+        j_scheds = schedules_by_job.get(j.id, [])
+
+        # Determine primary department for this job
+        raw_stage = (getattr(j, "current_stage", None) or "").strip().lower()
+        primary_dept = raw_stage
+        if not primary_dept and j_scheds:
+            primary_dept = (j_scheds[0].department or "").strip().lower()
+        if not primary_dept:
+            dept_status = j.department_status or {}
+            if isinstance(dept_status, dict):
+                for dk, dv in dept_status.items():
+                    if str(dv).strip().lower() in ("in progress", "active", "pending", "on hold"):
+                        primary_dept = dk.lower()
+                        break
+        if not primary_dept:
+            primary_dept = "marketing"
+
+        # Department scoping: check job's primary dept or any active schedule in requested dept
+        job_depts = {primary_dept} | {(s.department or "").strip().lower() for s in j_scheds if s.department}
+        if not is_admin and user_depts and not (job_depts & user_depts):
+            continue
+        if dept_q and dept_q not in job_depts:
+            continue
+
+        proj_name = (j.project_name or "").strip() or "Unassigned"
+        project_set.add(proj_name)
+
+        if proj_q and proj_name.lower() != proj_q:
+            continue
+
+        # Scope schedules to selected department when filtering by department
+        scoped_scheds = (
+            [s for s in j_scheds if (s.department or "").strip().lower() == dept_q]
+            if dept_q
+            else j_scheds
+        )
+        ref_sched = scoped_scheds[0] if scoped_scheds else (j_scheds[0] if j_scheds else None)
+
+        # Resolve planned end date (prefer approved/calculated/original target date)
+        planned_end_date = None
+        if scoped_scheds:
+            target_dates = [
+                (s.approved_target_date or s.calculated_target_date or s.original_target_date)
+                for s in scoped_scheds
+                if (s.approved_target_date or s.calculated_target_date or s.original_target_date)
+            ]
+            if target_dates:
+                planned_end_date = max(target_dates)
+
+        # Date range filter against planned end date
+        if start_filter and (not planned_end_date or planned_end_date < start_filter):
+            continue
+        if end_filter and (not planned_end_date or planned_end_date > end_filter):
+            continue
+
+        # Resolve original status without modifying the DB record
+        original_status = (
+            (ref_sched.status if ref_sched and ref_sched.status else None)
+            or (j.current_workflow_status or "").strip()
+            or (j.lifecycle_status or "").strip()
+            or "Planned"
+        )
+        wf_lower = (j.current_workflow_status or "").strip().lower()
+        lc_lower = (j.lifecycle_status or "").strip().lower()
+        sched_statuses = {(s.status or "").strip().lower() for s in scoped_scheds}
+
+        # Mutually exclusive classification priority:
+        # 1. Completed (never overdue)
+        # 2. On Hold
+        # 3. Overdue (end date passed & not completed & not on hold)
+        # 4. In Progress
+        # 5. Planned
+        all_scoped_completed = bool(scoped_scheds) and all(
+            (s.status or "").strip().lower() in ("completed", "closed", "dispatched")
+            or s.actual_completion_date is not None
+            for s in scoped_scheds
+        )
+        is_completed = (
+            wf_lower in ("completed", "closed", "dispatched", "done")
+            or lc_lower in ("completed", "closed", "dispatched")
+            or all_scoped_completed
+        )
+        is_on_hold = (
+            not is_completed
+            and (
+                "hold" in wf_lower
+                or "pause" in wf_lower
+                or "hold" in lc_lower
+                or "on hold" in sched_statuses
+                or "paused" in sched_statuses
+            )
+        )
+
+        overdue_days = 0
+        overdue_reason = ""
+        if not is_completed and not is_on_hold and planned_end_date and planned_end_date < today:
+            overdue_days = (today - planned_end_date).days
+            for sc in scoped_scheds:
+                ev = latest_delay_by_sched.get(sc.id)
+                if ev and (ev.delay_reason_label or ev.remarks):
+                    overdue_reason = (ev.delay_reason_label or ev.remarks or "").strip()
+                    break
+
+        if is_completed:
+            category = "completed"
+            category_label = "Completed Jobs"
+        elif is_on_hold:
+            category = "on_hold"
+            category_label = "On Hold Jobs"
+        elif overdue_days > 0:
+            category = "overdue"
+            category_label = "Overdue Jobs"
+        elif (
+            "progress" in wf_lower
+            or "active" in wf_lower
+            or "in progress" in sched_statuses
+            or "active" in sched_statuses
+        ):
+            category = "in_progress"
+            category_label = "In Progress Jobs"
+        else:
+            category = "planned"
+            category_label = "Planned Jobs"
+
+        display_dept_key = dept_q if dept_q else primary_dept
+        eng_map = j.engineers or {}
+        dept_engs = eng_map.get(display_dept_key) if isinstance(eng_map, dict) else None
+        resp_eng = (
+            ", ".join(dept_engs)
+            if isinstance(dept_engs, list) and dept_engs
+            else (j.responsible_engg_name or j.assigned_user_name or "Unassigned")
+        )
+
+        records_all_statuses.append({
+            "jobId": j.external_id or j.id,
+            "projectName": proj_name,
+            "jobNo": job_no_clean or str(j.id),
+            "jobName": (j.panel_name or "").strip() or "—",
+            "department": display_dept_key,
+            "departmentLabel": _normalize_dept_label(display_dept_key),
+            "responsibleEngineer": resp_eng or "Unassigned",
+            "plannedEndDate": planned_end_date.isoformat() if planned_end_date else None,
+            "overdueDays": overdue_days,
+            "overdueReason": overdue_reason,
+            "originalStatus": original_status,
+            "dashboardCategory": category,
+            "dashboardCategoryLabel": category_label,
+        })
+
+    # Compute KPIs from all deduplicated jobs in current Project/Dept/Date scope
+    counts = {"planned": 0, "in_progress": 0, "completed": 0, "on_hold": 0, "overdue": 0}
+    distinct_projects = set()
+    for r in records_all_statuses:
+        counts[r["dashboardCategory"]] += 1
+        distinct_projects.add(r["projectName"])
+
+    total_jobs = len(records_all_statuses)
+    meta = [
+        ("planned", "Planned Jobs", "#94A3B8"),
+        ("in_progress", "In Progress Jobs", "#F97316"),
+        ("completed", "Completed Jobs", "#3B82C4"),
+        ("on_hold", "On Hold Jobs", "#7C3AED"),
+        ("overdue", "Overdue Jobs", "#C8102E"),
+    ]
+    distribution = [
+        {
+            "key": k,
+            "label": label,
+            "count": counts[k],
+            "percentage": round((counts[k] / total_jobs) * 100, 1) if total_jobs > 0 else 0.0,
+            "color": color,
+        }
+        for k, label, color in meta
+    ]
+
+    # Filter table rows if a specific status slice/filter is requested
+    valid_statuses = {"planned", "in_progress", "completed", "on_hold", "overdue"}
+    filtered_jobs = (
+        [r for r in records_all_statuses if r["dashboardCategory"] == status_q]
+        if status_q in valid_statuses
+        else records_all_statuses
+    )
+
+    return {
+        "lastUpdated": datetime.now(timezone.utc).isoformat(),
+        "kpis": {
+            "totalProjects": len(distinct_projects),
+            "totalJobs": total_jobs,
+            "plannedJobs": counts["planned"],
+            "inProgressJobs": counts["in_progress"],
+            "completedJobs": counts["completed"],
+            "onHoldJobs": counts["on_hold"],
+            "overdueJobs": counts["overdue"],
+        },
+        "distribution": distribution,
+        "projects": sorted(project_set, key=lambda p: p.lower()),
+        "jobs": filtered_jobs,
+    }

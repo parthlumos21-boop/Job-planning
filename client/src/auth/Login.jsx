@@ -6,16 +6,29 @@ export default function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
+    setError('');
+    setSubmitting(true);
     try {
       await login(username, password);
       navigate('/');
     } catch (err) {
-      setError('Invalid credentials');
+      const status = err.response?.status;
+      if (status === 401) {
+        setError('Invalid username or password');
+      } else if (!err.response || status === 502 || status === 503 || status === 504) {
+        setError('Server is unavailable. Please ensure the backend service is running.');
+      } else {
+        setError(err.response?.data?.detail || 'Login failed. Please try again.');
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -67,9 +80,10 @@ export default function Login() {
           <div>
             <button
               type="submit"
-              className="group relative w-full flex justify-center py-3 px-4 border border-transparent text-sm font-bold rounded-xl text-white bg-[#C8102E] hover:bg-[#9E0B22] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#C8102E] shadow-xs transition-all cursor-pointer"
+              disabled={submitting}
+              className="group relative w-full flex justify-center py-3 px-4 border border-transparent text-sm font-bold rounded-xl text-white bg-[#C8102E] hover:bg-[#9E0B22] disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#C8102E] shadow-xs transition-all cursor-pointer"
             >
-              Sign In
+              {submitting ? 'Signing In...' : 'Sign In'}
             </button>
           </div>
         </form>

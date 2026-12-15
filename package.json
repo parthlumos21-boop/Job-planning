@@ -2,9 +2,9 @@
   "name": "job-planning-system",
   "version": "1.0.0",
   "scripts": {
-    "start": "cd server-py && venv\\Scripts\\python.exe run.py",
-    "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
-    "dev:server": "cd server-py && venv\\Scripts\\python.exe run.py",
+    "start": "node scripts/start-server.js",
+    "dev": "concurrently -k --names \"SERVER,CLIENT\" -c \"blue,green\" \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "node scripts/start-server.js",
     "dev:node": "cd server && npm run dev",
     "dev:client": "cd client && npm run dev",
     "seed:db": "cd server-py && python ../scripts/seed_postgres.py",

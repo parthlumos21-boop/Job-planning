@@ -71,11 +71,23 @@ export function formatActivitySummary(act) {
   if (actionKey.includes('HAND') || actionKey.includes('RETURN') || actionKey.includes('ACCEPT')) {
     const receiver = String(nv.receiverName || nv.responsible_engg || nv.responsibleEngineer || '').trim();
     const toRaw = nv.toDepartment || nv.to_department || act.toDepartment || '';
-    const whoFlow = receiver ? `${performer} → ${receiver}` : performer;
+    const isReturn = actionKey.includes('RETURN');
+    const isHandover = actionKey.includes('HAND');
+    const whoFlow = isReturn
+      ? (receiver ? `${performer} returned job to ${receiver}` : `${performer} returned this job`)
+      : isHandover
+        ? (receiver ? `${performer} completed & handed over to ${receiver}` : `${performer} completed & handed over this job`)
+        : (receiver ? `${performer} → ${receiver}` : performer);
     const deptFlow = toRaw ? `${act.department || ''} → ${toRaw}` : '';
     const note = String(act.notes || nv.remarks || nv.note || '').trim();
     const isGenericNote = note === 'Job successfully handed over to the responsible engineer.';
     return [whoFlow, deptFlow, !isGenericNote ? note : ''].filter(Boolean).join(' · ');
+  }
+
+  if (actionKey.includes('COMPLET')) {
+    const dept = act.department ? ` · ${act.department}` : '';
+    const note = String(act.notes || nv.note || nv.explanation || '').trim();
+    return note ? `${performer} completed this job${dept} — ${note}` : `${performer} completed this job${dept}`;
   }
 
   const note = String(act.notes || nv.note || nv.explanation || '').trim();
