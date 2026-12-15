@@ -17,6 +17,7 @@ import LiveActivityDashboard from './dashboard/LiveActivityDashboard';
 import SearchJobsPage from './jobs/SearchJobsPage';
 import DepartmentMyTasksPage from './jobs/DepartmentMyTasksPage';
 import UserManagementPage from './users/UserManagementPage';
+import JobNumberAllocationPage from './pages/JobNumberAllocationPage';
 import FormulaRulesPage from './pages/FormulaRulesPage';
 import AdminJobsTrackPage from './pages/AdminJobsTrackPage';
 import OverdueMonitoringPage from './pages/OverdueMonitoringPage';
@@ -83,6 +84,7 @@ function App() {
             <Route path="admin/handover" element={<Navigate to="/admin/dashboard" replace />} />
             <Route path="admin/late-jobs" element={<Navigate to="/admin/dashboard" replace />} />
             <Route path="admin/formula-rules" element={<AdminOnlyRoute><FormulaRulesPage /></AdminOnlyRoute>} />
+            <Route path="admin/job-numbers" element={<AdminOnlyRoute><JobNumberAllocationPage /></AdminOnlyRoute>} />
             <Route path="admin/jobs-track" element={<AdminOnlyRoute><AdminJobsTrackPage /></AdminOnlyRoute>} />
             <Route path="admin/overdue-monitoring" element={<AdminOnlyRoute><OverdueMonitoringPage /></AdminOnlyRoute>} />
             <Route path="admin/project-job-status" element={<AdminOnlyRoute><ProjectJobStatusPage /></AdminOnlyRoute>} />

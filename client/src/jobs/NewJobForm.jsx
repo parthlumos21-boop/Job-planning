@@ -13,7 +13,7 @@ import JobDetailsModal from '../dashboard/components/job-planning/JobDetailsModa
 import AddJobsToProjectModal from '../dashboard/components/job-planning/AddJobsToProjectModal';
 import { getProjectName, deriveJobPlanStatus } from '../dashboard/components/job-planning/jobPlanningUtils';
 import { TRACKED_DEPARTMENTS, getNextTargetCompletionLabel } from '../config/workflowConfig';
-import { isAdminUser } from '../config/authUtils';
+import { isAdminUser, formatUserDisplayName } from '../config/authUtils';
 import { mergeCanonicalOptions } from './departmentUserOptions';
 import SearchableUserSelect from './SearchableUserSelect';
 import SearchableJobSelect from './SearchableJobSelect';
@@ -1023,13 +1023,22 @@ export default function NewJobForm() {
   return (
     <div className="w-full space-y-4 pb-8">
       {/* Header */}
-      <div className="flex items-center space-x-3">
-        <button onClick={() => navigate('/')} className="text-gray-500 hover:text-gray-700">
-          <ArrowLeft size={20} />
-        </button>
-        <div>
-          <h1 className="text-lg font-bold text-gray-900 capitalize">New Job</h1>
-          <p className="text-gray-500 text-xs mt-0.5">Fill all details to initialize a new job for your department</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center space-x-3">
+          <button onClick={() => navigate('/')} className="text-gray-500 hover:text-gray-700 cursor-pointer">
+            <ArrowLeft size={20} />
+          </button>
+          <div>
+            <h1 className="text-lg font-bold text-gray-900 capitalize">New Job</h1>
+            <p className="text-gray-500 text-xs mt-0.5">Fill all details to initialize a new job for your department</p>
+          </div>
+        </div>
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-200 text-xs shrink-0">
+          <span className="font-bold text-slate-900">{formatUserDisplayName(user)}</span>
+          <span className="text-slate-300">&bull;</span>
+          <span className="px-1.5 py-0.5 rounded-full text-[10.5px] font-bold bg-[#C8102E]/10 text-[#C8102E] border border-[#C8102E]/20 capitalize">
+            {isAdmin ? 'Admin' : (primaryDept || 'User')}
+          </span>
         </div>
       </div>
 

@@ -7,8 +7,9 @@
     "dev:server": "node scripts/start-server.js",
     "dev:node": "cd server && npm run dev",
     "dev:client": "cd client && npm run dev",
-    "seed:db": "cd server-py && python ../scripts/seed_postgres.py",
-    "test:api": "cd server-py && python ../scripts/test_api.py",
+    "setup:server": "node scripts/setup-server.js",
+    "seed:db": "node scripts/start-server.js ../scripts/seed_postgres.py",
+    "test:api": "node scripts/start-server.js ../scripts/test_api.py",
     "install:all": "cd server && npm install && cd ../client && npm install",
     "build": "cd client && npm run build",
     "deploy": "npm run build"

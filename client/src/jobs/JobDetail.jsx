@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import {
-  Loader2, AlertTriangle, Clock, BarChart3, Zap, History,
+  Loader2, AlertTriangle, AlertCircle, Clock, BarChart3, Zap, History,
   MessageSquare, ArrowRightLeft, Upload, RotateCcw
 } from 'lucide-react';
 import { buildJobProgressData } from './jobProgress';
@@ -14,6 +14,7 @@ import {
 import SimpleHandoverModal from './SimpleHandoverModal';
 import ReturnJobModal from './components/ReturnJobModal';
 import DocumentPreviewModal from '../components/DocumentPreviewModal';
+import DelayEventModal from '../components/timeline/DelayEventModal';
 import UserJobDetail from './UserJobDetail';
 import { isMarketingUser } from '../config/marketingFormConfig';
 import {
@@ -58,6 +59,10 @@ export default function JobDetail() {
   const [simpleHandoverOpen, setSimpleHandoverOpen] = useState(false);
   const [returnModalOpen, setReturnModalOpen] = useState(false);
   const [activityModalOpen, setActivityModalOpen] = useState(false);
+  const [overdueSchedules, setOverdueSchedules] = useState([]);
+  const [delayModalItem, setDelayModalItem] = useState(null);
+  const [delayReasons, setDelayReasons] = useState([]);
+  const [submittingDelay, setSubmittingDelay] = useState(false);
   const quickUploadRef = useRef(null);
 
   const role = (user?.role || '').toLowerCase();
@@ -166,6 +171,126 @@ export default function JobDetail() {
     }
   };
 
+  const fetchOverdueSchedules = async (targetJob) => {
+    const j = targetJob || job;
+    if (!j?.jobNo && !j?.id) {
+      setOverdueSchedules([]);
+      return;
+    }
+    try {
+      const res = await api.get('/analytics/overdue-summary', {
+        params: { job: j.jobNo || j.id }
+      });
+      const ganttJobs = Array.isArray(res.data?.ganttJobs) ? res.data.ganttJobs : [];
+      const matched = ganttJobs.find(
+        (gj) =>
+          (j.jobNo && String(gj.jobNo || '').toLowerCase() === String(j.jobNo).toLowerCase()) ||
+          String(gj.jobId) === String(j.id)
+      );
+      const rawSchedules = Array.isArray(matched?.schedules) ? matched.schedules : [];
+      const userDepts = (user?.departments || []).map((d) => String(d || '').toLowerCase().trim()).filter(Boolean);
+      const todayStr = new Date().toISOString().slice(0, 10);
+
+      const overdueList = rawSchedules
+        .map((s) => {
+          const dept = String(s.department || '').toLowerCase().trim();
+          const jobLifecycleDone = String(j.lifecycleStatus || '').toLowerCase() === 'completed';
+          const jobHasActualEnd = Boolean(j.actualEndAt);
+          const deptMarkedDone =
+            dept && String((j.departmentStatus || {})[dept] || '').toLowerCase() === 'completed';
+          const rawStatus = String(s.status || '').toLowerCase();
+          const overdueStatus = String(s.overdue_status || s.overdueStatus || '').toLowerCase();
+          const isDone =
+            jobLifecycleDone ||
+            jobHasActualEnd ||
+            deptMarkedDone ||
+            overdueStatus === 'completed' ||
+            overdueStatus === 'completed late' ||
+            rawStatus === 'completed' ||
+            rawStatus === 'closed' ||
+            rawStatus === 'dispatched' ||
+            Boolean(s.actual_completion_date || s.actualCompletionDate);
+          if (isDone) return null;
+
+          const origEnd = String(s.original_target_date || s.originalEndDate || s.planned_end_date || '').slice(0, 10);
+          let overdueDays = Number(s.overdue_days ?? s.overdueDays ?? 0);
+          if (overdueDays <= 0 && origEnd && origEnd < todayStr) {
+            const diffMs = new Date(`${todayStr}T00:00:00Z`).getTime() - new Date(`${origEnd}T00:00:00Z`).getTime();
+            overdueDays = Math.max(0, Math.floor(diffMs / 86400000));
+          }
+          const isOverdue = overdueStatus === 'overdue' || overdueDays > 0;
+          if (!isOverdue) return null;
+
+          if (!isAdmin && userDepts.length > 0 && dept && !userDepts.some((ud) => dept.includes(ud) || ud.includes(dept))) {
+            return null;
+          }
+
+          return {
+            id: s.id || s.schedule_id || s.scheduleId,
+            job_id: j.id,
+            department: dept || activeDeptKey || 'marketing',
+            original_target_date: origEnd,
+            overdue_days: Math.max(1, overdueDays)
+          };
+        })
+        .filter((item) => item && item.id);
+
+      setOverdueSchedules(overdueList);
+    } catch {
+      setOverdueSchedules([]);
+    }
+  };
+
+  const handleOpenDelayModal = async (sched) => {
+    try {
+      const res = await api.get('/planning/delay-reasons');
+      if (Array.isArray(res.data?.reasons)) {
+        setDelayReasons(res.data.reasons);
+      } else if (Array.isArray(res.data)) {
+        setDelayReasons(res.data);
+      }
+    } catch {
+      // fallback list handled inside DelayEventModal
+    }
+    setDelayModalItem(sched);
+  };
+
+  const handleSubmitDelay = async ({
+    scheduleId,
+    delayReasonId,
+    delayReasonCode,
+    delayReasonLabel,
+    customReason,
+    delayDays,
+    delayRemarks,
+    revisedEndDate,
+    correctiveAction,
+    responsiblePerson,
+  }) => {
+    try {
+      setSubmittingDelay(true);
+      await api.post(`/planning/schedules/${scheduleId}/delay-events`, {
+        delay_reason_id: delayReasonId || null,
+        delay_reason_code: delayReasonCode || '',
+        delay_reason_label: delayReasonLabel || '',
+        custom_reason: customReason || '',
+        delay_days: delayDays,
+        remarks: delayRemarks,
+        revised_end_date: revisedEndDate || null,
+        corrective_action: correctiveAction || '',
+        responsible_person: responsiblePerson,
+      });
+      setDelayModalItem(null);
+      await fetchOverdueSchedules(job);
+      await fetchJob();
+      await fetchTimeline();
+    } catch (err) {
+      alert(err?.response?.data?.detail || 'Failed to submit delay reason');
+    } finally {
+      setSubmittingDelay(false);
+    }
+  };
+
   useEffect(() => {
     if (viewMode === 'admin') {
       fetchJob();
@@ -173,6 +298,24 @@ export default function JobDetail() {
     }
     // eslint-disable-next-line
   }, [id, viewMode]);
+
+  useEffect(() => {
+    if (!job) return undefined;
+    fetchOverdueSchedules(job);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        fetchOverdueSchedules(job);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    const interval = setInterval(() => fetchOverdueSchedules(job), 60000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearInterval(interval);
+    };
+    // eslint-disable-next-line
+  }, [job?.id, job?.jobNo, job?.lifecycleStatus, job?.actualEndAt, JSON.stringify(job?.departmentStatus || {}), isAdmin]);
 
   if (viewMode === 'user') {
     return (
@@ -621,6 +764,20 @@ export default function JobDetail() {
                 <span className="truncate">Return</span>
               </button>
 
+              {overdueSchedules.map((sched) => (
+                <button
+                  key={sched.id}
+                  type="button"
+                  onClick={() => handleOpenDelayModal(sched)}
+                  className="col-span-2 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold transition-colors cursor-pointer"
+                >
+                  <AlertCircle size={13} className="shrink-0" />
+                  <span className="truncate">
+                    Submit Delay Reason &mdash; {String(sched.department || '').toUpperCase()} ({sched.overdue_days}d overdue)
+                  </span>
+                </button>
+              ))}
+
               <input
                 ref={quickUploadRef}
                 type="file"
@@ -762,6 +919,18 @@ export default function JobDetail() {
         events={timelineData.events}
         jobNo={job?.jobNo || id}
       />
+
+      {delayModalItem && (
+        <DelayEventModal
+          activeDelayModal={delayModalItem}
+          delayReasons={delayReasons}
+          jobId={job?.id || id}
+          currentUser={user}
+          onClose={() => setDelayModalItem(null)}
+          onSubmit={handleSubmitDelay}
+          submitting={submittingDelay}
+        />
+      )}
     </div>
   );
 }

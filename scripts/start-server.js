@@ -1,9 +1,15 @@
 const { spawn, spawnSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 const rootDir = path.resolve(__dirname, '..');
 const serverDir = path.join(rootDir, 'server-py');
+const isWin = process.platform === 'win32';
+
+const externalVenvPython = isWin
+  ? path.join(os.homedir(), '.venvs', 'job-planning-server-py', 'Scripts', 'python.exe')
+  : path.join(os.homedir(), '.venvs', 'job-planning-server-py', 'bin', 'python');
 const venvPythonWin = path.join(serverDir, 'venv', 'Scripts', 'python.exe');
 const venvPythonUnix = path.join(serverDir, 'venv', 'bin', 'python');
 const envFile = path.join(serverDir, '.env');
@@ -15,42 +21,71 @@ function isPythonRunnable(executable) {
   return result.status === 0;
 }
 
+function hasRequiredPackages(executable) {
+  const result = spawnSync(executable, ['-c', 'import uvicorn, fastapi'], { stdio: 'ignore' });
+  return result.status === 0;
+}
+
 function resolvePython() {
-  const candidates = process.platform === 'win32'
-    ? [venvPythonWin, 'python', 'py']
-    : [venvPythonUnix, 'python3', 'python'];
+  const preferredVenvs = [
+    process.env.BACKEND_VENV_PYTHON || null,
+    externalVenvPython,
+    isWin ? venvPythonWin : venvPythonUnix
+  ].filter(Boolean);
+
+  const systemCandidates = isWin ? ['python', 'py'] : ['python3', 'python'];
+  const candidates = [...preferredVenvs, ...systemCandidates];
+
+  let runnableWithoutDeps = null;
 
   for (const candidate of candidates) {
-    if (isPythonRunnable(candidate)) {
-      if (candidate !== venvPythonWin && candidate !== venvPythonUnix) {
+    if (!isPythonRunnable(candidate)) continue;
+    if (hasRequiredPackages(candidate)) {
+      if (!preferredVenvs.includes(candidate)) {
         console.warn(
-          '[server-py] WARNING: Local venv is missing or broken. Falling back to system Python: ' +
+          '[server-py] WARNING: Using system Python (' +
           candidate +
-          '\n[server-py] To fix permanently, recreate server-py/venv:\n' +
-          '  Remove-Item -Recurse -Force server-py\\venv\n' +
-          '  python -m venv server-py\\venv\n' +
-          '  server-py\\venv\\Scripts\\python.exe -m pip install -r server-py\\requirements.txt'
+          ') because no dedicated venv was found. Run "npm run setup:server" for an isolated environment.'
         );
       }
       return candidate;
     }
+    if (!runnableWithoutDeps) {
+      runnableWithoutDeps = candidate;
+    }
   }
 
-  console.error('[server-py] ERROR: No working Python interpreter found.');
+  if (runnableWithoutDeps) {
+    console.error(
+      `[server-py] ERROR: Python interpreter (${runnableWithoutDeps}) is missing required backend packages (uvicorn, fastapi).`
+    );
+  } else {
+    console.error('[server-py] ERROR: No working Python interpreter found.');
+  }
+  console.error(
+    '[server-py] Fix permanently by running:\n' +
+    '  npm run setup:server\n' +
+    '[server-py] This creates an OneDrive-safe venv at:\n' +
+    `  ${path.dirname(path.dirname(externalVenvPython))}\n` +
+    '  (Or pass "-- --local" to create server-py/venv instead.)'
+  );
   process.exit(1);
 }
 
 if (!fs.existsSync(envFile)) {
   console.warn(
     '[server-py] WARNING: server-py/.env not found. Using defaults from app/core/config.py. ' +
-    'Copy server-py/.env.example to server-py/.env to configure DATABASE_URL and JWT_SECRET.'
+    'Copy server-py/.env.example to server-py/.env (or run "npm run setup:server") to configure DATABASE_URL and JWT_SECRET.'
   );
 }
 
-const pythonExe = resolvePython();
-console.log(`[server-py] Starting FastAPI backend using: ${pythonExe}`);
+const scriptArgs = process.argv.slice(2);
+const targetArgs = scriptArgs.length > 0 ? scriptArgs : ['run.py'];
 
-const child = spawn(pythonExe, ['run.py'], {
+const pythonExe = resolvePython();
+console.log(`[server-py] Running ${targetArgs.join(' ')} using: ${pythonExe}`);
+
+const child = spawn(pythonExe, targetArgs, {
   cwd: serverDir,
   stdio: 'inherit',
   env: { ...process.env }

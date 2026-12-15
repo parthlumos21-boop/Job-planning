@@ -24,3 +24,19 @@ export function isAdminUser(user) {
     isKevalUser(user)
   );
 }
+
+const KNOWN_DISPLAY_NAMES = {
+  kevalvshah: 'Keval V Shah',
+  keval: 'Keval V Shah',
+  'keval v shah': 'Keval V Shah'
+};
+
+export function formatUserDisplayName(user) {
+  const rawName = String(user?.name || '').trim();
+  const rawUsername = String(user?.username || '').trim();
+  const lookup = (rawName || rawUsername).toLowerCase();
+  if (KNOWN_DISPLAY_NAMES[lookup]) {
+    return KNOWN_DISPLAY_NAMES[lookup];
+  }
+  return rawName || rawUsername || 'User';
+}

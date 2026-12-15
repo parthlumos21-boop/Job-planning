@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import api from '../services/api';
 import { Search, ChevronDown, Check, User, Loader2 } from 'lucide-react';
+import { formatUserDisplayName } from '../config/authUtils';
 
 export default function SearchableUserSelect({
   value,
@@ -146,13 +147,20 @@ export default function SearchableUserSelect({
                   >
                     <div className="flex items-center gap-2 truncate">
                       <div className="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center font-bold text-[10px] shrink-0">
-                        {(u.name || u.username || 'U')[0].toUpperCase()}
+                        {formatUserDisplayName(u)[0].toUpperCase()}
                       </div>
-                      <span className="truncate">{u.name || u.username}</span>
+                      <span className="truncate">{formatUserDisplayName(u)}</span>
                       {u.departments && u.departments.length > 0 && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-normal">
-                          {u.departments[0]}
-                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {u.departments.slice(0, 2).map((dept) => (
+                            <span key={dept} className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-normal capitalize">
+                              {dept}
+                            </span>
+                          ))}
+                          {u.departments.length > 2 && (
+                            <span className="text-[10px] text-slate-400">+{u.departments.length - 2}</span>
+                          )}
+                        </div>
                       )}
                     </div>
                     {isSelected && <Check size={14} className="text-[#C8102E] shrink-0" />}

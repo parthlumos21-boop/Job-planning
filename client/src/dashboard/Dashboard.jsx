@@ -233,15 +233,6 @@ export default function Dashboard() {
             <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
               {selectedDeptLabel}
             </h2>
-            <div className="flex items-center gap-1.5 mt-0.5 text-xs text-slate-500">
-              <span>Welcome,</span>
-              <span className="font-semibold text-slate-800">
-                {user?.name || user?.username || 'User'}
-              </span>
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#C8102E]/10 text-[#C8102E] border border-[#C8102E]/20">
-                {isAdmin ? 'Admin' : (DEPT_DISPLAY_NAMES[primaryDept] || primaryDept || 'User')}
-              </span>
-            </div>
           </div>
           {isAdmin && selectedDept !== 'all' && (
             <button

@@ -153,12 +153,14 @@ export default function JobManagementModal({
               </button>
             )}
             <div className="min-w-0">
-              <h3 className="text-sm font-bold text-slate-900 truncate">
-                Job #{job.jobNo} — {job.jobName || 'Unnamed Job'}
-              </h3>
-              <p className="text-xs text-slate-500 truncate">
-                Project: <strong className="text-slate-700">{job.projectName || '—'}</strong> · {job.departmentLabel || '—'}
+              <p className="text-sm text-slate-600 truncate">
+                Project: <strong className="font-bold text-slate-900">{(job.projectName || '').trim() || '—'}</strong>
+                {job.departmentLabel ? <span className="text-slate-500"> &middot; {job.departmentLabel}</span> : null}
               </p>
+              <h3 className="text-xs text-slate-600 truncate mt-0.5">
+                <strong className="font-bold text-slate-900">Job #{job.jobNo}</strong>
+                <span> &mdash; {job.jobName || 'Unnamed Job'}</span>
+              </h3>
             </div>
           </div>
 

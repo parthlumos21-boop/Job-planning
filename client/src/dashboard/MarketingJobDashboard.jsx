@@ -269,9 +269,6 @@ export default function MarketingJobDashboard() {
             <h1 className="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
               <span>Marketing Register &amp; Dispatch Tracking</span>
             </h1>
-            <p className="text-[11px] text-slate-500 font-medium">
-              Welcome, <strong className="text-slate-700">{user?.name || user?.username || 'Marketing User'}</strong>
-            </p>
           </div>
         </div>
 

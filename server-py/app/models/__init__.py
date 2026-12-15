@@ -558,5 +558,43 @@ class JobDepartmentScheduleRevision(Base):
     status = Column(String(50), default="Approved")
 
 
+class JobNumberAllocation(Base):
+    __tablename__ = "job_number_allocations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, nullable=True, index=True)
+    username = Column(String(100), nullable=False, index=True)
+    prefix = Column(String(50), nullable=False, index=True)
+    series_code = Column(String(50), nullable=False, index=True)
+    start_serial = Column(Integer, nullable=False)
+    end_serial = Column(Integer, nullable=False)
+    next_serial = Column(Integer, nullable=False)
+    serial_padding = Column(Integer, default=2, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False, index=True)
+    created_by = Column(String(100), default="")
+    updated_by = Column(String(100), default="")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class JobNumberReservation(Base):
+    __tablename__ = "job_number_reservations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    allocation_id = Column(Integer, ForeignKey("job_number_allocations.id", ondelete="RESTRICT"), nullable=False, index=True)
+    job_no = Column(String(100), nullable=False, unique=True, index=True)
+    prefix = Column(String(50), nullable=False, index=True)
+    series_code = Column(String(50), nullable=False, index=True)
+    serial_number = Column(Integer, nullable=False)
+    reserved_by_user_id = Column(Integer, nullable=True, index=True)
+    reserved_by_username = Column(String(100), nullable=False, index=True)
+    project_name = Column(String(255), default="")
+    status = Column(String(20), nullable=False, default="RESERVED", index=True)  # RESERVED | COMMITTED | CANCELLED
+    job_id = Column(Integer, ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True, index=True)
+    reserved_at = Column(DateTime(timezone=True), server_default=func.now())
+    committed_at = Column(DateTime(timezone=True), nullable=True)
+    cancelled_at = Column(DateTime(timezone=True), nullable=True)
+
+
 
 

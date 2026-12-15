@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import { cleanJobNo } from '../config/marketingFormConfig';
 import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
+import { isAdminUser } from '../config/authUtils';
 
 const ITEMS_PER_PAGE = 10;
 
@@ -16,7 +17,32 @@ const DEPARTMENT_OPTIONS = [
   ...TRACKED_DEPARTMENTS.map((d) => ({ value: d.key, label: d.label }))
 ];
 
-export const computeNextAction = (job) => {
+const getUserHandoverEntry = (job, user) => {
+  const summary = job?.handoverSummary;
+  if (!summary?.hasHandover) return null;
+
+  const userDepts = (user?.departments || []).map((d) => String(d || '').toLowerCase().trim()).filter(Boolean);
+  const byDept = summary.completedByDepartment || {};
+  for (const d of userDepts) {
+    if (byDept[d]) return byDept[d];
+  }
+
+  const userName = (user?.name || '').trim().toLowerCase();
+  const userUname = (user?.username || '').trim().toLowerCase();
+  const latest = summary.latestHandover;
+  if (latest) {
+    const by = (latest.handedOverBy || '').trim().toLowerCase();
+    if (by && (by === userName || by === userUname)) {
+      return latest;
+    }
+    if (userDepts.length === 0) {
+      return latest;
+    }
+  }
+  return null;
+};
+
+export const computeNextAction = (job, user = null) => {
   const isCompleted =
     (job.lifecycleStatus || '').toLowerCase() === 'completed' ||
     job.actualEndAt !== null ||
@@ -29,6 +55,11 @@ export const computeNextAction = (job) => {
   const isReturned = hStatus.includes('returned') || Boolean(job.handoverReturnReason);
   if (isReturned) {
     return { label: 'Resolve Clarification', badge: 'bg-rose-50 text-rose-700 border-rose-200' };
+  }
+
+  const userHandover = getUserHandoverEntry(job, user);
+  if (userHandover) {
+    return { label: 'Handover Completed', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
   }
 
   const isHandedOver = hStatus.includes('submitted') || hStatus.includes('pending');
@@ -50,7 +81,7 @@ export const computeNextAction = (job) => {
   return { label: 'Handover to Next Department', badge: 'bg-teal-50 text-teal-700 border-teal-200' };
 };
 
-const getJobRowMeta = (job) => {
+const getJobRowMeta = (job, user = null) => {
   const isCompleted =
     (job.lifecycleStatus || '').toLowerCase() === 'completed' ||
     job.actualEndAt !== null ||
@@ -59,10 +90,11 @@ const getJobRowMeta = (job) => {
   const hStatus = (job.handoverStatus || '').toLowerCase();
   const isHandedOver = hStatus.includes('submitted') || hStatus.includes('pending');
   const isReturned = hStatus.includes('returned') || Boolean(job.handoverReturnReason);
+  const userHandover = getUserHandoverEntry(job, user);
 
   const expDate = job.stageDueDate || job.plannedEndAt || job.deliveryDate;
   let isOverdue = false;
-  if (!isCompleted && expDate) {
+  if (!isCompleted && !userHandover && expDate) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const d = new Date(expDate);
@@ -72,10 +104,12 @@ const getJobRowMeta = (job) => {
   const formattedExpDate = job.deliveryDate || (job.stageDueDate ? job.stageDueDate.slice(0, 10) : '') || job.plannedEndAt || '—';
   const statusPill = isCompleted
     ? { label: 'Completed', cls: 'bg-emerald-100 text-emerald-800', Icon: CheckCircle2 }
-    : isOverdue
-    ? { label: 'Overdue', cls: 'bg-rose-100 text-rose-800', Icon: AlertTriangle }
     : isReturned
     ? { label: 'Returned', cls: 'bg-amber-100 text-amber-800', Icon: AlertTriangle }
+    : userHandover
+    ? { label: 'Handover Completed', cls: 'bg-emerald-100 text-emerald-800', Icon: CheckCircle2 }
+    : isOverdue
+    ? { label: 'Overdue', cls: 'bg-rose-100 text-rose-800', Icon: AlertTriangle }
     : isHandedOver
     ? { label: 'In Review', cls: 'bg-indigo-100 text-indigo-800', Icon: ArrowRightLeft }
     : { label: 'In Progress', cls: 'bg-red-100 text-red-800', Icon: Clock };
@@ -83,7 +117,7 @@ const getJobRowMeta = (job) => {
   return {
     formattedExpDate,
     statusPill,
-    nextAction: computeNextAction(job)
+    userHandover
   };
 };
 
@@ -103,6 +137,13 @@ export default function SearchJobsSection({
   const isKevalUser =
     (user?.name || '').trim().toLowerCase() === 'keval v shah' ||
     (user?.email || '').trim().toLowerCase().startsWith('keval');
+  const canUseAdminRoute = isAdminUser(user);
+  const openJob = (e, job) => {
+    if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+    const targetId = job?.id ?? job?.externalId;
+    if (!targetId) return;
+    navigate(canUseAdminRoute ? `/admin/jobs/${targetId}` : `/jobs/${targetId}`);
+  };
   const [deletingJobId, setDeletingJobId] = useState(null);
 
   const handleDeleteJob = async (e, job) => {
@@ -266,13 +307,13 @@ export default function SearchJobsSection({
             {/* Phone & Tablet Card View (< lg) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 lg:hidden">
               {paginatedJobs.map((job) => {
-                const { formattedExpDate, statusPill, nextAction } = getJobRowMeta(job);
+                const { formattedExpDate, statusPill, userHandover } = getJobRowMeta(job, user);
                 const StatusIcon = statusPill.Icon;
 
                 return (
                   <div
                     key={job.id}
-                    onClick={() => navigate(isAdmin ? `/admin/jobs/${job.id}` : `/jobs/${job.id}`)}
+                    onClick={(e) => openJob(e, job)}
                     className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 hover:border-[#C8102E]/50 shadow-2xs transition-all cursor-pointer"
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -288,6 +329,11 @@ export default function SearchJobsSection({
                         <StatusIcon size={10} /> {statusPill.label}
                       </span>
                     </div>
+                    {userHandover && (
+                      <p className="text-[10.5px] font-medium text-emerald-700 truncate">
+                        By {userHandover.handedOverBy} ({userHandover.fromDepartment} &rarr; {userHandover.toDepartment})
+                      </p>
+                    )}
 
                     <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-2 border-t border-slate-100 text-[11px]">
                       <div className="min-w-0">
@@ -308,17 +354,11 @@ export default function SearchJobsSection({
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                      <span className={`px-2 py-0.5 rounded-md border font-bold text-[10px] truncate ${nextAction.badge}`}>
-                        {nextAction.label}
-                      </span>
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
                       <div className="inline-flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigate(isAdmin ? `/admin/jobs/${job.id}` : `/jobs/${job.id}`);
-                          }}
+                          onClick={(e) => openJob(e, job)}
                           className="px-2.5 py-1 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Eye size={11} />
@@ -348,26 +388,25 @@ export default function SearchJobsSection({
                 <thead>
                   <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10.5px]">
                     <th className="py-2.5 px-2 text-slate-400 font-bold w-[4%] text-center">No</th>
-                    <th className="py-2.5 px-2 w-[8%]">Job No</th>
-                    <th className="py-2.5 px-2 w-[11%]">Project Name</th>
-                    <th className="py-2.5 px-2 w-[12%]">Customer</th>
-                    <th className="py-2.5 px-2 w-[13%]">Panel Name</th>
-                    <th className="py-2.5 px-2 w-[12%]">Engineer</th>
-                    <th className="py-2.5 px-2 w-[9%]">Exp. Date</th>
-                    <th className="py-2.5 px-2 w-[10%]">Status</th>
-                    <th className="py-2.5 px-2 w-[10%]">Next Action</th>
+                    <th className="py-2.5 px-2 w-[9%]">Job No</th>
+                    <th className="py-2.5 px-2 w-[13%]">Project Name</th>
+                    <th className="py-2.5 px-2 w-[14%]">Customer</th>
+                    <th className="py-2.5 px-2 w-[15%]">Panel Name</th>
+                    <th className="py-2.5 px-2 w-[13%]">Engineer</th>
+                    <th className="py-2.5 px-2 w-[10%]">Exp. Date</th>
+                    <th className="py-2.5 px-2 w-[11%]">Status</th>
                     <th className="py-2.5 px-2 text-right w-[11%]">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {paginatedJobs.map((job, idx) => {
-                    const { formattedExpDate, statusPill, nextAction } = getJobRowMeta(job);
+                    const { formattedExpDate, statusPill, userHandover } = getJobRowMeta(job, user);
                     const StatusIcon = statusPill.Icon;
 
                     return (
                       <tr
                         key={job.id}
-                        onClick={() => navigate(isAdmin ? `/admin/jobs/${job.id}` : `/jobs/${job.id}`)}
+                        onClick={(e) => openJob(e, job)}
                         className="hover:bg-red-50/40 transition-colors cursor-pointer"
                       >
                         <td className="py-2.5 px-2 font-mono text-slate-400 text-xs text-center font-medium">
@@ -403,19 +442,17 @@ export default function SearchJobsSection({
                             <StatusIcon size={11} className="shrink-0" />
                             <span className="truncate">{statusPill.label}</span>
                           </span>
-                        </td>
-                        <td className="py-2.5 px-2 overflow-hidden">
-                          <span className={`px-2 py-0.5 rounded-lg border font-bold text-[11px] inline-flex items-center gap-1 max-w-full truncate ${nextAction.badge}`} title={nextAction.label}>
-                            <span className="truncate">{nextAction.label}</span>
-                          </span>
+                          {userHandover && (
+                            <span className="block text-[9.5px] font-medium text-emerald-700 truncate mt-0.5" title={`Handover by ${userHandover.handedOverBy} (${userHandover.fromDepartment} → ${userHandover.toDepartment})`}>
+                              By {userHandover.handedOverBy}
+                            </span>
+                          )}
                         </td>
                         <td className="py-2.5 px-2 text-right whitespace-nowrap relative z-10">
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                navigate(isAdmin ? `/admin/jobs/${job.id}` : `/jobs/${job.id}`);
-                              }}
+                              type="button"
+                              onClick={(e) => openJob(e, job)}
                               className="px-3 py-1 rounded-[7px] bg-[#C8102E] hover:bg-[#9E0B22] text-white font-bold transition-all text-xs shadow-2xs hover:shadow-xs inline-flex items-center gap-1 cursor-pointer"
                               title="View Full Job Detail"
                             >

@@ -6,7 +6,7 @@ import {
   PlusCircle, Layers, ArrowRightLeft, Settings, Menu
 } from 'lucide-react';
 import { DEPARTMENT_DASHBOARD_META, resolveDepartmentKey } from '../dashboard/DepartmentDashboard';
-import { isAdminUser, isKevalUser } from '../config/authUtils';
+import { isAdminUser, isKevalUser, formatUserDisplayName } from '../config/authUtils';
 
 const ROUTE_PAGE_TITLES = {
   '/dashboard': 'Dashboard',
@@ -77,7 +77,10 @@ export default function TopHeader({
     navigate(path);
   };
 
-  const displayName = user?.name || user?.username || 'User';
+  const displayName = formatUserDisplayName(user);
+  const roleBadgeLabel = isAdmin
+    ? 'Admin'
+    : (deptName && deptName !== 'Administrator' ? deptName : 'User');
   const displayEmail = user?.email || (user?.username ? `${user.username.toLowerCase().replace(/\s+/g, '')}@swatiswitchgears.com` : 'user@swatiswitchgears.com');
   const initial = displayName ? displayName.charAt(0).toUpperCase() : 'U';
 
@@ -89,7 +92,7 @@ export default function TopHeader({
   };
 
   return (
-    <header className="relative w-full h-[64px] bg-white/95 backdrop-blur-xs border-b border-[#E5E7EB] px-4 sm:px-6 flex items-center justify-between z-30 select-none">
+    <header className="relative w-full h-[64px] bg-white border-b border-[#E5E7EB] px-4 sm:px-6 flex items-center justify-between z-40 select-none">
       {/* LEFT SIDE — Mobile Menu Button + Dynamic Route Page Title */}
       <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
         {onOpenMobileMenu && (
@@ -103,9 +106,20 @@ export default function TopHeader({
             <Menu size={20} strokeWidth={2} />
           </button>
         )}
-        <h1 className="text-[15px] sm:text-[17px] font-bold text-slate-800 tracking-tight leading-none truncate">
-          {currentTitle}
-        </h1>
+        <div className="flex flex-col min-w-0">
+          <h1 className="text-[14px] sm:text-[15px] font-semibold text-slate-500 tracking-tight leading-tight truncate">
+            {currentTitle}
+          </h1>
+          <h5 className="flex items-center gap-1.5 text-[15px] sm:text-base font-bold text-slate-900 leading-tight truncate mt-0.5">
+            <span className="font-bold text-slate-700 shrink-0">Welcome,</span>
+            <span className="font-bold text-slate-900 truncate">
+              {displayName}
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#C8102E]/10 text-[#C8102E] border border-[#C8102E]/20 shrink-0">
+              {roleBadgeLabel}
+            </span>
+          </h5>
+        </div>
       </div>
 
       {/* CENTER / EMPTY SPACE — Intentionally Spacious */}

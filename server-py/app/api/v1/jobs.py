@@ -506,6 +506,57 @@ async def get_jobs_lookup(
 
     return output
 
+async def _attach_handover_summaries(db: AsyncSession, jobs: list[Job], rows: list[dict]) -> list[dict]:
+    if not jobs or not rows:
+        return rows
+    all_ids: list[int] = []
+    job_key_map: dict[int, int] = {}
+    for j in jobs:
+        all_ids.append(j.id)
+        job_key_map[j.id] = j.id
+        if j.external_id and j.external_id != j.id:
+            all_ids.append(j.external_id)
+            job_key_map[j.external_id] = j.id
+
+    stmt = (
+        select(JobHandover)
+        .where(JobHandover.job_id.in_(all_ids))
+        .order_by(desc(JobHandover.handover_at), desc(JobHandover.id))
+    )
+    res = await db.execute(stmt)
+    handovers = list(res.scalars().all())
+
+    by_job: dict[int, list[JobHandover]] = {}
+    for h in handovers:
+        canon_id = job_key_map.get(h.job_id, h.job_id)
+        by_job.setdefault(canon_id, []).append(h)
+
+    for j, row in zip(jobs, rows):
+        h_list = by_job.get(j.id, [])
+        completed_by_dept: dict[str, dict] = {}
+        latest = None
+        for idx, h in enumerate(h_list):
+            from_d = normalize_dept_key(h.from_department) or (h.from_department or "").strip().lower()
+            to_d = normalize_dept_key(h.to_department) or (h.to_department or "").strip().lower()
+            entry = {
+                "status": "Handover Completed",
+                "handedOverBy": h.performed_by or "User",
+                "fromDepartment": from_d,
+                "toDepartment": to_d,
+                "handedOverAt": h.handover_at.isoformat() if h.handover_at else None,
+            }
+            if idx == 0:
+                latest = entry
+            if from_d and from_d not in completed_by_dept:
+                completed_by_dept[from_d] = entry
+        row["handoverSummary"] = {
+            "hasHandover": len(h_list) > 0,
+            "completedByDepartment": completed_by_dept,
+            "latestHandover": latest,
+        }
+    return rows
+
+
 # GET /api/jobs
 @router.get("")
 async def list_jobs(
@@ -552,6 +603,21 @@ async def list_jobs(
                     return True
             return False
 
+        # Include jobs this user or department already handed over so they never disappear
+        handover_job_ids: set[int] = set()
+        h_res = await db.execute(select(JobHandover.job_id, JobHandover.performed_by, JobHandover.from_department, JobHandover.to_department))
+        for h_jid, h_by, h_from, h_to in h_res.all():
+            h_by_l = (h_by or "").strip().lower()
+            h_from_n = normalize_dept_key(h_from)
+            h_to_n = normalize_dept_key(h_to)
+            if (
+                (user_name_lower and h_by_l == user_name_lower)
+                or (user_uname_lower and h_by_l == user_uname_lower)
+                or (target_dept and (h_from_n == target_dept or h_to_n == target_dept))
+                or (user_depts and (h_from_n in user_depts or h_to_n in user_depts))
+            ):
+                handover_job_ids.add(h_jid)
+
         if target_dept:
             jobs = [
                 j for j in jobs
@@ -559,6 +625,8 @@ async def list_jobs(
                 or (getattr(j, "createdBy", "") or "").strip().lower() == user_uname_lower
                 or _is_assigned_engineer(j, target_dept)
                 or j.assigned_engineer_id == current_user.id
+                or j.id in handover_job_ids
+                or j.external_id in handover_job_ids
             ]
         elif user_depts:
             jobs = [
@@ -567,6 +635,8 @@ async def list_jobs(
                 or (getattr(j, "createdBy", "") or "").strip().lower() == user_uname_lower
                 or any(_is_assigned_engineer(j, d) for d in user_depts)
                 or j.assigned_engineer_id == current_user.id
+                or j.id in handover_job_ids
+                or j.external_id in handover_job_ids
             ]
     else:
         # Admin / Keval V Shah can filter by any department from dropdown or view all
@@ -616,6 +686,7 @@ async def list_jobs(
         jobs = [j for j in jobs if j.selected]
 
     rows = [format_job_row(j, effective_dept) for j in jobs]
+    rows = await _attach_handover_summaries(db, jobs, rows)
     return {"count": len(rows), "jobs": rows}
 
 # GET /api/jobs/marketing-dashboard
@@ -787,6 +858,7 @@ async def get_marketing_dashboard(
         scoped_jobs = status_filtered
 
     formatted_rows = [format_job_row(j, "marketing") for j in scoped_jobs]
+    formatted_rows = await _attach_handover_summaries(db, scoped_jobs, formatted_rows)
 
     act_stmt = select(DepartmentActivity).where(DepartmentActivity.department == "marketing").order_by(DepartmentActivity.id.desc()).limit(15)
     act_res = await db.execute(act_stmt)
@@ -967,6 +1039,191 @@ async def upsert_project(
     return {"ok": True, "project": masters[norm_k]}
 
 
+# GET /api/jobs/projects/{project_name}/history
+def _is_job_dispatched_or_completed(job: Job) -> bool:
+    dep_status = getattr(job, "department_status", None) or {}
+    if isinstance(dep_status, dict) and str(dep_status.get("dispatch", "")).lower() == "completed":
+        return True
+    lifecycle = str(getattr(job, "lifecycle_status", "") or "").lower()
+    workflow = str(getattr(job, "current_workflow_status", "") or "").lower()
+    stage = str(getattr(job, "current_stage", "") or "").lower()
+    return (
+        lifecycle in ("completed", "dispatched")
+        or workflow in ("completed", "dispatched")
+        or stage in ("completed", "dispatched")
+    )
+
+
+def _derive_job_status_label(job: Job) -> str:
+    if _is_job_dispatched_or_completed(job):
+        dep_status = getattr(job, "department_status", None) or {}
+        if isinstance(dep_status, dict) and str(dep_status.get("dispatch", "")).lower() == "completed":
+            return "Dispatched"
+        return "Completed"
+    workflow = str(getattr(job, "current_workflow_status", "") or "").strip()
+    if workflow and workflow.lower() not in ("draft", "none"):
+        return workflow
+    lifecycle = str(getattr(job, "lifecycle_status", "") or "").strip()
+    if lifecycle and lifecycle.lower() not in ("none",):
+        return lifecycle
+    return "Active"
+
+
+@router.get("/projects/{project_name}/history")
+async def get_project_job_history(
+    project_name: str,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user)
+):
+    from urllib.parse import unquote
+    clean_name = unquote(project_name or "").strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Project name is required")
+
+    norm_name = clean_name.lower()
+    jobs_stmt = (
+        select(Job)
+        .where(func.lower(func.trim(Job.project_name)) == norm_name)
+        .order_by(desc(Job.created_at), desc(Job.id))
+    )
+    jobs_res = await db.execute(jobs_stmt)
+    project_jobs = list(jobs_res.scalars().all())
+
+    # Apply existing department visibility for non-admin users
+    is_admin = (user.role or "").lower() in ("admin", "superadmin", "executive") or (user.username or "").lower() == "kevalvshah"
+    if not is_admin:
+        user_depts = {str(d).lower().strip() for d in (user.departments or []) if d}
+        visible_jobs = []
+        for j in project_jobs:
+            vis = {str(d).lower().strip() for d in (j.visible_to_departments or []) if d}
+            if (
+                not vis
+                or not user_depts
+                or bool(vis.intersection(user_depts))
+                or (j.createdBy or "").lower() == (user.username or "").lower()
+                or (j.current_department or "").lower() in user_depts
+            ):
+                visible_jobs.append(j)
+        project_jobs = visible_jobs
+
+    all_ids: list[int] = []
+    for j in project_jobs:
+        all_ids.append(j.id)
+        if j.external_id and j.external_id != j.id:
+            all_ids.append(j.external_id)
+
+    acts_by_job: dict[int, list[DepartmentActivity]] = {}
+    if all_ids:
+        acts_stmt = (
+            select(DepartmentActivity)
+            .where(
+                DepartmentActivity.job_id.in_(all_ids),
+                DepartmentActivity.action.in_(["JOB_CREATED", "JOB_DISPATCHED", "JOB_COMPLETED"])
+            )
+            .order_by(desc(DepartmentActivity.created_at), desc(DepartmentActivity.id))
+        )
+        acts_res = await db.execute(acts_stmt)
+        for act in acts_res.scalars().all():
+            acts_by_job.setdefault(act.job_id, []).append(act)
+
+    masters = await _load_project_masters(db)
+    meta = masters.get(norm_name, {}) if isinstance(masters, dict) else {}
+
+    serialized_jobs = []
+    addition_history = []
+    dispatched_count = 0
+    active_count = 0
+
+    for idx, j in enumerate(project_jobs):
+        is_latest = idx == 0
+        is_dispatched = _is_job_dispatched_or_completed(j)
+        if is_dispatched:
+            dispatched_count += 1
+        else:
+            active_count += 1
+
+        job_acts = acts_by_job.get(j.id, []) + acts_by_job.get(j.external_id, [])
+        created_act = next((a for a in job_acts if a.action == "JOB_CREATED"), None)
+        dispatch_act = next((a for a in job_acts if a.action in ("JOB_DISPATCHED", "JOB_COMPLETED")), None)
+
+        added_at = (
+            created_act.created_at.isoformat()
+            if created_act and created_act.created_at
+            else (j.created_at.isoformat() if j.created_at else None)
+        )
+        added_by = (
+            created_act.updated_by
+            if created_act and created_act.updated_by
+            else (j.createdBy or "Admin")
+        )
+        dispatched_at = (
+            dispatch_act.created_at.isoformat()
+            if dispatch_act and dispatch_act.created_at
+            else (j.actual_end_at.isoformat() if is_dispatched and j.actual_end_at else None)
+        )
+        dispatched_by = (dispatch_act.updated_by if dispatch_act and dispatch_act.updated_by else None)
+        status_label = _derive_job_status_label(j)
+        category = "dispatched" if is_dispatched else ("new" if is_latest else "active")
+
+        entry = {
+            "id": j.external_id,
+            "dbId": j.id,
+            "jobNo": j.job_no,
+            "panelName": j.panel_name or "",
+            "qty": str(j.qty or "1"),
+            "projectName": j.project_name or clean_name,
+            "clientName": j.client_name or "",
+            "responsibleEnggName": j.responsible_engg_name or j.assigned_user_name or "",
+            "currentDepartment": j.current_department or j.target_department or "marketing",
+            "addedBy": added_by,
+            "addedAt": added_at,
+            "status": status_label,
+            "category": category,
+            "isLatest": is_latest,
+            "isDispatched": is_dispatched,
+            "dispatchedAt": dispatched_at,
+            "dispatchedBy": dispatched_by,
+        }
+        serialized_jobs.append(entry)
+        addition_history.append({
+            "id": f"job-add-{j.id}",
+            "jobId": j.external_id,
+            "jobNo": j.job_no,
+            "panelName": j.panel_name or "",
+            "qty": str(j.qty or "1"),
+            "clientName": j.client_name or "",
+            "responsibleEnggName": j.responsible_engg_name or j.assigned_user_name or "",
+            "addedBy": added_by,
+            "addedAt": added_at,
+            "status": status_label,
+            "category": category,
+            "isLatest": is_latest,
+            "dispatchedAt": dispatched_at,
+            "dispatchedBy": dispatched_by,
+        })
+
+    client_name = next((j.client_name for j in project_jobs if j.client_name), "")
+    project_status = meta.get("status") or ("Completed" if project_jobs and active_count == 0 else "Active")
+    latest_job = serialized_jobs[0] if serialized_jobs else None
+
+    return {
+        "project": {
+            "name": meta.get("name") or (project_jobs[0].project_name if project_jobs else clean_name),
+            "clientName": client_name,
+            "status": project_status,
+        },
+        "stats": {
+            "totalJobs": len(serialized_jobs),
+            "activeJobs": active_count,
+            "dispatchedJobs": dispatched_count,
+            "latestJobNo": latest_job["jobNo"] if latest_job else None,
+            "latestAddedAt": latest_job["addedAt"] if latest_job else None,
+        },
+        "jobs": serialized_jobs,
+        "additionHistory": addition_history,
+    }
+
+
 # POST /api/jobs
 @router.post("")
 async def create_job(
@@ -1058,6 +1315,44 @@ async def create_job(
     )
     await db.flush()
 
+    u_dept = (user.departments[0] if user.departments else "marketing").lower()
+
+    # Always record an idempotent JOB_CREATED audit event for every created job
+    reservation_id = body.get("reservationId")
+    if reservation_id not in (None, ""):
+        from app.services.job_number_service import commit_reservation_in_tx
+        await commit_reservation_in_tx(
+            db=db,
+            reservation_id=int(reservation_id),
+            job_id=new_job.id,
+            job_no=new_job.job_no,
+            username=user.username,
+        )
+
+    existing_created_stmt = select(DepartmentActivity).where(
+        DepartmentActivity.job_id == new_job.id,
+        DepartmentActivity.action == "JOB_CREATED"
+    )
+    existing_created = (await db.execute(existing_created_stmt)).scalars().first()
+    if not existing_created:
+        job_act = DepartmentActivity(
+            job_id=new_job.id,
+            department=new_job.target_department or u_dept,
+            action="JOB_CREATED",
+            new_value={
+                "job_no": new_job.job_no,
+                "panel_name": new_job.panel_name,
+                "qty": str(new_job.qty or "1"),
+                "project_name": new_job.project_name,
+                "client_name": new_job.client_name,
+                "responsible_engineer": new_job.responsible_engg_name or "",
+                "status": new_job.lifecycle_status or "Draft",
+                "created_by": user.username
+            },
+            updated_by=user.username
+        )
+        db.add(job_act)
+
     # Create and link DepartmentTask if myTask payload is present
     my_task = body.get("myTask") or (body.get("fields") or {}).get("myTask")
     if my_task and isinstance(my_task, dict):
@@ -1088,7 +1383,6 @@ async def create_job(
         if not t_date:
             t_date = s_date
 
-        u_dept = (user.departments[0] if user.departments else "marketing").lower()
         dept_task = DepartmentTask(
             job_id=new_job.id,
             department=u_dept,
@@ -1107,23 +1401,7 @@ async def create_job(
         )
         db.add(dept_task)
 
-        # 1. Audit Activity: JOB_CREATED
-        job_act = DepartmentActivity(
-            job_id=new_job.id,
-            department=u_dept,
-            action="JOB_CREATED",
-            new_value={
-                "job_no": new_job.job_no,
-                "panel_name": new_job.panel_name,
-                "client_name": new_job.client_name,
-                "responsible_engineer": new_job.responsible_engg_name or "",
-                "created_by": user.username
-            },
-            updated_by=user.username
-        )
-        db.add(job_act)
-
-        # 2. Audit Activity: TASK_CREATED
+        # Audit Activity: TASK_CREATED
         act = DepartmentActivity(
             job_id=new_job.id,
             department=u_dept,
@@ -1149,7 +1427,17 @@ async def create_job(
         setattr(new_job, "fields", curr_fields)
         flag_modified(new_job, "fields")
 
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception as commit_exc:
+        await db.rollback()
+        err_str = str(commit_exc).lower()
+        if "unique" in err_str or "duplicate" in err_str or "uq_jobs_job_no_lower" in err_str:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Job #{raw_job_no or new_job.job_no} already exists. Please use a unique Job Number."
+            )
+        raise
     await db.refresh(new_job)
 
     # Automatically initialize dynamic department timeline schedules
@@ -1257,13 +1545,6 @@ async def get_job(
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    if not check_user_job_access(job, user):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not authorized to view this job record."
-        )
-
-    row = format_job_row(job)
     h_stmt = (
         select(JobHandover)
         .where(JobHandover.job_id.in_([job.id, job.external_id]))
@@ -1271,6 +1552,31 @@ async def get_job(
     )
     h_res = await db.execute(h_stmt)
     handover_rows = h_res.scalars().all()
+
+    has_access = check_user_job_access(job, user)
+    if not has_access:
+        user_name_l = (user.name or "").strip().lower()
+        user_uname_l = (user.username or "").strip().lower()
+        user_depts_set = {normalize_dept_key(d) for d in (user.departments or []) if d and str(d).strip()}
+        for h in handover_rows:
+            h_by_l = (h.performed_by or "").strip().lower()
+            h_from_n = normalize_dept_key(h.from_department)
+            h_to_n = normalize_dept_key(h.to_department)
+            if (
+                (user_name_l and h_by_l == user_name_l)
+                or (user_uname_l and h_by_l == user_uname_l)
+                or (user_depts_set and (h_from_n in user_depts_set or h_to_n in user_depts_set))
+            ):
+                has_access = True
+                break
+
+    if not has_access:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not authorized to view this job record."
+        )
+
+    row = format_job_row(job)
     confirmed_depts: dict[str, bool] = {}
     for h in handover_rows:
         h_type = str(getattr(h, "handover_type", None) or "FORWARD").strip().upper()
@@ -1469,9 +1775,37 @@ async def patch_job_status(
         raise HTTPException(status_code=404, detail="Job not found")
 
     current_status: dict[str, Any] = dict(getattr(job, "department_status", None) or {})
+    old_dept_status = current_status.get(req.department)
     current_status[req.department] = req.status
     setattr(job, "department_status", current_status)
     flag_modified(job, "department_status")
+
+    # Record idempotent Dispatch activity when Dispatch stage is completed
+    if req.department.lower() == "dispatch" and req.status == "completed" and old_dept_status != "completed":
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
+        if not job.actual_end_at:
+            job.actual_end_at = now
+        existing_dispatch = (await db.execute(
+            select(DepartmentActivity).where(
+                DepartmentActivity.job_id == job.id,
+                DepartmentActivity.action == "JOB_DISPATCHED"
+            )
+        )).scalars().first()
+        if not existing_dispatch:
+            db.add(DepartmentActivity(
+                job_id=job.id,
+                department="dispatch",
+                action="JOB_DISPATCHED",
+                old_value={"dispatch_status": old_dept_status or "pending"},
+                new_value={
+                    "dispatch_status": "completed",
+                    "status": "Dispatched",
+                    "job_no": job.job_no,
+                    "notes": "Job marked as Dispatched"
+                },
+                updated_by=user.username
+            ))
 
     await db.commit()
     return {"ok": True}
@@ -1512,6 +1846,15 @@ async def delete_job(
         DepartmentActivity,
     ):
         await db.execute(delete(model_cls).where(model_cls.job_id.in_(job_ids)))
+
+    # Permanently retire any committed job number reservation so it is NEVER reused
+    from datetime import datetime, timezone
+    from app.models import JobNumberReservation
+    res_stmt = select(JobNumberReservation).where(JobNumberReservation.job_id == job.id)
+    for res_row in (await db.execute(res_stmt)).scalars().all():
+        res_row.status = "CANCELLED"
+        res_row.job_id = None
+        res_row.cancelled_at = datetime.now(timezone.utc)
 
     await db.execute(delete(Job).where(Job.id == job.id))
     await db.commit()

@@ -175,6 +175,16 @@ export default function ProjectJobStatusMonitor({
   const projectOptions = data?.projects || [];
   const allJobs = useMemo(() => data?.jobs || [], [data]);
 
+  const jobsByNormalizedProject = useMemo(() => {
+    const map = new Map();
+    allJobs.forEach((j) => {
+      const key = ((j.projectName || 'Unassigned').trim() || 'Unassigned').toLowerCase();
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(j);
+    });
+    return map;
+  }, [allJobs]);
+
   const scopedByProjectJobs = useMemo(() => {
     if (!selectedProjectFilter) return allJobs;
     return allJobs.filter((j) => ((j.projectName || 'Unassigned').trim() || 'Unassigned') === selectedProjectFilter);
@@ -945,20 +955,57 @@ export default function ProjectJobStatusMonitor({
         ) : (
           paginatedJobs.map((job) => {
             const jobSchedules = getSchedulesForJob(job);
+            const cleanProjName = (job.projectName || 'Unassigned').trim() || 'Unassigned';
+            const siblingJobs = jobsByNormalizedProject.get(cleanProjName.toLowerCase()) || [job];
             return (
               <div
                 key={`${job.jobId}-${job.jobNo}`}
                 className="bg-slate-50/70 rounded-xl border border-slate-200 p-3.5 space-y-3"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div className="flex flex-wrap items-start justify-between gap-2 px-1">
                   <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-slate-900 truncate">
-                      Job #{job.jobNo} — {job.jobName || 'Unnamed Job'}
-                    </h3>
-                    <p className="text-xs text-slate-500 truncate">
-                      Project: <strong className="text-slate-700">{job.projectName || '—'}</strong> · {job.departmentLabel || '—'}
+                    <p className="text-sm text-slate-600 truncate">
+                      Project: <strong className="font-bold text-slate-900">{cleanProjName}</strong>
+                      {job.departmentLabel ? <span className="text-slate-500"> &middot; {job.departmentLabel}</span> : null}
                     </p>
+                    <h3 className="text-xs text-slate-600 truncate mt-0.5">
+                      <strong className="font-bold text-slate-900">Job #{job.jobNo}</strong>
+                      <span> &mdash; {job.jobName || 'Unnamed Job'}</span>
+                    </h3>
                   </div>
+
+                  {siblingJobs.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-1 text-[10.5px] shrink-0">
+                      <span className="text-slate-500 font-medium mr-0.5">
+                        Jobs ({siblingJobs.length}):
+                      </span>
+                      {siblingJobs.map((sib) => {
+                        const isCurrent = String(sib.jobId) === String(job.jobId);
+                        return (
+                          <button
+                            key={`${sib.jobId}-${sib.jobNo}`}
+                            type="button"
+                            onClick={() => {
+                              if (!isCurrent) {
+                                setModalState({
+                                  job: sib,
+                                  initialPanel: 'cards',
+                                  schedules: getSchedulesForJob(sib)
+                                });
+                              }
+                            }}
+                            className={`px-1.5 py-0.5 rounded font-mono font-bold border transition-colors ${
+                              isCurrent
+                                ? 'bg-[#C8102E] text-white border-[#C8102E]'
+                                : 'bg-white text-slate-700 border-slate-200 hover:border-[#C8102E]/40 hover:text-[#C8102E] cursor-pointer'
+                            }`}
+                          >
+                            #{sib.jobNo}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <JobManagementCards

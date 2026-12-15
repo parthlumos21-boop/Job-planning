@@ -212,6 +212,7 @@ export default function LiveActivityDashboard() {
   const [sseConnected, setSseConnected] = useState(false);
   const [expandedIds, setExpandedIds] = useState({});
   const [viewMode, setViewMode] = useState('list');
+  const effectiveViewMode = isAdmin ? viewMode : 'timeline';
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
 
@@ -343,34 +344,36 @@ export default function LiveActivityDashboard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div
-            role="group"
-            aria-label="View mode"
-            className="inline-flex items-center rounded-full border border-slate-200 bg-white p-0.5"
-          >
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
-                viewMode === 'list'
-                  ? 'bg-[#C8102E] text-white'
-                  : 'bg-white text-slate-600 hover:text-slate-900'
-              }`}
+          {isAdmin && (
+            <div
+              role="group"
+              aria-label="View mode"
+              className="inline-flex items-center rounded-full border border-slate-200 bg-white p-0.5"
             >
-              List
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('timeline')}
-              className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
-                viewMode === 'timeline'
-                  ? 'bg-[#C8102E] text-white'
-                  : 'bg-white text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Timeline
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                  viewMode === 'list'
+                    ? 'bg-[#C8102E] text-white'
+                    : 'bg-white text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                List
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('timeline')}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                  viewMode === 'timeline'
+                    ? 'bg-[#C8102E] text-white'
+                    : 'bg-white text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Timeline
+              </button>
+            </div>
+          )}
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700">
             <span className={`w-2 h-2 rounded-full ${sseConnected ? 'bg-emerald-500' : 'bg-amber-400'}`} />
             <span>{sseConnected ? 'Live' : 'Syncing'}</span>
@@ -474,7 +477,7 @@ export default function LiveActivityDashboard() {
 
       {/* 4. Simple Compact Activity Feed (List or Timeline) + Pagination */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className={viewMode === 'list' ? 'divide-y divide-slate-100' : 'py-1'}>
+        <div className={effectiveViewMode === 'list' ? 'divide-y divide-slate-100' : 'py-1'}>
           {loading ? (
             <div className="p-8 text-center text-xs text-slate-400">Loading activity logs...</div>
           ) : paginatedActivities.length === 0 ? (
@@ -550,7 +553,7 @@ export default function LiveActivityDashboard() {
                 </>
               );
 
-              if (viewMode === 'timeline') {
+              if (effectiveViewMode === 'timeline') {
                 return (
                   <div key={rowId} className="relative pr-4 pl-4 py-3">
                     {!isFirst && (

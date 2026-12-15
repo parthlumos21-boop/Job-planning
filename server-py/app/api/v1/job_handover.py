@@ -1937,9 +1937,9 @@ async def get_all_department_activities(
         task_job_rows = await db.execute(
             select(DepartmentTask.job_id).where(
                 or_(
-                    DepartmentTask.assigned_to_user_id == user.id,
+                    DepartmentTask.assigned_user_id == user.id,
                     DepartmentTask.created_by_user_id == user.id,
-                    func.lower(DepartmentTask.assigned_to_name) == user_name_lower,
+                    func.lower(DepartmentTask.assigned_user_name) == user_name_lower,
                 )
             )
         )

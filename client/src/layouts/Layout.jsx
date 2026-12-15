@@ -8,7 +8,7 @@ import {
   LayoutDashboard, PlusCircle,
   FileBarChart, User, LogOut, Activity, FileText,
   UserCheck, ArrowRightLeft, ShieldCheck, History, CheckSquare,
-  Inbox, Users, Megaphone, Zap, Cog, ShoppingCart, Factory
+  Inbox, Users, Megaphone, Zap, Cog, ShoppingCart, Factory, Hash
 } from 'lucide-react';
 import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
 import { isAdminUser, isKevalUser } from '../config/authUtils';
@@ -139,6 +139,7 @@ export default function Layout() {
     if (isKeval) {
       navItems.push({ to: '/admin/live-activity', label: 'Live Activity', icon: <History size={18} strokeWidth={1.8} /> });
     }
+    navItems.push({ to: '/admin/job-numbers', label: 'Job Number Ranges', icon: <Hash size={18} strokeWidth={1.8} /> });
     navItems.push({ to: '/admin/live-monitor', label: 'Live Monitor & Analytics', icon: <Activity size={18} strokeWidth={1.8} /> });
     navItems.push({ to: '/admin/reports', label: 'Reports', icon: <FileText size={18} strokeWidth={1.8} /> });
   }

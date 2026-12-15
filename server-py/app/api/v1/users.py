@@ -20,6 +20,11 @@ def require_keval_user(current_user: UserPayload) -> None:
 router = APIRouter(prefix="/users", tags=["Users"])
 
 
+def make_email(name: str) -> str:
+    slug = "".join(ch for ch in (name or "").strip().lower() if ch.isalnum())
+    return f"{slug or 'user'}@swatiswitchgears.com"
+
+
 def _normalize_dept_key(raw: str | None) -> str:
     s = str(raw or "").strip().lower()
     if not s:
@@ -169,6 +174,7 @@ async def create_user(
             hashed_pwd = hash_password(plain_pw)
             created_account = Account(
                 username=clean_name.lower(),
+                email=clean_email,
                 password=plain_pw,
                 hashed_password=hashed_pwd,
                 role=body.role or "user",
@@ -178,6 +184,24 @@ async def create_user(
 
     await db.commit()
     await db.refresh(new_user)
+
+    return {
+        "success": True,
+        "message": f"User '{clean_name}' created successfully",
+        "user": {
+            "id": new_user.id,
+            "externalId": new_user.external_id or new_user.id,
+            "name": new_user.name,
+            "username": new_user.name,
+            "email": new_user.email or "",
+            "departments": new_user.departments or [],
+            "role": ((created_account.role if created_account else body.role) or "user").capitalize(),
+            "password": plain_pw,
+            "jobCount": 0,
+            "userType": "account" if created_account else "user",
+            "uniqueKey": f"user_{new_user.id}_{new_user.name}"
+        }
+    }
 
 class UpdateUserRequest(BaseModel):
     name: str | None = None
