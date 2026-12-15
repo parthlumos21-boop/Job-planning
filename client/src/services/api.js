@@ -20,10 +20,13 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // Retry transient network errors or 502/504 Bad Gateway only for idempotent requests
+    // Retry transient 502/504 Bad Gateway or timeouts only for idempotent requests
+    // (avoid retry storms on hard ERR_CONNECTION_REFUSED when server is down)
     const method = (error.config?.method || 'get').toLowerCase();
     const isIdempotent = ['get', 'head', 'options'].includes(method);
-    const isTransient = !error.response || error.response.status === 502 || error.response.status === 504;
+    const isGatewayError = error.response?.status === 502 || error.response?.status === 504;
+    const isTimeout = error.code === 'ECONNABORTED';
+    const isTransient = isGatewayError || isTimeout;
     if (isIdempotent && isTransient) {
       const config = error.config;
       if (config) {

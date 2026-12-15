@@ -4,7 +4,7 @@ import api from '../services/api';
 import {
   Briefcase, Inbox, Clock, CheckCircle2, AlertTriangle, UserX,
   RefreshCw, PlusCircle, Search, X, ArrowUpDown, Eye, ArrowRight,
-  Activity, FileSpreadsheet, FileText, ChevronLeft, ChevronRight
+  Activity, FileSpreadsheet, FileText, ChevronLeft, ChevronRight, SlidersHorizontal
 } from 'lucide-react';
 import DepartmentActivityModal, {
   formatActivityTimestamp,
@@ -147,6 +147,25 @@ function getJobStatusInfo(job, deptKey) {
     };
   }
 
+  // Read-only status mapping for On Hold / Rework Required (never mutates backend workflow)
+  const hStatus = String(job?.handoverStatus || '').toLowerCase();
+  if (hStatus.includes('returned') || Boolean(job?.handoverReturnReason)) {
+    return {
+      bucket: 'inProgress',
+      statusKey: 'in_progress',
+      label: 'Rework Required',
+      badge: 'bg-amber-50 text-amber-800 border-amber-200',
+    };
+  }
+  if (lifecycle === 'paused' || String(job?.currentWorkflowStatus || '').toLowerCase().includes('hold')) {
+    return {
+      bucket: 'inProgress',
+      statusKey: 'in_progress',
+      label: 'On Hold',
+      badge: 'bg-purple-50 text-purple-700 border-purple-200',
+    };
+  }
+
   // Keep overdue jobs visible inside the department table with explicit Overdue status
   if (targetMs !== null && todayMs > targetMs) {
     return {
@@ -199,6 +218,13 @@ export default function DepartmentDashboard({ departmentKey }) {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [showFilters, setShowFilters] = useState(false);
+  const [projectFilter, setProjectFilter] = useState('');
+  const [customerFilter, setCustomerFilter] = useState('');
+  const [employeeFilter, setEmployeeFilter] = useState('');
+  const [startDateFilter, setStartDateFilter] = useState('');
+  const [endDateFilter, setEndDateFilter] = useState('');
+  const [reportType, setReportType] = useState('all');
   const [sortField, setSortField] = useState('createdAt');
   const [sortDir, setSortDir] = useState('desc');
   const [currentPage, setCurrentPage] = useState(1);
@@ -355,16 +381,58 @@ export default function DepartmentDashboard({ departmentKey }) {
     return counts;
   }, [uniqueJobs, meta.key]);
 
-  // Filter & Sort Jobs
-  const filteredAndSortedJobs = useMemo(() => {
+  // Dynamic Filter Options (derived from actual department records)
+  const filterOptions = useMemo(() => {
+    const projects = new Set();
+    const customers = new Set();
+    const employees = new Set();
+    uniqueJobs.forEach((j) => {
+      const p = String(j.projectName || '').trim();
+      const c = String(j.clientName || '').trim();
+      const e = String(j.responsibleEnggName || '').trim();
+      if (p) projects.add(p);
+      if (c) customers.add(c);
+      if (e) employees.add(e);
+    });
+    return {
+      projects: [...projects].sort((a, b) => a.localeCompare(b)),
+      customers: [...customers].sort((a, b) => a.localeCompare(b)),
+      employees: [...employees].sort((a, b) => a.localeCompare(b))
+    };
+  }, [uniqueJobs]);
+
+  const activeExtraFilterCount = [
+    projectFilter,
+    customerFilter,
+    employeeFilter,
+    startDateFilter,
+    endDateFilter
+  ].filter(Boolean).length;
+
+  const baseFilteredJobs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const filtered = uniqueJobs.filter((j) => {
-      if (statusFilter !== 'all' && getJobStatusInfo(j, meta.key).statusKey !== statusFilter) {
-        return false;
+    return uniqueJobs.filter((j) => {
+      if (projectFilter && String(j.projectName || '').trim() !== projectFilter) return false;
+      if (customerFilter && String(j.clientName || '').trim() !== customerFilter) return false;
+      if (employeeFilter && String(j.responsibleEnggName || '').trim() !== employeeFilter) return false;
+      if (startDateFilter || endDateFilter) {
+        const rawDate = String(j.plannedStartAt || j.createdAt || j.date || '').slice(0, 10);
+        if (startDateFilter && (!rawDate || rawDate < startDateFilter)) return false;
+        if (endDateFilter && (!rawDate || rawDate > endDateFilter)) return false;
       }
       if (!q) return true;
       return [j.jobNo, cleanJobNo(j.jobNo), j.clientName, j.projectName, j.panelName, j.responsibleEnggName]
         .some((v) => String(v || '').toLowerCase().includes(q));
+    });
+  }, [uniqueJobs, searchQuery, projectFilter, customerFilter, employeeFilter, startDateFilter, endDateFilter]);
+
+  // Filter & Sort Jobs
+  const filteredAndSortedJobs = useMemo(() => {
+    const filtered = baseFilteredJobs.filter((j) => {
+      if (statusFilter !== 'all' && getJobStatusInfo(j, meta.key).statusKey !== statusFilter) {
+        return false;
+      }
+      return true;
     });
 
     return [...filtered].sort((a, b) => {
@@ -382,7 +450,7 @@ export default function DepartmentDashboard({ departmentKey }) {
       const valB = String(b[sortField] || '').toLowerCase();
       return valA.localeCompare(valB) * dir;
     });
-  }, [uniqueJobs, searchQuery, statusFilter, sortField, sortDir, meta.key]);
+  }, [baseFilteredJobs, statusFilter, sortField, sortDir, meta.key]);
 
   const totalPages = Math.max(1, Math.ceil(filteredAndSortedJobs.length / ITEMS_PER_PAGE));
   const paginatedJobs = useMemo(() => {
@@ -419,13 +487,41 @@ export default function DepartmentDashboard({ departmentKey }) {
   };
 
   const handleExportPDF = () => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const monthIso = todayIso.slice(0, 7);
+    let reportJobs = [...filteredAndSortedJobs];
+    let reportLabel = 'Jobs Report';
+
+    if (reportType === 'daily') {
+      reportLabel = 'Daily Report';
+      reportJobs = uniqueJobs.filter((j) => String(j.createdAt || j.updatedAt || '').slice(0, 10) === todayIso);
+    } else if (reportType === 'monthly') {
+      reportLabel = 'Monthly Report';
+      reportJobs = uniqueJobs.filter((j) => String(j.createdAt || j.updatedAt || '').slice(0, 7) === monthIso);
+    } else if (reportType === 'project') {
+      reportLabel = 'Project-wise Report';
+      reportJobs.sort((a, b) => String(a.projectName || '').localeCompare(String(b.projectName || '')));
+    } else if (reportType === 'employee') {
+      reportLabel = 'Employee-wise Report';
+      reportJobs.sort((a, b) => String(a.responsibleEnggName || '').localeCompare(String(b.responsibleEnggName || '')));
+    } else if (reportType === 'pending') {
+      reportLabel = 'Pending Report';
+      reportJobs = uniqueJobs.filter((j) => getJobStatusInfo(j, meta.key).statusKey === 'pending');
+    } else if (reportType === 'overdue') {
+      reportLabel = 'Overdue Report';
+      reportJobs = uniqueJobs.filter((j) => getJobStatusInfo(j, meta.key).statusKey === 'overdue');
+    } else if (reportType === 'completed') {
+      reportLabel = 'Completion Report';
+      reportJobs = uniqueJobs.filter((j) => getJobStatusInfo(j, meta.key).statusKey === 'completed');
+    }
+
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     doc.setFontSize(16);
-    doc.text(`${meta.name} — Jobs Report`, 14, 16);
+    doc.text(`${meta.name} — ${reportLabel}`, 14, 16);
     doc.setFontSize(10);
-    doc.text(`Total Jobs: ${uniqueJobs.length} • Generated: ${new Date().toLocaleDateString('en-GB')}`, 14, 22);
+    doc.text(`Records: ${reportJobs.length} • Generated: ${new Date().toLocaleDateString('en-GB')}`, 14, 22);
 
-    const rows = filteredAndSortedJobs.map((j) => {
+    const rows = reportJobs.map((j) => {
       const status = getJobStatusInfo(j, meta.key).label;
       return [
         cleanJobNo(j.jobNo) || '—',
@@ -443,14 +539,14 @@ export default function DepartmentDashboard({ departmentKey }) {
       head: [['Job No.', 'Customer', 'Project Name', 'Panel Name', 'Engineer', 'Expected Delivery', 'Status']],
       body: rows,
       styles: { fontSize: 9, cellPadding: 3 },
-      headStyles: { fillColor: [0, 0, 170], textColor: 255 }
+      headStyles: { fillColor: [200, 16, 46], textColor: 255 }
     });
 
-    doc.save(`${meta.key}-jobs-report.pdf`);
+    doc.save(`${meta.key}-${reportType}-report.pdf`);
   };
 
   return (
-    <div className="space-y-3 pb-4">
+    <div className="space-y-4 pb-6">
       {/* 1. Simplified Department Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -482,11 +578,57 @@ export default function DepartmentDashboard({ departmentKey }) {
         </div>
       </div>
 
+      {/* 2. Ultra-Clean Minimal 4-Column KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 lg:gap-4">
+        {[
+          { key: 'all', label: 'Total Jobs', value: statusCounts.all },
+          { key: 'pending', label: 'Pending', value: statusCounts.pending },
+          {
+            key: 'in_progress',
+            label: 'In Progress',
+            value: statusCounts.in_progress,
+            sub: statusCounts.overdue > 0 ? `${statusCounts.overdue} overdue` : null
+          },
+          { key: 'completed', label: 'Completed', value: statusCounts.completed }
+        ].map(({ key, label, value, sub }) => {
+          const isActive = statusFilter === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setStatusFilter(key);
+                setCurrentPage(1);
+              }}
+              className={`text-left bg-white rounded-xl border px-5 py-4 shadow-2xs hover:shadow-sm transition-all cursor-pointer ${
+                isActive
+                  ? 'border-[#C8102E] ring-1 ring-[#C8102E]/20'
+                  : 'border-slate-200/90 hover:border-slate-300'
+              }`}
+            >
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block truncate">
+                {label}
+              </span>
+              <div className="flex items-baseline gap-2.5 mt-1.5">
+                <span className="text-2xl font-bold text-slate-900 tabular-nums leading-none">
+                  {value}
+                </span>
+                {sub && (
+                  <span className="text-[11px] font-semibold text-[#C8102E] truncate">
+                    {sub}
+                  </span>
+                )}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
       {/* 3. Main Content Grid: Department Jobs (8 cols) + Activity & Reports (4 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* Left: Department Jobs Table */}
-        <section className="xl:col-span-8 bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3 sm:p-3.5 space-y-2.5 min-w-0">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
+        <section className="xl:col-span-8 bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3.5 sm:p-4 space-y-3 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <h3 className="text-sm sm:text-base font-bold text-slate-900">{meta.tableTitle}</h3>
               <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20">
@@ -494,24 +636,8 @@ export default function DepartmentDashboard({ departmentKey }) {
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-              <select
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  setCurrentPage(1);
-                }}
-                aria-label="Filter by Job Status"
-                className="h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E]"
-              >
-                <option value="all">All ({statusCounts.all})</option>
-                <option value="pending">Pending ({statusCounts.pending})</option>
-                <option value="in_progress">In Progress ({statusCounts.in_progress})</option>
-                <option value="overdue">Overdue ({statusCounts.overdue})</option>
-                <option value="completed">Completed ({statusCounts.completed})</option>
-              </select>
-
-              <div className="relative flex-1 sm:flex-initial sm:w-60">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:flex-initial sm:w-56">
                 <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 <input
                   type="text"
@@ -536,8 +662,87 @@ export default function DepartmentDashboard({ departmentKey }) {
                   </button>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={() => setShowFilters((p) => !p)}
+                className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
+                  showFilters || activeExtraFilterCount > 0
+                    ? 'bg-rose-50 text-[#C8102E] border-[#C8102E]/30'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <SlidersHorizontal size={12} />
+                <span>Filters{activeExtraFilterCount > 0 ? ` (${activeExtraFilterCount})` : ''}</span>
+              </button>
             </div>
           </div>
+
+          {showFilters && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 p-2.5 rounded-lg bg-slate-50/80 border border-slate-200/80 text-xs">
+              <select
+                value={projectFilter}
+                onChange={(e) => { setProjectFilter(e.target.value); setCurrentPage(1); }}
+                className="h-8 px-2 rounded-md border border-slate-200 bg-white text-xs text-slate-700"
+              >
+                <option value="">All Projects</option>
+                {filterOptions.projects.map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+
+              <select
+                value={customerFilter}
+                onChange={(e) => { setCustomerFilter(e.target.value); setCurrentPage(1); }}
+                className="h-8 px-2 rounded-md border border-slate-200 bg-white text-xs text-slate-700"
+              >
+                <option value="">All Customers</option>
+                {filterOptions.customers.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+
+              <select
+                value={employeeFilter}
+                onChange={(e) => { setEmployeeFilter(e.target.value); setCurrentPage(1); }}
+                className="h-8 px-2 rounded-md border border-slate-200 bg-white text-xs text-slate-700"
+              >
+                <option value="">All Employees</option>
+                {filterOptions.employees.map((e) => <option key={e} value={e}>{e}</option>)}
+              </select>
+
+              <input
+                type="date"
+                value={startDateFilter}
+                onChange={(e) => { setStartDateFilter(e.target.value); setCurrentPage(1); }}
+                title="Start Date"
+                className="h-8 px-2 rounded-md border border-slate-200 bg-white text-xs text-slate-700"
+              />
+
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  value={endDateFilter}
+                  onChange={(e) => { setEndDateFilter(e.target.value); setCurrentPage(1); }}
+                  title="End Date"
+                  className="h-8 px-2 flex-1 min-w-0 rounded-md border border-slate-200 bg-white text-xs text-slate-700"
+                />
+                {activeExtraFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProjectFilter('');
+                      setCustomerFilter('');
+                      setEmployeeFilter('');
+                      setStartDateFilter('');
+                      setEndDateFilter('');
+                      setCurrentPage(1);
+                    }}
+                    title="Clear filters"
+                    className="h-8 px-2 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-500 cursor-pointer shrink-0"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="border border-slate-200 rounded-xl overflow-hidden min-w-0">
             {loading ? (
@@ -915,8 +1120,8 @@ export default function DepartmentDashboard({ departmentKey }) {
           )}
         </section>
 
-        {/* Right: Department-Only Activity & Reports */}
-        <aside className="xl:col-span-4 space-y-3 min-w-0">
+        {/* Right: Department-Only Activity & Reports (Admin Only) */}
+        <aside className="xl:col-span-4 space-y-4 min-w-0">
           {/* Department Activity Log */}
           <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3 space-y-2">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
@@ -1004,6 +1209,55 @@ export default function DepartmentDashboard({ departmentKey }) {
               </ul>
             )}
           </div>
+
+          {/* Department Reports & Export (Right Sidebar — Admin / Keval Only) */}
+          {showAdminInsights && (
+            <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3.5 space-y-3">
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                <div className="w-7 h-7 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
+                  <FileSpreadsheet size={14} />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900 truncate">{meta.reportsTitle}</h3>
+              </div>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Export <strong className="text-slate-700">{meta.name}</strong> department records in Excel or PDF format.
+              </p>
+              <select
+                value={reportType}
+                onChange={(e) => setReportType(e.target.value)}
+                aria-label="Report Type"
+                className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E]"
+              >
+                <option value="all">Full Department Report</option>
+                <option value="daily">Daily Report</option>
+                <option value="monthly">Monthly Report</option>
+                <option value="project">Project-wise Report</option>
+                <option value="employee">Employee-wise Report</option>
+                <option value="pending">Pending Report</option>
+                <option value="overdue">Overdue Report</option>
+                <option value="completed">Completion Report</option>
+              </select>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportExcel}
+                  disabled={exportingExcel}
+                  className="h-9 px-3 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <FileSpreadsheet size={13} />
+                  <span>{exportingExcel ? 'Exporting...' : 'Excel'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportPDF}
+                  className="h-9 px-3 rounded-lg bg-white hover:bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <FileText size={13} />
+                  <span>PDF</span>
+                </button>
+              </div>
+            </div>
+          )}
         </aside>
       </div>
 
@@ -1027,40 +1281,6 @@ export default function DepartmentDashboard({ departmentKey }) {
           isAdmin={showAdminInsights}
         />
       )}
-
-      {/* Department Reports & Export (placed after My Deadlines & Overdue Tracking for all departments) */}
-      <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
-              <FileSpreadsheet size={14} />
-            </div>
-            <h3 className="text-sm font-bold text-slate-900 truncate">{meta.reportsTitle}</h3>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Export only <strong className="text-slate-700">{meta.name}</strong> department records in Excel or PDF format.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            disabled={exportingExcel}
-            className="h-9 px-4 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
-          >
-            <FileSpreadsheet size={14} />
-            <span>{exportingExcel ? 'Exporting...' : 'Excel Export'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportPDF}
-            className="h-9 px-4 rounded-lg bg-white hover:bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <FileText size={14} />
-            <span>PDF Report</span>
-          </button>
-        </div>
-      </div>
 
       <DepartmentActivityModal
         isOpen={showActivityModal}
