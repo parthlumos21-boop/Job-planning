@@ -80,6 +80,10 @@ export default function ProjectJobPlanningView({ jobs = [], isAdmin = false, onR
                   jobs={jobs}
                   selectedJobId={activeSelectedJob?.id}
                   onSelectJob={setSelectedJob}
+                  onOpenJob={(j) => {
+                    const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || 'marketing').toLowerCase());
+                    navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
+                  }}
                   onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
                 />
               </div>

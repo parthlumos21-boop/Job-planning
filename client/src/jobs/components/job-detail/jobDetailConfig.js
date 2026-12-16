@@ -58,11 +58,6 @@ export const CORE_SPEC_GROUPS = [
       'Inspection Call Required',
       'Inspection Call date'
     ]
-  },
-  {
-    key: 'remarks',
-    title: 'Remarks',
-    fieldKeys: ['Marketing Remarks']
   }
 ];
 

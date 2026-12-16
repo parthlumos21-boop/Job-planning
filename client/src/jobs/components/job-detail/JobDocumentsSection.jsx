@@ -5,16 +5,19 @@ export default function JobDocumentsSection({
   job,
   uploadingFile,
   onFileUpload,
-  onPreviewFile
+  onPreviewFile,
+  compact = false
 }) {
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <p className="text-xs text-slate-500">
-          Commercial Purchase Orders, Single Line Diagrams (SLD), and technical specifications.
-        </p>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {!compact && (
+          <p className="text-xs text-slate-500">
+            Commercial Purchase Orders, Single Line Diagrams (SLD), and technical specifications.
+          </p>
+        )}
 
-        <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#C8102E] hover:bg-[#9E0B22] text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors shrink-0">
+        <label className={`inline-flex items-center justify-center gap-1.5 ${compact ? 'w-full px-3 py-1.5' : 'px-3.5 py-2'} bg-[#C8102E] hover:bg-[#9E0B22] text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors shrink-0`}>
           {uploadingFile ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
           <span>{uploadingFile ? 'Uploading...' : 'Upload Document'}</span>
           <input type="file" onChange={onFileUpload} className="hidden" disabled={uploadingFile} />
@@ -22,11 +25,11 @@ export default function JobDocumentsSection({
       </div>
 
       {!job.attachments || job.attachments.length === 0 ? (
-        <div className="p-8 text-center text-xs text-slate-400 border-2 border-dashed border-slate-200 rounded-xl">
-          No documents attached to this job yet. Click &quot;Upload Document&quot; to attach PO or SLD files.
+        <div className={`${compact ? 'p-4' : 'p-8'} text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg`}>
+          No documents attached yet.
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className={compact ? 'space-y-2' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3'}>
           {job.attachments.map((file, i) => (
             <div
               key={i}

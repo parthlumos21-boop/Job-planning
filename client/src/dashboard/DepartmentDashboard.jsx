@@ -1,31 +1,27 @@
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import {
-  Briefcase, Inbox, Clock, CheckCircle2, AlertTriangle, UserX,
   RefreshCw, PlusCircle, Search, X, ArrowUpDown, Eye, ArrowRight,
-  Activity, FileSpreadsheet, FileText, ChevronLeft, ChevronRight, SlidersHorizontal
+  FileSpreadsheet, FileText, ChevronLeft, ChevronRight, CalendarRange, ChevronDown, Download,
+  Table as TableIcon, PieChart as PieChartIcon, GanttChartSquare
 } from 'lucide-react';
 import DepartmentActivityModal, {
   formatActivityTimestamp,
-  formatLoggedDuration,
   formatRelativeTime,
   matchesDepartmentActivity,
   formatActivitySummary
 } from './components/DepartmentActivityModal';
+import { MiniDonut } from './components/DeptStatusDonutRow';
+import DeptProjectCardsGrid from './components/DeptProjectCardsGrid';
+import JobGanttTimeline from '../components/timeline/JobGanttTimeline';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
   cleanJobNo,
-  DEFAULT_MARKETING_REQUIRED_FIELDS,
-  extractMarketingFieldValue,
-  getMissingMarketingFields
 } from '../config/marketingFormConfig';
 import { useAuth } from '../context/AuthContext';
 import { isAdminUser, isKevalUser } from '../config/authUtils';
-import { normalizeDepartment } from './LiveActivityDashboard';
-import OverdueMonitoringSection from './components/OverdueMonitoringSection';
-import ProjectJobStatusMonitor from './components/ProjectJobStatusMonitor';
 import { formatDateDMY } from '../utils/dateFormat';
 
 export const DEPARTMENT_DASHBOARD_META = {
@@ -34,54 +30,54 @@ export const DEPARTMENT_DASHBOARD_META = {
     name: 'Marketing',
     title: 'Marketing Dashboard',
     tableTitle: 'Marketing Jobs',
-    activityTitle: 'Marketing Activity',
+    activityTitle: 'Marketing Activity Log',
     reportsTitle: 'Marketing Reports & Export',
-    kpiLabels: ['Total Jobs', 'Incoming Jobs', 'In Progress', 'Completed Jobs', 'Overdue Jobs', 'Unassigned Jobs']
+    kpiLabels: ['Total Marketing Jobs', 'Not Started', 'In Progress', 'Completed']
   },
   design: {
     key: 'design',
     name: 'Electrical Design',
     title: 'Electrical Design Dashboard',
     tableTitle: 'Electrical Design Jobs',
-    activityTitle: 'Electrical Design Activity',
+    activityTitle: 'Electrical Design Activity Log',
     reportsTitle: 'Electrical Design Reports & Export',
-    kpiLabels: ['Total Jobs', 'Pending Planning', 'Drawings In Progress', 'Approved / Completed', 'Overdue Jobs', 'Unassigned Jobs']
+    kpiLabels: ['Total Electrical Design Jobs', 'Not Started', 'In Progress', 'Completed']
   },
   mechanical: {
     key: 'mechanical',
     name: 'Mechanical Design',
     title: 'Mechanical Design Dashboard',
     tableTitle: 'Mechanical Design Jobs',
-    activityTitle: 'Mechanical Design Activity',
+    activityTitle: 'Mechanical Design Activity Log',
     reportsTitle: 'Mechanical Design Reports & Export',
-    kpiLabels: ['Total Jobs', 'Pending / Incoming', 'In Progress', 'Completed Jobs', 'Overdue Jobs', 'Unassigned Jobs']
+    kpiLabels: ['Total Mechanical Design Jobs', 'Not Started', 'In Progress', 'Completed']
   },
   purchase: {
     key: 'purchase',
     name: 'Procurement',
     title: 'Procurement Dashboard',
     tableTitle: 'Procurement Jobs',
-    activityTitle: 'Procurement Activity',
+    activityTitle: 'Procurement Activity Log',
     reportsTitle: 'Procurement Reports & Export',
-    kpiLabels: ['Total Jobs', 'Pending Procurement', 'In Progress', 'Completed Jobs', 'Overdue Jobs', 'Unassigned Jobs']
+    kpiLabels: ['Total Procurement Jobs', 'Not Started', 'In Progress', 'Completed']
   },
   production: {
     key: 'production',
     name: 'Production & QC & Dispatch',
     title: 'Production & QC & Dispatch Dashboard',
     tableTitle: 'Production & QC & Dispatch Jobs',
-    activityTitle: 'Production & QC & Dispatch Activity',
+    activityTitle: 'Production & QC & Dispatch Activity Log',
     reportsTitle: 'Production & QC & Dispatch Reports & Export',
-    kpiLabels: ['Total Jobs', 'Pending Production', 'In Progress', 'Completed / QC Done', 'Overdue Jobs', 'Unassigned Jobs']
+    kpiLabels: ['Total Production & QC & Dispatch Jobs', 'Not Started', 'In Progress', 'Completed']
   },
   dispatch: {
     key: 'dispatch',
     name: 'Dispatch',
     title: 'Dispatch Dashboard',
     tableTitle: 'Dispatch Jobs',
-    activityTitle: 'Dispatch Activity',
+    activityTitle: 'Dispatch Activity Log',
     reportsTitle: 'Dispatch Reports & Export',
-    kpiLabels: ['Total Jobs', 'Ready for Dispatch', 'In Progress', 'Dispatched', 'Overdue Jobs', 'Unassigned Jobs']
+    kpiLabels: ['Total Dispatch Jobs', 'Not Started', 'In Progress', 'Completed']
   }
 };
 
@@ -95,8 +91,45 @@ export function resolveDepartmentKey(rawSlug) {
 
 const ITEMS_PER_PAGE = 10;
 
+const DATE_PRESETS = [
+  { value: 'all', label: 'All Time' },
+  { value: 'today', label: 'Today' },
+  { value: 'last7', label: 'Last 7 Days' },
+  { value: 'last30', label: 'Last 30 Days' },
+  { value: 'thisMonth', label: 'This Month' },
+  { value: 'custom', label: 'Custom Range' },
+];
+
 function formatDate(val) {
   return formatDateDMY(val, '—');
+}
+
+function toIsoDate(d) {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function getPresetDates(preset) {
+  const now = new Date();
+  const today = toIsoDate(now);
+  if (preset === 'today') return { start: today, end: today };
+  if (preset === 'last7') {
+    const s = new Date(now);
+    s.setDate(s.getDate() - 6);
+    return { start: toIsoDate(s), end: today };
+  }
+  if (preset === 'last30') {
+    const s = new Date(now);
+    s.setDate(s.getDate() - 29);
+    return { start: toIsoDate(s), end: today };
+  }
+  if (preset === 'thisMonth') {
+    const s = new Date(now.getFullYear(), now.getMonth(), 1);
+    return { start: toIsoDate(s), end: today };
+  }
+  return { start: '', end: '' };
 }
 
 function toDayUtcMs(val) {
@@ -111,6 +144,18 @@ function toDayUtcMs(val) {
   return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
+function getJobStartDate(job, deptKey) {
+  const deptSchedule = job?.schedulesByDept?.[deptKey] || job?.departmentSchedule || null;
+  return (
+    deptSchedule?.planned_start_date ||
+    job?.plannedStartAt ||
+    job?.startDate ||
+    job?.poDate ||
+    job?.createdAt ||
+    null
+  );
+}
+
 function getJobTargetDate(job, deptKey) {
   const deptSchedule = job?.schedulesByDept?.[deptKey] || job?.departmentSchedule || null;
   return (
@@ -122,6 +167,8 @@ function getJobTargetDate(job, deptKey) {
     job?.expectedEndDate ||
     job?.expectedEndAt ||
     job?.endDate ||
+    job?.stageDueDate ||
+    job?.deliveryDate ||
     job?.originalTargetDate ||
     null
   );
@@ -133,7 +180,6 @@ function getJobStatusInfo(job, deptKey) {
   const stage = String(job?.currentStage || '').toUpperCase();
 
   const targetMs = toDayUtcMs(getJobTargetDate(job, deptKey));
-  const actualMs = toDayUtcMs(job?.actualEndAt || job?.actualCompletionDate || job?.completedAt);
   const now = new Date();
   const todayMs = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
 
@@ -147,7 +193,6 @@ function getJobStatusInfo(job, deptKey) {
     };
   }
 
-  // Read-only status mapping for On Hold / Rework Required (never mutates backend workflow)
   const hStatus = String(job?.handoverStatus || '').toLowerCase();
   if (hStatus.includes('returned') || Boolean(job?.handoverReturnReason)) {
     return {
@@ -166,7 +211,6 @@ function getJobStatusInfo(job, deptKey) {
     };
   }
 
-  // Keep overdue jobs visible inside the department table with explicit Overdue status
   if (targetMs !== null && todayMs > targetMs) {
     return {
       bucket: 'inProgress',
@@ -181,8 +225,7 @@ function getJobStatusInfo(job, deptKey) {
     stage === 'PLANNING_ACTIVE' ||
     stage === 'PLANNING_ASSIGNED' ||
     stage === 'RELEASED' ||
-    stage === 'NEEDS_CLARIFICATION' ||
-    String(job?.handoverStatus || '').toLowerCase().includes('returned')
+    stage === 'NEEDS_CLARIFICATION'
   ) {
     return {
       bucket: 'inProgress',
@@ -195,9 +238,77 @@ function getJobStatusInfo(job, deptKey) {
   return {
     bucket: 'incoming',
     statusKey: 'pending',
-    label: 'Pending',
+    label: 'Not Started',
     badge: 'bg-slate-100 text-slate-700 border-slate-300',
   };
+}
+
+function getJobProgressPct(job, deptKey) {
+  const explicit = Number(job?.progress ?? job?.completionPercentage ?? job?.departmentProgress?.[deptKey]);
+  if (Number.isFinite(explicit) && explicit >= 0 && explicit <= 100 && (job?.progress !== undefined || job?.completionPercentage !== undefined || job?.departmentProgress?.[deptKey] !== undefined)) {
+    return Math.round(explicit);
+  }
+
+  const info = getJobStatusInfo(job, deptKey);
+  if (info.bucket === 'completed') return 100;
+
+  const deptStatusObj = job?.departmentStatus;
+  if (deptStatusObj && typeof deptStatusObj === 'object') {
+    const vals = Object.values(deptStatusObj).map((v) => String(v || '').toLowerCase());
+    if (vals.length > 0) {
+      const doneCount = vals.filter((v) => v === 'completed' || v === 'done' || v === 'dispatched').length;
+      const activeCount = vals.filter((v) => v === 'in_progress').length;
+      if (doneCount > 0 || activeCount > 0) {
+        return Math.min(95, Math.round(((doneCount + activeCount * 0.5) / vals.length) * 100));
+      }
+    }
+  }
+
+  if (info.bucket === 'inProgress') return 50;
+  return 0;
+}
+
+function isJobHandedOver(job, deptKey) {
+  const summary = job?.handoverSummary;
+  if (!summary) return false;
+  if (summary.completedByDepartment?.[deptKey]) return true;
+  if (summary.hasHandover && !deptKey) return true;
+  if (summary.hasHandover && summary.latestHandover?.fromDepartment?.toLowerCase?.() === deptKey) return true;
+  const hStatus = String(job?.handoverStatus || '').toLowerCase();
+  return hStatus === 'accepted' || hStatus === 'completed' || hStatus === 'handed_over';
+}
+
+function isJobDelayed(job, deptKey) {
+  const targetMs = toDayUtcMs(getJobTargetDate(job, deptKey));
+  if (targetMs === null) return null; // unknown schedule
+  const info = getJobStatusInfo(job, deptKey);
+  if (info.bucket === 'completed') {
+    const actualMs = toDayUtcMs(job?.actualEndAt || job?.actualCompletionDate || job?.completedAt);
+    if (actualMs === null) return false;
+    return actualMs > targetMs;
+  }
+  const now = new Date();
+  const todayMs = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return todayMs > targetMs;
+}
+
+function getDeadlineStatusStyle(status) {
+  const s = String(status || '').toLowerCase();
+  if (s.includes('overdue') || s.includes('late')) {
+    return { label: status || 'Overdue', badge: 'bg-red-50 text-[#C8102E] border-red-200' };
+  }
+  if (s.includes('today')) {
+    return { label: status || 'Due Today', badge: 'bg-amber-50 text-amber-700 border-amber-200' };
+  }
+  if (s.includes('completed')) {
+    return { label: status || 'Completed', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  }
+  return { label: 'On Track', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+}
+
+function getActivityEmployeeName(act) {
+  const nv = act?.newValue && typeof act.newValue === 'object' ? act.newValue : {};
+  return String(nv.senderName || act?.performedBy || act?.performed_by || act?.updated_by || 'System').trim();
 }
 
 export default function DepartmentDashboard({ departmentKey }) {
@@ -208,26 +319,52 @@ export default function DepartmentDashboard({ departmentKey }) {
 
   const [jobs, setJobs] = useState([]);
   const [activities, setActivities] = useState([]);
-  const [marketingRequiredFields, setMarketingRequiredFields] = useState(DEFAULT_MARKETING_REQUIRED_FIELDS);
+  const [overdueItems, setOverdueItems] = useState([]);
+  const [ganttJobs, setGanttJobs] = useState([]);
+  const [overdueLoading, setOverdueLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [activitiesLoading, setActivitiesLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState('');
   const [exportingExcel, setExportingExcel] = useState(false);
   const [showActivityModal, setShowActivityModal] = useState(false);
+  const [showReportsMenu, setShowReportsMenu] = useState(false);
+  const reportsRef = useRef(null);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [showFilters, setShowFilters] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pending' | 'in_progress_bucket' | 'in_progress' | 'overdue' | 'completed'
   const [projectFilter, setProjectFilter] = useState('');
   const [customerFilter, setCustomerFilter] = useState('');
-  const [employeeFilter, setEmployeeFilter] = useState('');
+  const [datePreset, setDatePreset] = useState('all');
   const [startDateFilter, setStartDateFilter] = useState('');
   const [endDateFilter, setEndDateFilter] = useState('');
   const [reportType, setReportType] = useState('all');
   const [sortField, setSortField] = useState('createdAt');
   const [sortDir, setSortDir] = useState('desc');
   const [currentPage, setCurrentPage] = useState(1);
+  const [jobsViewMode, setJobsViewMode] = useState('table'); // 'table' | 'chart' | 'timeline'
+
+  // Close Reports popover on outside click
+  useEffect(() => {
+    if (!showReportsMenu) return;
+    const onDocClick = (e) => {
+      if (reportsRef.current && !reportsRef.current.contains(e.target)) {
+        setShowReportsMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [showReportsMenu]);
+
+  const handleDatePresetChange = (preset) => {
+    setDatePreset(preset);
+    if (preset !== 'custom') {
+      const { start, end } = getPresetDates(preset);
+      setStartDateFilter(start);
+      setEndDateFilter(end);
+    }
+    setCurrentPage(1);
+  };
 
   const fetchDepartmentData = useCallback(async ({ signal, silent = false } = {}) => {
     if (!silent) setFetchError('');
@@ -262,20 +399,24 @@ export default function DepartmentDashboard({ departmentKey }) {
         if (!signal?.aborted) setActivitiesLoading(false);
       });
 
-    const reqFieldsPromise = meta.key === 'marketing'
-      ? api
-          .get('/departments/marketing/required-fields', { signal })
-          .then((res) => {
-            if (signal?.aborted) return;
-            const dynamicFields = res.data?.fields;
-            if (Array.isArray(dynamicFields) && dynamicFields.length > 0) {
-              setMarketingRequiredFields(dynamicFields);
-            }
-          })
-          .catch(() => {})
-      : Promise.resolve();
+    const overduePromise = api
+      .get('/analytics/overdue-summary', { params: { department: meta.key }, signal })
+      .then((res) => {
+        if (signal?.aborted) return;
+        setOverdueItems(Array.isArray(res.data?.items) ? res.data.items : []);
+        setGanttJobs(Array.isArray(res.data?.ganttJobs) ? res.data.ganttJobs : []);
+      })
+      .catch(() => {
+        if (!signal?.aborted) {
+          setOverdueItems([]);
+          setGanttJobs([]);
+        }
+      })
+      .finally(() => {
+        if (!signal?.aborted) setOverdueLoading(false);
+      });
 
-    await Promise.allSettled([jobsPromise, actPromise, reqFieldsPromise]);
+    await Promise.allSettled([jobsPromise, actPromise, overduePromise]);
     if (!signal?.aborted) {
       setRefreshing(false);
     }
@@ -287,8 +428,10 @@ export default function DepartmentDashboard({ departmentKey }) {
 
     setLoading(true);
     setActivitiesLoading(true);
+    setOverdueLoading(true);
     setCurrentPage(1);
     setSearchQuery('');
+    setStatusFilter('all');
     fetchDepartmentData({ signal: controller.signal });
 
     let eventSource = null;
@@ -324,99 +467,29 @@ export default function DepartmentDashboard({ departmentKey }) {
     });
   }, [jobs]);
 
-  // 6 Department-Specific KPIs (mutually exclusive buckets, zero hardcoding)
-  const kpiValues = useMemo(() => {
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-
-    let incoming = 0;
-    let inProgress = 0;
-    let completed = 0;
-    let overdue = 0;
-    let unassigned = 0;
-
-    uniqueJobs.forEach((job) => {
-      const { bucket } = getJobStatusInfo(job, meta.key);
-      if (bucket === 'completed') completed += 1;
-      else if (bucket === 'inProgress') inProgress += 1;
-      else incoming += 1;
-
-      if (bucket !== 'completed') {
-        const dueRaw = job.stageDueDate || job.plannedEndAt || job.deliveryDate;
-        if (dueRaw) {
-          const d = new Date(dueRaw);
-          if (!isNaN(d.getTime()) && d.getTime() < todayStart) {
-            overdue += 1;
-          }
-        }
-
-        const deptEngs = job.engineers?.[meta.key];
-        const hasDeptEng = Array.isArray(deptEngs) ? deptEngs.filter(Boolean).length > 0 : Boolean(deptEngs);
-        if (!hasDeptEng && !job.planningOwnerName && !job.responsibleEnggName) {
-          unassigned += 1;
-        }
-      }
-    });
-
-    return [uniqueJobs.length, incoming, inProgress, completed, overdue, unassigned];
-  }, [uniqueJobs, meta.key]);
-
-  const kpiCards = useMemo(() => {
-    const icons = [Briefcase, Inbox, Clock, CheckCircle2, AlertTriangle, UserX];
-    return meta.kpiLabels.map((label, idx) => ({
-      label,
-      value: kpiValues[idx] ?? 0,
-      Icon: icons[idx],
-      isAlert: idx === 4 && (kpiValues[idx] ?? 0) > 0
-    }));
-  }, [meta.kpiLabels, kpiValues]);
-
-  // Accurate status counts across unique jobs in this department
-  const statusCounts = useMemo(() => {
-    const counts = { all: uniqueJobs.length, pending: 0, in_progress: 0, overdue: 0, completed: 0 };
-    uniqueJobs.forEach((job) => {
-      const { statusKey } = getJobStatusInfo(job, meta.key);
-      if (counts[statusKey] !== undefined) counts[statusKey] += 1;
-    });
-    return counts;
-  }, [uniqueJobs, meta.key]);
-
-  // Dynamic Filter Options (derived from actual department records)
+  // Dynamic Filter Options
   const filterOptions = useMemo(() => {
     const projects = new Set();
     const customers = new Set();
-    const employees = new Set();
     uniqueJobs.forEach((j) => {
       const p = String(j.projectName || '').trim();
       const c = String(j.clientName || '').trim();
-      const e = String(j.responsibleEnggName || '').trim();
       if (p) projects.add(p);
       if (c) customers.add(c);
-      if (e) employees.add(e);
     });
     return {
       projects: [...projects].sort((a, b) => a.localeCompare(b)),
       customers: [...customers].sort((a, b) => a.localeCompare(b)),
-      employees: [...employees].sort((a, b) => a.localeCompare(b))
     };
   }, [uniqueJobs]);
-
-  const activeExtraFilterCount = [
-    projectFilter,
-    customerFilter,
-    employeeFilter,
-    startDateFilter,
-    endDateFilter
-  ].filter(Boolean).length;
 
   const baseFilteredJobs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return uniqueJobs.filter((j) => {
       if (projectFilter && String(j.projectName || '').trim() !== projectFilter) return false;
       if (customerFilter && String(j.clientName || '').trim() !== customerFilter) return false;
-      if (employeeFilter && String(j.responsibleEnggName || '').trim() !== employeeFilter) return false;
       if (startDateFilter || endDateFilter) {
-        const rawDate = String(j.plannedStartAt || j.createdAt || j.date || '').slice(0, 10);
+        const rawDate = String(getJobStartDate(j, meta.key) || j.createdAt || '').slice(0, 10);
         if (startDateFilter && (!rawDate || rawDate < startDateFilter)) return false;
         if (endDateFilter && (!rawDate || rawDate > endDateFilter)) return false;
       }
@@ -424,15 +497,51 @@ export default function DepartmentDashboard({ departmentKey }) {
       return [j.jobNo, cleanJobNo(j.jobNo), j.clientName, j.projectName, j.panelName, j.responsibleEnggName]
         .some((v) => String(v || '').toLowerCase().includes(q));
     });
-  }, [uniqueJobs, searchQuery, projectFilter, customerFilter, employeeFilter, startDateFilter, endDateFilter]);
+  }, [uniqueJobs, searchQuery, projectFilter, customerFilter, startDateFilter, endDateFilter, meta.key]);
 
-  // Filter & Sort Jobs
+  // Bucketed metrics computed strictly from real filtered jobs
+  const metrics = useMemo(() => {
+    let notStarted = 0;
+    let inProgress = 0;
+    let completed = 0;
+    let overdue = 0;
+    let handedOver = 0;
+    let onTime = 0;
+    let delayed = 0;
+
+    baseFilteredJobs.forEach((job) => {
+      const info = getJobStatusInfo(job, meta.key);
+      if (info.bucket === 'completed') completed += 1;
+      else if (info.bucket === 'inProgress') inProgress += 1;
+      else notStarted += 1;
+
+      if (info.statusKey === 'overdue') overdue += 1;
+      if (isJobHandedOver(job, meta.key)) handedOver += 1;
+
+      const delayedFlag = isJobDelayed(job, meta.key);
+      if (delayedFlag === true) delayed += 1;
+      else if (delayedFlag === false) onTime += 1;
+    });
+
+    return {
+      total: baseFilteredJobs.length,
+      notStarted,
+      inProgress,
+      completed,
+      overdue,
+      handedOver,
+      onTime,
+      delayed,
+    };
+  }, [baseFilteredJobs, meta.key]);
+
+  // Filter & Sort Jobs for table
   const filteredAndSortedJobs = useMemo(() => {
     const filtered = baseFilteredJobs.filter((j) => {
-      if (statusFilter !== 'all' && getJobStatusInfo(j, meta.key).statusKey !== statusFilter) {
-        return false;
-      }
-      return true;
+      if (statusFilter === 'all') return true;
+      const info = getJobStatusInfo(j, meta.key);
+      if (statusFilter === 'in_progress_bucket') return info.bucket === 'inProgress';
+      return info.statusKey === statusFilter;
     });
 
     return [...filtered].sort((a, b) => {
@@ -458,6 +567,112 @@ export default function DepartmentDashboard({ departmentKey }) {
     return filteredAndSortedJobs.slice(start, start + ITEMS_PER_PAGE);
   }, [filteredAndSortedJobs, currentPage]);
 
+  // 4-donut metrics computed dynamically for filteredAndSortedJobs (Chart mode inside {Dept} Jobs)
+  const filteredJobDonuts = useMemo(() => {
+    const list = filteredAndSortedJobs;
+    const total = list.length;
+    let notStarted = 0;
+    let inProgress = 0;
+    let completed = 0;
+    let handedOver = 0;
+    let onTime = 0;
+    let delayed = 0;
+
+    list.forEach((job) => {
+      const info = getJobStatusInfo(job, meta.key);
+      if (info.bucket === 'completed') completed += 1;
+      else if (info.bucket === 'inProgress') inProgress += 1;
+      else notStarted += 1;
+
+      if (isJobHandedOver(job, meta.key)) handedOver += 1;
+      const delayedFlag = isJobDelayed(job, meta.key);
+      if (delayedFlag === true) delayed += 1;
+      else if (delayedFlag === false) onTime += 1;
+    });
+
+    const completionPct = total > 0 ? Math.round((completed / total) * 100) : 0;
+    const handoverPending = Math.max(0, total - handedOver);
+    const handoverPct = total > 0 ? Math.round((handedOver / total) * 100) : 0;
+    const trackedTotal = onTime + delayed;
+    const onTimePct = trackedTotal > 0 ? Math.round((onTime / trackedTotal) * 100) : 0;
+
+    return [
+      {
+        key: 'dept-status',
+        title: `${meta.name} Status`,
+        centerValue: total,
+        centerSub: 'Total',
+        data: [
+          { name: 'In Progress', value: inProgress, color: '#3B82F6' },
+          { name: 'Not Started', value: notStarted, color: '#94A3B8' },
+          { name: 'Completed', value: completed, color: '#10B981' },
+        ],
+        legend: [
+          { label: 'In Progress', value: inProgress, color: '#3B82F6' },
+          { label: 'Not Started', value: notStarted, color: '#94A3B8' },
+          { label: 'Completed', value: completed, color: '#10B981' },
+        ],
+      },
+      {
+        key: 'completion',
+        title: 'Completion Status',
+        centerValue: `${completionPct}%`,
+        centerSub: 'Done',
+        data: [
+          { name: 'Completed', value: completed, color: '#10B981' },
+          { name: 'Pending', value: Math.max(0, total - completed), color: '#E2E8F0' },
+        ],
+        legend: [
+          { label: 'Completed', value: completed, color: '#10B981' },
+          { label: 'Pending', value: Math.max(0, total - completed), color: '#CBD5E1' },
+        ],
+      },
+      {
+        key: 'handover',
+        title: 'Handover Status',
+        centerValue: `${handoverPct}%`,
+        centerSub: 'Handed Over',
+        data: [
+          { name: 'Handed Over', value: handedOver, color: '#10B981' },
+          { name: 'Pending', value: handoverPending, color: '#F59E0B' },
+        ],
+        legend: [
+          { label: 'Handed Over', value: handedOver, color: '#10B981' },
+          { label: 'Pending', value: handoverPending, color: '#F59E0B' },
+        ],
+      },
+      {
+        key: 'ontime',
+        title: 'On Time vs Delayed',
+        centerValue: `${onTimePct}%`,
+        centerSub: 'On Time',
+        data: [
+          { name: 'On Time', value: onTime, color: '#10B981' },
+          { name: 'Delayed', value: delayed, color: '#C8102E' },
+        ],
+        legend: [
+          { label: 'On Time', value: onTime, color: '#10B981' },
+          { label: 'Delayed', value: delayed, color: '#C8102E' },
+        ],
+      },
+    ];
+  }, [filteredAndSortedJobs, meta.key, meta.name]);
+
+  const hasActiveFilters = Boolean(
+    searchQuery || projectFilter || customerFilter || statusFilter !== 'all' || startDateFilter || endDateFilter
+  );
+
+  const clearAllFilters = () => {
+    setSearchQuery('');
+    setProjectFilter('');
+    setCustomerFilter('');
+    setStatusFilter('all');
+    setDatePreset('all');
+    setStartDateFilter('');
+    setEndDateFilter('');
+    setCurrentPage(1);
+  };
+
   const handleSort = (field) => {
     if (sortField === field) {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
@@ -466,6 +681,9 @@ export default function DepartmentDashboard({ departmentKey }) {
       setSortDir('asc');
     }
   };
+
+  const getStatusForCard = useCallback((job) => getJobStatusInfo(job, meta.key), [meta.key]);
+  const getProgressForCard = useCallback((job) => getJobProgressPct(job, meta.key), [meta.key]);
 
   const handleExportExcel = async () => {
     try {
@@ -479,6 +697,7 @@ export default function DepartmentDashboard({ departmentKey }) {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
+      setShowReportsMenu(false);
     } catch {
       alert('Failed to export Excel report.');
     } finally {
@@ -505,7 +724,7 @@ export default function DepartmentDashboard({ departmentKey }) {
       reportLabel = 'Employee-wise Report';
       reportJobs.sort((a, b) => String(a.responsibleEnggName || '').localeCompare(String(b.responsibleEnggName || '')));
     } else if (reportType === 'pending') {
-      reportLabel = 'Pending Report';
+      reportLabel = 'Not Started Report';
       reportJobs = uniqueJobs.filter((j) => getJobStatusInfo(j, meta.key).statusKey === 'pending');
     } else if (reportType === 'overdue') {
       reportLabel = 'Overdue Report';
@@ -521,33 +740,62 @@ export default function DepartmentDashboard({ departmentKey }) {
     doc.setFontSize(10);
     doc.text(`Records: ${reportJobs.length} • Generated: ${new Date().toLocaleDateString('en-GB')}`, 14, 22);
 
-    const rows = reportJobs.map((j) => {
-      const status = getJobStatusInfo(j, meta.key).label;
-      return [
-        cleanJobNo(j.jobNo) || '—',
-        j.clientName || '—',
-        j.projectName || '—',
-        j.panelName || '—',
-        j.responsibleEnggName || 'Unassigned',
-        formatDate(j.stageDueDate || j.plannedEndAt || j.deliveryDate),
-        status
-      ];
-    });
+    const rows = reportJobs.map((j) => [
+      cleanJobNo(j.jobNo) || '—',
+      j.clientName || '—',
+      j.projectName || '—',
+      j.panelName || '—',
+      j.responsibleEnggName || 'Unassigned',
+      formatDate(getJobTargetDate(j, meta.key)),
+      `${getJobProgressPct(j, meta.key)}%`,
+      getJobStatusInfo(j, meta.key).label
+    ]);
 
     autoTable(doc, {
       startY: 28,
-      head: [['Job No.', 'Customer', 'Project Name', 'Panel Name', 'Engineer', 'Expected Delivery', 'Status']],
+      head: [['Job No.', 'Customer', 'Project Name', 'Panel Name', 'Assigned To', 'Planned End', 'Progress', 'Status']],
       body: rows,
       styles: { fontSize: 9, cellPadding: 3 },
       headStyles: { fillColor: [200, 16, 46], textColor: 255 }
     });
 
     doc.save(`${meta.key}-${reportType}-report.pdf`);
+    setShowReportsMenu(false);
   };
+
+  // Top 6 overdue / deadline rows for Row 3 Right
+  const delayReasonByJob = useMemo(() => {
+    const map = {};
+    overdueItems.forEach((it) => {
+      const reason = [it.latestDelayReason, it.latestRemarks]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean)
+        .join(' — ');
+      if (!reason) return;
+      if (it.jobId) map[String(it.jobId)] = reason;
+      const jNo = cleanJobNo(it.jobNo);
+      if (jNo) map[`no:${jNo.toLowerCase()}`] = reason;
+    });
+    return map;
+  }, [overdueItems]);
+
+  const deadlinePreview = useMemo(() => {
+    const rank = (s) => {
+      const low = String(s || '').toLowerCase();
+      if (low.includes('overdue')) return 0;
+      if (low.includes('today')) return 1;
+      if (low.includes('time')) return 2;
+      if (low.includes('late')) return 3;
+      return 4;
+    };
+    return [...overdueItems]
+      .sort((a, b) => rank(a.overdueStatus) - rank(b.overdueStatus) || Number(b.overdueDays || 0) - Number(a.overdueDays || 0))
+      .slice(0, 6);
+  }, [overdueItems]);
 
   return (
     <div className="space-y-4 pb-6">
-      {/* 1. Simplified Department Header */}
+      {/* Top Department Header + Date Range + Admin Reports */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="w-1.5 h-6 rounded-full bg-[#C8102E] shrink-0" />
@@ -557,14 +805,104 @@ export default function DepartmentDashboard({ departmentKey }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Compact Date Range Selector */}
+          <div className="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 h-[34px] text-xs">
+            <CalendarRange size={13} className="text-[#C8102E] shrink-0" />
+            <select
+              value={datePreset}
+              onChange={(e) => handleDatePresetChange(e.target.value)}
+              aria-label="Date Range"
+              className="bg-transparent text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer pr-1"
+            >
+              {DATE_PRESETS.map((p) => (
+                <option key={p.value} value={p.value}>{p.label}</option>
+              ))}
+            </select>
+          </div>
+
+          {datePreset === 'custom' && (
+            <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2 h-[34px] text-xs">
+              <input
+                type="date"
+                value={startDateFilter}
+                onChange={(e) => { setStartDateFilter(e.target.value); setCurrentPage(1); }}
+                aria-label="Start Date"
+                className="text-[11px] text-slate-700 focus:outline-none"
+              />
+              <span className="text-slate-400">–</span>
+              <input
+                type="date"
+                value={endDateFilter}
+                onChange={(e) => { setEndDateFilter(e.target.value); setCurrentPage(1); }}
+                aria-label="End Date"
+                className="text-[11px] text-slate-700 focus:outline-none"
+              />
+            </div>
+          )}
+
+          {/* Compact Admin/Keval Reports & Export Popover */}
+          {showAdminInsights && (
+            <div className="relative" ref={reportsRef}>
+              <button
+                type="button"
+                onClick={() => setShowReportsMenu((prev) => !prev)}
+                className="h-[34px] px-3 rounded-lg flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer"
+              >
+                <Download size={13} className="text-[#C8102E]" />
+                <span>Reports</span>
+                <ChevronDown size={12} className="text-slate-400" />
+              </button>
+
+              {showReportsMenu && (
+                <div className="absolute right-0 mt-1.5 w-64 bg-white rounded-xl border border-slate-200 shadow-lg p-3 space-y-2.5 z-40">
+                  <p className="text-xs font-bold text-slate-900 truncate">{meta.reportsTitle}</p>
+                  <select
+                    value={reportType}
+                    onChange={(e) => setReportType(e.target.value)}
+                    aria-label="Report Type"
+                    className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E]"
+                  >
+                    <option value="all">Full Department Report</option>
+                    <option value="daily">Daily Report</option>
+                    <option value="monthly">Monthly Report</option>
+                    <option value="project">Project-wise Report</option>
+                    <option value="employee">Employee-wise Report</option>
+                    <option value="pending">Not Started Report</option>
+                    <option value="overdue">Overdue Report</option>
+                    <option value="completed">Completion Report</option>
+                  </select>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleExportExcel}
+                      disabled={exportingExcel}
+                      className="h-8 px-2.5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      <FileSpreadsheet size={13} />
+                      <span>{exportingExcel ? 'Exporting...' : 'Excel'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportPDF}
+                      className="h-8 px-2.5 rounded-lg bg-white hover:bg-red-50 text-[#C8102E] border border-[#C8102E]/25 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <FileText size={13} />
+                      <span>PDF</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
-            onClick={fetchDepartmentData}
+            onClick={() => fetchDepartmentData()}
             disabled={refreshing}
             className="h-[34px] px-3 rounded-lg flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-60"
           >
             <RefreshCw size={13} className={refreshing ? 'animate-spin text-[#C8102E]' : 'text-slate-500'} />
-            <span>Refresh</span>
+            <span className="hidden sm:inline">Refresh</span>
           </button>
 
           <button
@@ -578,70 +916,52 @@ export default function DepartmentDashboard({ departmentKey }) {
         </div>
       </div>
 
-      {/* 2. Ultra-Clean Minimal 4-Column KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 lg:gap-4">
-        {[
-          { key: 'all', label: 'Total Jobs', value: statusCounts.all },
-          { key: 'pending', label: 'Pending', value: statusCounts.pending },
-          {
-            key: 'in_progress',
-            label: 'In Progress',
-            value: statusCounts.in_progress,
-            sub: statusCounts.overdue > 0 ? `${statusCounts.overdue} overdue` : null
-          },
-          { key: 'completed', label: 'Completed', value: statusCounts.completed }
-        ].map(({ key, label, value, sub }) => {
-          const isActive = statusFilter === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => {
-                setStatusFilter(key);
-                setCurrentPage(1);
-              }}
-              className={`text-left bg-white rounded-xl border px-5 py-4 shadow-2xs hover:shadow-sm transition-all cursor-pointer ${
-                isActive
-                  ? 'border-[#C8102E] ring-1 ring-[#C8102E]/20'
-                  : 'border-slate-200/90 hover:border-slate-300'
-              }`}
-            >
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block truncate">
-                {label}
-              </span>
-              <div className="flex items-baseline gap-2.5 mt-1.5">
-                <span className="text-2xl font-bold text-slate-900 tabular-nums leading-none">
-                  {value}
-                </span>
-                {sub && (
-                  <span className="text-[11px] font-semibold text-[#C8102E] truncate">
-                    {sub}
-                  </span>
-                )}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* 3. Main Content Grid: Department Jobs (8 cols) + Activity & Reports (4 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        {/* Left: Department Jobs Table */}
-        <section className="xl:col-span-8 bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3.5 sm:p-4 space-y-3 min-w-0">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm sm:text-base font-bold text-slate-900">{meta.tableTitle}</h3>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20">
+      {/* ROW 2 — 8/4 Split Grid: Jobs Table + Red-Dot Activity Timeline */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+        {/* Left (xl:col-span-8): Department Jobs */}
+        <section className="xl:col-span-8 bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0">
+          {/* Solid #C8102E Header Bar */}
+          <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <h3 className="text-sm font-bold text-white truncate">{meta.name} Status Monitoring</h3>
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white/20 text-white shrink-0">
                 {filteredAndSortedJobs.length}
               </span>
             </div>
+            <div className="inline-flex items-center bg-white/15 rounded-lg p-0.5 shrink-0">
+              {[
+                { key: 'table', label: 'Table', Icon: TableIcon },
+                { key: 'chart', label: 'Chart', Icon: PieChartIcon },
+                { key: 'timeline', label: 'Timeline', Icon: GanttChartSquare },
+              ].map(({ key, label, Icon }) => {
+                const isActive = jobsViewMode === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setJobsViewMode(key)}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-white text-[#C8102E] shadow-2xs'
+                        : 'text-white/90 hover:text-white'
+                    }`}
+                  >
+                    <Icon size={12} />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <div className="relative flex-1 sm:flex-initial sm:w-56">
-                <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <div className="p-3.5 space-y-3 flex-1 flex flex-col min-w-0">
+            {/* Single-Row Inline Filter Bar */}
+            <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
+              <div className="relative flex-1 min-w-[160px]">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 <input
                   type="text"
-                  placeholder={`Search ${meta.name.toLowerCase()} jobs...`}
+                  placeholder="Search Job..."
                   value={searchQuery}
                   onChange={(e) => {
                     setSearchQuery(e.target.value);
@@ -652,10 +972,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                 {searchQuery && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setCurrentPage(1);
-                    }}
+                    onClick={() => { setSearchQuery(''); setCurrentPage(1); }}
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                   >
                     <X size={12} />
@@ -663,422 +980,273 @@ export default function DepartmentDashboard({ departmentKey }) {
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowFilters((p) => !p)}
-                className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
-                  showFilters || activeExtraFilterCount > 0
-                    ? 'bg-rose-50 text-[#C8102E] border-[#C8102E]/30'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <SlidersHorizontal size={12} />
-                <span>Filters{activeExtraFilterCount > 0 ? ` (${activeExtraFilterCount})` : ''}</span>
-              </button>
-            </div>
-          </div>
-
-          {showFilters && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 p-2.5 rounded-lg bg-slate-50/80 border border-slate-200/80 text-xs">
               <select
                 value={projectFilter}
                 onChange={(e) => { setProjectFilter(e.target.value); setCurrentPage(1); }}
-                className="h-8 px-2 rounded-md border border-slate-200 bg-white text-xs text-slate-700"
+                aria-label="Filter by Project"
+                className="h-8 px-2 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 max-w-[155px] truncate focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E]"
               >
-                <option value="">All Projects</option>
+                <option value="">Project</option>
                 {filterOptions.projects.map((p) => <option key={p} value={p}>{p}</option>)}
               </select>
 
               <select
                 value={customerFilter}
                 onChange={(e) => { setCustomerFilter(e.target.value); setCurrentPage(1); }}
-                className="h-8 px-2 rounded-md border border-slate-200 bg-white text-xs text-slate-700"
+                aria-label="Filter by Customer"
+                className="h-8 px-2 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 max-w-[155px] truncate focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E]"
               >
-                <option value="">All Customers</option>
+                <option value="">Customer</option>
                 {filterOptions.customers.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
 
               <select
-                value={employeeFilter}
-                onChange={(e) => { setEmployeeFilter(e.target.value); setCurrentPage(1); }}
-                className="h-8 px-2 rounded-md border border-slate-200 bg-white text-xs text-slate-700"
+                value={statusFilter}
+                onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
+                aria-label="Filter by Status"
+                className="h-8 px-2 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E]"
               >
-                <option value="">All Employees</option>
-                {filterOptions.employees.map((e) => <option key={e} value={e}>{e}</option>)}
+                <option value="all">Status</option>
+                <option value="pending">Not Started</option>
+                <option value="in_progress_bucket">In Progress (All Active)</option>
+                <option value="overdue">Overdue</option>
+                <option value="completed">Completed</option>
               </select>
 
-              <input
-                type="date"
-                value={startDateFilter}
-                onChange={(e) => { setStartDateFilter(e.target.value); setCurrentPage(1); }}
-                title="Start Date"
-                className="h-8 px-2 rounded-md border border-slate-200 bg-white text-xs text-slate-700"
-              />
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  title="Clear all filters"
+                  className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-500 text-xs inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <X size={12} />
+                  <span className="hidden sm:inline">Clear</span>
+                </button>
+              )}
+            </div>
 
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="date"
-                  value={endDateFilter}
-                  onChange={(e) => { setEndDateFilter(e.target.value); setCurrentPage(1); }}
-                  title="End Date"
-                  className="h-8 px-2 flex-1 min-w-0 rounded-md border border-slate-200 bg-white text-xs text-slate-700"
-                />
-                {activeExtraFilterCount > 0 && (
+            {/* Table / Cards Container */}
+            <div className="border border-slate-200 rounded-xl overflow-hidden min-w-0 flex-1">
+              {loading ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  <RefreshCw size={20} className="animate-spin text-[#C8102E] mx-auto mb-2" />
+                  Loading {meta.name} jobs...
+                </div>
+              ) : fetchError ? (
+                <div className="py-10 text-center text-xs text-rose-600 space-y-2">
+                  <p className="font-semibold">{fetchError}</p>
                   <button
                     type="button"
-                    onClick={() => {
-                      setProjectFilter('');
-                      setCustomerFilter('');
-                      setEmployeeFilter('');
-                      setStartDateFilter('');
-                      setEndDateFilter('');
-                      setCurrentPage(1);
-                    }}
-                    title="Clear filters"
-                    className="h-8 px-2 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-500 cursor-pointer shrink-0"
+                    onClick={() => { setLoading(true); fetchDepartmentData(); }}
+                    className="px-3 py-1.5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold cursor-pointer"
                   >
-                    <X size={12} />
+                    Retry
                   </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          <div className="border border-slate-200 rounded-xl overflow-hidden min-w-0">
-            {loading ? (
-              <div className="py-8 text-center text-xs text-slate-400">
-                <RefreshCw size={22} className="animate-spin text-[#C8102E] mx-auto mb-2" />
-                Loading {meta.name} jobs...
-              </div>
-            ) : fetchError ? (
-              <div className="py-8 text-center text-xs text-rose-600 space-y-2">
-                <p className="font-semibold">{fetchError}</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLoading(true);
-                    fetchDepartmentData();
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold cursor-pointer"
-                >
-                  Retry
-                </button>
-              </div>
-            ) : paginatedJobs.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-400">
-                No jobs found in {meta.name}.
-              </div>
-            ) : (
-              <>
-                {/* Phone & Tablet Card View (< lg) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 lg:hidden">
-                  {paginatedJobs.map((job) => {
-                    const status = getJobStatusInfo(job, meta.key);
-                    const due = job.stageDueDate || job.plannedEndAt || job.deliveryDate;
-                    const missingMarketing = meta.key === 'marketing'
-                      ? getMissingMarketingFields(job, marketingRequiredFields)
-                      : [];
-                    return (
-                      <div
-                        key={job.id}
-                        onClick={() => navigate(`/admin/jobs/${job.id}?department=${meta.key}`)}
-                        className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 hover:border-[#C8102E]/50 shadow-2xs transition-all cursor-pointer"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="font-mono text-sm font-bold text-[#C8102E]">
-                              {cleanJobNo(job.jobNo) || '—'}
-                            </span>
-                            <p className="text-xs font-bold text-slate-900 truncate mt-0.5" title={job.projectName}>
-                              {job.projectName || '—'}
-                            </p>
-                          </div>
-                          <div className="flex flex-col items-end gap-1 shrink-0">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${status.badge}`}>
+                </div>
+              ) : paginatedJobs.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  No jobs found in {meta.name}.
+                </div>
+              ) : jobsViewMode === 'chart' ? (
+                <div className="p-3.5 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {filteredJobDonuts.map((d) => (
+                    <MiniDonut
+                      key={d.key}
+                      title={d.title}
+                      centerValue={d.centerValue}
+                      centerSub={d.centerSub}
+                      data={d.data}
+                      legend={d.legend}
+                    />
+                  ))}
+                </div>
+              ) : jobsViewMode === 'timeline' ? (
+                (() => {
+                  const allSchedules = [];
+                  filteredAndSortedJobs.forEach((j) => {
+                    const jNo = cleanJobNo(j.jobNo);
+                    const matched = ganttJobs.find(
+                      (gj) =>
+                        gj.jobId === j.id ||
+                        (jNo && String(gj.jobNo || '').toLowerCase() === jNo.toLowerCase())
+                    );
+                    const list = Array.isArray(matched?.schedules) ? matched.schedules : [];
+                    list.forEach((s) => {
+                      allSchedules.push({
+                        ...s,
+                        job_id: s.job_id || j.id,
+                        job_no: s.job_no || jNo,
+                        project_name: s.project_name || j.projectName || j.panelName || '',
+                        assigned_user: s.assigned_user || j.assignedToName || j.responsibleEnggName || '',
+                        jobResponsibleEngg: j.responsibleEnggName || '',
+                        departmentEngineers: j.engineers || null,
+                      });
+                    });
+                  });
+                  return (
+                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                      <JobGanttTimeline
+                        schedules={allSchedules}
+                        jobTitle={`${meta.name} — All Projects`}
+                        embedded
+                        onDelaySubmitted={() => fetchDepartmentData({ silent: true })}
+                      />
+                    </div>
+                  );
+                })()
+              ) : (
+                <>
+                  {/* Phone & Tablet Card View (< lg) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 lg:hidden">
+                    {paginatedJobs.map((job) => {
+                      const status = getJobStatusInfo(job, meta.key);
+                      const pct = getJobProgressPct(job, meta.key);
+                      const barColor = status.statusKey === 'overdue'
+                        ? 'bg-[#C8102E]'
+                        : status.bucket === 'completed'
+                          ? 'bg-emerald-500'
+                          : 'bg-blue-500';
+                      return (
+                        <div
+                          key={job.id}
+                          onClick={() => navigate(`/admin/jobs/${job.id}?department=${meta.key}`)}
+                          className="rounded-xl border border-slate-200 bg-white p-3 space-y-2 hover:border-[#C8102E]/40 cursor-pointer"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="font-mono text-xs font-bold text-[#C8102E]">
+                                {cleanJobNo(job.jobNo) || '—'}
+                              </span>
+                              <p className="text-xs font-bold text-slate-900 truncate">{job.panelName || '—'}</p>
+                            </div>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${status.badge}`}>
                               {status.label}
                             </span>
-                            {meta.key === 'marketing' && (
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border max-w-full whitespace-normal break-words ${
-                                  missingMarketing.length === 0
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                    : 'bg-rose-50 text-rose-700 border-rose-200'
-                                }`}
-                                title={missingMarketing.length > 0 ? `Missing: ${missingMarketing.join(', ')}` : 'All required fields filled'}
-                              >
-                                {missingMarketing.length === 0
-                                  ? 'All Fields Ready'
-                                  : `${missingMarketing.length} Missing: ${missingMarketing.slice(0, 2).join(', ')}${missingMarketing.length > 2 ? ` +${missingMarketing.length - 2}` : ''}`}
-                              </span>
-                            )}
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600">
+                            <div className="truncate"><span className="text-slate-400">Customer: </span>{job.clientName || '—'}</div>
+                            <div className="truncate"><span className="text-slate-400">Project: </span>{job.projectName || '—'}</div>
+                            <div className="truncate"><span className="text-slate-400">Assigned: </span>{job.responsibleEnggName || 'Unassigned'}</div>
+                            <div className="truncate"><span className="text-slate-400">End: </span>{formatDate(getJobTargetDate(job, meta.key))}</div>
+                          </div>
+                          <div className="flex items-center gap-2 pt-1">
+                            <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                              <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
+                            </div>
+                            <span className="text-[10.5px] font-bold text-slate-700 tabular-nums">{pct}%</span>
                           </div>
                         </div>
+                      );
+                    })}
+                  </div>
 
-                        {meta.key === 'marketing' ? (
-                          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-2 border-t border-slate-100 text-[11px]">
-                            {marketingRequiredFields.map((fieldDef) => {
-                              const val = extractMarketingFieldValue(job, fieldDef);
-                              return (
-                                <div key={fieldDef.key} className="min-w-0">
-                                  <span className="text-slate-400 block truncate">{fieldDef.label}</span>
-                                  <span
-                                    className={`truncate block ${
-                                      val ? 'font-semibold text-slate-800' : 'font-semibold text-rose-600'
-                                    }`}
-                                    title={val || 'Missing'}
-                                  >
-                                    {val || 'Missing'}
-                                  </span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-2 border-t border-slate-100 text-[11px]">
-                            <div className="min-w-0">
-                              <span className="text-slate-400 block">Customer</span>
-                              <span className="font-semibold text-slate-800 truncate block">{job.clientName || '—'}</span>
-                            </div>
-                            <div className="min-w-0">
-                              <span className="text-slate-400 block">Panel</span>
-                              <span className="font-semibold text-slate-800 truncate block">{job.panelName || '—'}</span>
-                            </div>
-                            <div className="min-w-0">
-                              <span className="text-slate-400 block">Engineer</span>
-                              <span className="font-medium text-slate-700 truncate block">{job.responsibleEnggName || 'Unassigned'}</span>
-                            </div>
-                            <div className="min-w-0">
-                              <span className="text-slate-400 block">Expected Delivery</span>
-                              <span className="font-semibold text-slate-800 truncate block">{formatDate(due)}</span>
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              navigate(`/admin/jobs/${job.id}?department=${meta.key}`);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F8FAFC] hover:bg-red-100 text-[#C8102E] font-semibold text-[11px] border border-[#C8102E]/20 transition-colors cursor-pointer"
-                          >
-                            <Eye size={12} />
-                            <span>View</span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Desktop Table View (lg+) */}
-                <div className="hidden lg:block w-full max-w-full overflow-x-auto overflow-y-auto max-h-[420px]">
-                  {['marketing', 'design', 'mechanical', 'purchase', 'production'].includes(meta.key) ? (
-                    <table className="w-full min-w-[1040px] text-left border-collapse text-xs">
+                  {/* Desktop Compact Table View (lg+) */}
+                  <div className="hidden lg:block w-full overflow-x-auto max-h-[380px] overflow-y-auto">
+                    <table className="w-full min-w-[920px] text-left border-collapse text-xs">
                       <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
-                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10.5px]">
-                          <th className="py-2.5 px-3 w-[19%]">
-                            <button
-                              type="button"
-                              onClick={() => handleSort('jobNo')}
-                              className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800"
-                            >
-                              <span>Job &amp; Panel</span>
-                              <ArrowUpDown size={11} />
-                            </button>
-                          </th>
-                          <th className="py-2.5 px-3 w-[19%]">
-                            <button
-                              type="button"
-                              onClick={() => handleSort('clientName')}
-                              className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800"
-                            >
-                              <span>Customer &amp; Project</span>
-                              <ArrowUpDown size={11} />
-                            </button>
-                          </th>
-                          <th className="py-2.5 px-3 w-[22%]">Specs &amp; Priority</th>
-                          <th className="py-2.5 px-3 w-[18%]">Engineer &amp; Dates</th>
-                          <th className="py-2.5 px-3 w-[13%]">
-                            <button
-                              type="button"
-                              onClick={() => handleSort('jobStatus')}
-                              className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800"
-                            >
-                              <span>Job Status</span>
-                              <ArrowUpDown size={11} />
-                            </button>
-                          </th>
-                          <th className="py-2.5 px-3 w-[9%] text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {paginatedJobs.map((job) => {
-                          const status = getJobStatusInfo(job, meta.key);
-                          const missingMarketing = getMissingMarketingFields(job, marketingRequiredFields);
-                          const getVal = (fieldKey) => {
-                            const def = marketingRequiredFields.find((f) => f.key === fieldKey) || { key: fieldKey };
-                            return extractMarketingFieldValue(job, def);
-                          };
-                          const jobNo = getVal('jobNo');
-                          const panelName = getVal('panelName');
-                          const qty = getVal('qty');
-                          const clientName = getVal('clientName');
-                          const projectName = getVal('projectName');
-                          const typeOfPanel = getVal('typeOfPanel');
-                          const industry = getVal('typeOfIndustries');
-                          const complexity = getVal('complexity');
-                          const priority = getVal('priority');
-                          const engineer = getVal('responsibleEnggName');
-                          const poDate = getVal('poDate');
-                          const designDate = getVal('dataGivenToDesign');
-
-                          return (
-                            <tr key={job.id} className="hover:bg-slate-50/80 transition-colors align-top">
-                              {/* 1. Job & Panel */}
-                              <td className="py-2.5 px-3 min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-mono font-bold text-[#C8102E]">
-                                    {jobNo || '—'}
-                                  </span>
-                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${qty ? 'bg-slate-100 text-slate-700' : 'bg-rose-50 text-rose-600'}`}>
-                                    Qty: {qty || 'Missing'}
-                                  </span>
-                                </div>
-                                <p className={`text-[11px] truncate mt-0.5 ${panelName ? 'font-medium text-slate-800' : 'font-semibold text-rose-600'}`} title={panelName || 'Missing Panel Name'}>
-                                  {panelName || 'Missing Panel Name'}
-                                </p>
-                              </td>
-
-                              {/* 2. Customer & Project */}
-                              <td className="py-2.5 px-3 min-w-0">
-                                <p className={`text-[11px] truncate ${clientName ? 'font-semibold text-slate-800' : 'font-semibold text-rose-600'}`} title={clientName || 'Missing Customer'}>
-                                  {clientName || 'Missing Customer'}
-                                </p>
-                                <p className={`text-[11px] truncate mt-0.5 ${projectName ? 'text-slate-600' : 'font-semibold text-rose-600'}`} title={projectName || 'Missing Project'}>
-                                  {projectName || 'Missing Project'}
-                                </p>
-                              </td>
-
-                              {/* 3. Specs & Priority */}
-                              <td className="py-2.5 px-3 min-w-0">
-                                <p className="text-[11px] truncate text-slate-700" title={`${typeOfPanel || 'Missing'} • ${industry || 'Missing'}`}>
-                                  <span className={typeOfPanel ? 'font-medium' : 'font-semibold text-rose-600'}>
-                                    {typeOfPanel || 'No Panel Type'}
-                                  </span>
-                                  <span className="text-slate-400"> · </span>
-                                  <span className={industry ? 'text-slate-600' : 'font-semibold text-rose-600'}>
-                                    {industry || 'No Industry'}
-                                  </span>
-                                </p>
-                                <div className="flex flex-wrap items-center gap-1 mt-1">
-                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold capitalize ${complexity ? 'bg-slate-100 text-slate-700' : 'bg-rose-50 text-rose-600'}`}>
-                                    {complexity || 'No Complexity'}
-                                  </span>
-                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold capitalize ${priority ? 'bg-[#F8FAFC] text-[#C8102E]' : 'bg-rose-50 text-rose-600'}`}>
-                                    {priority || 'No Priority'}
-                                  </span>
-                                </div>
-                              </td>
-
-                              {/* 4. Engineer & Dates */}
-                              <td className="py-2.5 px-3 min-w-0">
-                                <p className={`text-[11px] truncate ${engineer ? 'font-semibold text-slate-800' : 'font-semibold text-rose-600'}`} title={engineer || 'Missing Engineer'}>
-                                  {engineer || 'Missing Engineer'}
-                                </p>
-                                <p className="text-[10px] text-slate-500 truncate mt-0.5" title={`PO: ${poDate || 'Missing'} | Design: ${designDate || 'Missing'}`}>
-                                  PO: <span className={poDate ? 'text-slate-700' : 'text-rose-600 font-semibold'}>{poDate ? formatDate(poDate) : 'Missing'}</span>
-                                </p>
-                                <p className="text-[10px] text-slate-500 truncate">
-                                  Design: <span className={designDate ? 'text-slate-700' : 'text-rose-600 font-semibold'}>{designDate ? formatDate(designDate) : 'Missing'}</span>
-                                </p>
-                              </td>
-
-                              {/* 5. Job Status */}
-                              <td className="py-2.5 px-3 min-w-0">
-                                <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border whitespace-nowrap ${status.badge}`}>
-                                  {status.label}
-                                </span>
-                              </td>
-
-                              {/* 6. Action */}
-                              <td className="py-2.5 px-3 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => navigate(`/admin/jobs/${job.id}?department=${meta.key}`)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F8FAFC] hover:bg-red-100 text-[#C8102E] font-semibold text-[11px] border border-[#C8102E]/20 transition-colors cursor-pointer"
-                                >
-                                  <Eye size={12} />
-                                  <span>View</span>
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <table className="w-full min-w-[1040px] text-left border-collapse text-xs">
-                      <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
-                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
-                          <th className="py-2.5 px-3 whitespace-nowrap">
+                        <tr className="text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                          <th className="py-2.5 px-2.5 whitespace-nowrap">
                             <button type="button" onClick={() => handleSort('jobNo')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
                               <span>Job No.</span>
-                              <ArrowUpDown size={11} />
+                              <ArrowUpDown size={10} />
                             </button>
                           </th>
-                          <th className="py-2.5 px-3 whitespace-nowrap">
+                          <th className="py-2.5 px-2.5 whitespace-nowrap">Panel Name</th>
+                          <th className="py-2.5 px-2.5 whitespace-nowrap">
                             <button type="button" onClick={() => handleSort('clientName')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
                               <span>Customer</span>
-                              <ArrowUpDown size={11} />
+                              <ArrowUpDown size={10} />
                             </button>
                           </th>
-                          <th className="py-2.5 px-3 whitespace-nowrap">Project Name</th>
-                          <th className="py-2.5 px-3 whitespace-nowrap">Panel Name</th>
-                          <th className="py-2.5 px-3 whitespace-nowrap">Engineer</th>
-                          <th className="py-2.5 px-3 whitespace-nowrap">Expected Delivery</th>
-                          <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
-                          <th className="py-2.5 px-3 text-right whitespace-nowrap">Action</th>
+                          <th className="py-2.5 px-2.5 whitespace-nowrap">Project</th>
+                          <th className="py-2.5 px-2.5 whitespace-nowrap">Assigned To</th>
+                          <th className="py-2.5 px-2.5 whitespace-nowrap">Planned Start</th>
+                          <th className="py-2.5 px-2.5 whitespace-nowrap">Planned End</th>
+                          <th className="py-2.5 px-2.5 whitespace-nowrap w-[108px]">Progress</th>
+                          <th className="py-2.5 px-2.5 whitespace-nowrap">
+                            <button type="button" onClick={() => handleSort('jobStatus')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
+                              <span>Status</span>
+                              <ArrowUpDown size={10} />
+                            </button>
+                          </th>
+                          <th className="py-2.5 px-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {paginatedJobs.map((job) => {
                           const status = getJobStatusInfo(job, meta.key);
-                          const due = job.stageDueDate || job.plannedEndAt || job.deliveryDate;
+                          const pct = getJobProgressPct(job, meta.key);
+                          const jNo = cleanJobNo(job.jobNo);
+                          const jobDelayReason =
+                            delayReasonByJob[String(job.id)] ||
+                            (jNo ? delayReasonByJob[`no:${jNo.toLowerCase()}`] : '') ||
+                            '';
+                          const barColor = status.statusKey === 'overdue'
+                            ? 'bg-[#C8102E]'
+                            : status.bucket === 'completed'
+                              ? 'bg-emerald-500'
+                              : status.bucket === 'inProgress'
+                                ? 'bg-blue-500'
+                                : 'bg-slate-300';
+
                           return (
                             <tr key={job.id} className="hover:bg-slate-50/80 transition-colors">
-                              <td className="py-2.5 px-3 font-mono font-bold text-[#C8102E] whitespace-nowrap">
+                              <td className="py-2 px-2.5 font-mono font-bold text-[#C8102E] whitespace-nowrap">
                                 {cleanJobNo(job.jobNo) || '—'}
                               </td>
-                              <td className="py-2.5 px-3 font-medium text-slate-800 max-w-[150px] truncate" title={job.clientName}>
-                                {job.clientName || '—'}
-                              </td>
-                              <td className="py-2.5 px-3 text-slate-600 max-w-[140px] truncate" title={job.projectName}>
-                                {job.projectName || '—'}
-                              </td>
-                              <td className="py-2.5 px-3 text-slate-600 max-w-[150px] truncate" title={job.panelName}>
+                              <td className="py-2 px-2.5 font-medium text-slate-800 max-w-[130px] truncate" title={job.panelName}>
                                 {job.panelName || '—'}
                               </td>
-                              <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                              <td className="py-2 px-2.5 text-slate-700 max-w-[120px] truncate" title={job.clientName}>
+                                {job.clientName || '—'}
+                              </td>
+                              <td className="py-2 px-2.5 text-slate-600 max-w-[120px] truncate" title={job.projectName}>
+                                {job.projectName || '—'}
+                              </td>
+                              <td className="py-2 px-2.5 text-slate-600 max-w-[115px] truncate" title={job.responsibleEnggName || 'Unassigned'}>
                                 {job.responsibleEnggName || 'Unassigned'}
                               </td>
-                              <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
-                                {formatDate(due)}
+                              <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap tabular-nums">
+                                {formatDate(getJobStartDate(job, meta.key))}
                               </td>
-                              <td className="py-2.5 px-3 whitespace-nowrap">
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${status.badge}`}>
+                              <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap tabular-nums">
+                                {formatDate(getJobTargetDate(job, meta.key))}
+                              </td>
+                              <td className="py-2 px-2.5 whitespace-nowrap">
+                                <div className="flex items-center gap-1.5">
+                                  <div className="w-14 h-1.5 rounded-full bg-slate-100 overflow-hidden shrink-0">
+                                    <div
+                                      className={`h-full rounded-full ${barColor}`}
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-[10.5px] font-bold text-slate-700 tabular-nums w-8">
+                                    {pct}%
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="py-2 px-2.5">
+                                <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${status.badge}`}>
                                   {status.label}
                                 </span>
+                                {jobDelayReason && (
+                                  <div
+                                    className="text-[10px] text-slate-600 max-w-[145px] truncate mt-0.5"
+                                    title={jobDelayReason}
+                                  >
+                                    {jobDelayReason}
+                                  </div>
+                                )}
                               </td>
-                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              <td className="py-2 px-2.5 text-right whitespace-nowrap">
                                 <button
                                   type="button"
                                   onClick={() => navigate(`/admin/jobs/${job.id}?department=${meta.key}`)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F8FAFC] hover:bg-red-100 text-[#C8102E] font-semibold text-[11px] border border-[#C8102E]/20 transition-colors cursor-pointer"
+                                  title="View Job Details"
+                                  className="w-7 h-7 rounded-md bg-red-50 hover:bg-[#C8102E] text-[#C8102E] hover:text-white border border-[#C8102E]/20 inline-flex items-center justify-center transition-colors cursor-pointer"
                                 >
-                                  <Eye size={12} />
-                                  <span>View</span>
+                                  <Eye size={13} />
                                 </button>
                               </td>
                             </tr>
@@ -1086,201 +1254,221 @@ export default function DepartmentDashboard({ departmentKey }) {
                         })}
                       </tbody>
                     </table>
-                  )}
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Pagination */}
+            {jobsViewMode === 'table' && totalPages > 1 && (
+              <div className="flex items-center justify-between text-xs text-slate-500 pt-0.5">
+                <span>
+                  Page <strong className="text-slate-800">{currentPage}</strong> of <strong className="text-slate-800">{totalPages}</strong>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={currentPage === 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={currentPage === totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronRight size={14} />
+                  </button>
                 </div>
-              </>
+              </div>
             )}
           </div>
-
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
-              <span>
-                Page <strong className="text-slate-800">{currentPage}</strong> of <strong className="text-slate-800">{totalPages}</strong>
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={currentPage === 1}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-                >
-                  <ChevronLeft size={14} />
-                </button>
-                <button
-                  type="button"
-                  disabled={currentPage === totalPages}
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-                >
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-          )}
         </section>
 
-        {/* Right: Department-Only Activity & Reports (Admin Only) */}
-        <aside className="xl:col-span-4 space-y-4 min-w-0">
-          {/* Department Activity Log */}
-          <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
-                  <Activity size={14} />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-slate-900 truncate">Activity Log</h3>
-                </div>
-              </div>
+        {/* Right (xl:col-span-4): Red-Dot Activity Timeline */}
+        <aside className="xl:col-span-4 bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0">
+          {/* Solid #C8102E Header Bar */}
+          <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white truncate">{meta.activityTitle}</h3>
+            <button
+              type="button"
+              onClick={() => setShowActivityModal(true)}
+              className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-white/95 hover:text-white hover:underline shrink-0 cursor-pointer"
+            >
+              <span>View All</span>
+              <ArrowRight size={13} />
+            </button>
+          </div>
 
-              <button
-                type="button"
-                onClick={() => setShowActivityModal(true)}
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C8102E] hover:underline shrink-0 cursor-pointer"
-              >
-                <span>View All</span>
-                <ArrowRight size={12} />
-              </button>
-            </div>
-
+          <div className="p-3.5 flex-1 overflow-y-auto max-h-[440px]">
             {activitiesLoading ? (
-              <div className="space-y-2 py-2">
-                {[1, 2, 3].map((i) => (
-                  <div key={i} className="h-10 rounded-lg bg-slate-100 animate-pulse" />
+              <div className="space-y-3 py-1">
+                {[1, 2, 3, 4].map((i) => (
+                  <div key={i} className="h-12 rounded-lg bg-slate-100 animate-pulse" />
                 ))}
               </div>
             ) : activities.length === 0 ? (
-              <p className="text-xs text-slate-400 py-4 text-center">
+              <p className="text-xs text-slate-400 py-10 text-center">
                 No recent {meta.name.toLowerCase()} activity.
               </p>
             ) : (
-              <ul className="divide-y divide-slate-100">
-                {activities.slice(0, 6).map((act, idx) => {
-                  const duration = formatLoggedDuration(act);
-                  const tsFormatted = formatActivityTimestamp(act.timestamp);
-                  const relTime = formatRelativeTime(act.timestamp);
+              <ol className="relative border-l-2 border-red-100 ml-2 space-y-3.5">
+                {activities.slice(0, 7).map((act, idx) => {
+                  const empName = getActivityEmployeeName(act);
+                  const ts = formatActivityTimestamp(act.timestamp);
+                  const rel = formatRelativeTime(act.timestamp);
+                  const jobNo = act.jobNo ? cleanJobNo(act.jobNo) : '';
 
                   return (
-                    <li key={act.id || idx} className="py-2 first:pt-1 last:pb-1">
+                    <li key={act.id || idx} className="ml-4 relative">
+                      <span className="absolute -left-[22px] top-1.5 w-2.5 h-2.5 rounded-full bg-[#C8102E] ring-4 ring-white" />
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            {act.jobNo && (
-                              act.jobId ? (
+                        <p className="text-xs font-bold text-slate-900 min-w-0 truncate">
+                          {empName}
+                          {jobNo && (
+                            <>
+                              <span className="text-slate-400 font-normal"> — </span>
+                              {act.jobId ? (
                                 <button
                                   type="button"
                                   onClick={() => navigate(`/admin/jobs/${act.jobId}?department=${encodeURIComponent(meta.key)}`)}
-                                  className="text-[11px] font-bold text-[#C8102E] bg-[#F8FAFC] hover:bg-[#E2E2FF] px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                                  className="font-mono font-bold text-[#C8102E] hover:underline cursor-pointer"
                                 >
-                                  {cleanJobNo(act.jobNo)}
+                                  {jobNo}
                                 </button>
                               ) : (
-                                <span className="text-[11px] font-bold text-[#C8102E] bg-[#F8FAFC] px-1.5 py-0.5 rounded">
-                                  {cleanJobNo(act.jobNo)}
-                                </span>
-                              )
-                            )}
-                            <span className="text-xs font-semibold text-slate-800 truncate">
-                              {String(act.action || 'Updated').replace(/_/g, ' ')}
-                            </span>
-                            {duration && (
-                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded-full">
-                                {duration}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                            {formatActivitySummary(act)}
-                          </p>
-                        </div>
-                        <div className="text-right shrink-0 whitespace-nowrap mt-0.5">
-                          {tsFormatted && (
-                            <div className="text-[10px] font-semibold text-slate-600">{tsFormatted}</div>
+                                <span className="font-mono font-bold text-[#C8102E]">{jobNo}</span>
+                              )}
+                            </>
                           )}
-                          {relTime && (
-                            <div className="text-[10px] text-slate-400">{relTime}</div>
-                          )}
-                        </div>
+                        </p>
+                        <span
+                          className="text-[10px] font-medium text-slate-400 whitespace-nowrap shrink-0 mt-0.5"
+                          title={ts}
+                        >
+                          {rel || ts}
+                        </span>
                       </div>
+                      <p className="text-[11px] text-slate-600 mt-0.5 leading-snug line-clamp-2">
+                        {formatActivitySummary(act)}
+                      </p>
                     </li>
                   );
                 })}
-              </ul>
+              </ol>
             )}
           </div>
-
-          {/* Department Reports & Export (Right Sidebar — Admin / Keval Only) */}
-          {showAdminInsights && (
-            <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3.5 space-y-3">
-              <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                <div className="w-7 h-7 rounded-lg bg-[#F8FAFC] text-[#C8102E] flex items-center justify-center shrink-0">
-                  <FileSpreadsheet size={14} />
-                </div>
-                <h3 className="text-sm font-bold text-slate-900 truncate">{meta.reportsTitle}</h3>
-              </div>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Export <strong className="text-slate-700">{meta.name}</strong> department records in Excel or PDF format.
-              </p>
-              <select
-                value={reportType}
-                onChange={(e) => setReportType(e.target.value)}
-                aria-label="Report Type"
-                className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E]"
-              >
-                <option value="all">Full Department Report</option>
-                <option value="daily">Daily Report</option>
-                <option value="monthly">Monthly Report</option>
-                <option value="project">Project-wise Report</option>
-                <option value="employee">Employee-wise Report</option>
-                <option value="pending">Pending Report</option>
-                <option value="overdue">Overdue Report</option>
-                <option value="completed">Completion Report</option>
-              </select>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={handleExportExcel}
-                  disabled={exportingExcel}
-                  className="h-9 px-3 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  <FileSpreadsheet size={13} />
-                  <span>{exportingExcel ? 'Exporting...' : 'Excel'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportPDF}
-                  className="h-9 px-3 rounded-lg bg-white hover:bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <FileText size={13} />
-                  <span>PDF</span>
-                </button>
-              </div>
-            </div>
-          )}
         </aside>
       </div>
 
-      {/* Department Scoped Overdue Tracking & Delay Reason Submission (5-row preview + View All) */}
-      <OverdueMonitoringSection
-        isAdmin={false}
-        currentUser={user}
-        initialFilters={{ department: meta.key }}
-        previewMode
-        previewLimit={5}
-        viewAllPath="/admin/overdue-monitoring"
-      />
+      {/* ROW 3 — Full-Width My Deadlines & Overdue Tracking (Duplicate Status Monitoring Card Removed) */}
+      <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0">
+          {/* Solid #C8102E Header Bar */}
+          <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white truncate">
+              My Deadlines &amp; Overdue Tracking
+            </h3>
+            <button
+              type="button"
+              onClick={() => navigate(`/admin/overdue-monitoring?department=${encodeURIComponent(meta.key)}`)}
+              className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-white/95 hover:text-white hover:underline shrink-0 cursor-pointer"
+            >
+              <span>View All</span>
+              <ArrowRight size={13} />
+            </button>
+          </div>
 
-      {/* Project & Job Status Monitoring Donut Chart & Filtered Table (Keval V Shah / Admin) */}
-      {showAdminInsights && (
-        <ProjectJobStatusMonitor
-          defaultDepartment={meta.key}
-          previewMode
-          defaultPageSize={5}
-          viewAllPath="/admin/project-job-status"
-          isAdmin={showAdminInsights}
-        />
-      )}
+          <div className="p-3.5 flex-1 min-w-0">
+            {overdueLoading ? (
+              <div className="py-10 text-center text-xs text-slate-400">
+                <RefreshCw size={18} className="animate-spin text-[#C8102E] mx-auto mb-2" />
+                Loading deadlines...
+              </div>
+            ) : deadlinePreview.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-400">
+                No tracked deadlines or overdue items in {meta.name}.
+              </div>
+            ) : (
+              <div className="border border-slate-200 rounded-xl overflow-x-auto">
+                <table className="w-full min-w-[540px] text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                      <th className="py-2.5 px-2.5 whitespace-nowrap">Job Name</th>
+                      <th className="py-2.5 px-2.5 whitespace-nowrap">Job No.</th>
+                      <th className="py-2.5 px-2.5 whitespace-nowrap">Project</th>
+                      <th className="py-2.5 px-2.5 whitespace-nowrap">Assigned To</th>
+                      <th className="py-2.5 px-2.5 whitespace-nowrap">Planned Date</th>
+                      <th className="py-2.5 px-2.5 whitespace-nowrap">Delay</th>
+                      <th className="py-2.5 px-2.5 whitespace-nowrap">Reason</th>
+                      <th className="py-2.5 px-2.5 whitespace-nowrap text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {deadlinePreview.map((item, idx) => {
+                      const st = getDeadlineStatusStyle(item.overdueStatus);
+                      const delayDays = Number(item.overdueDays || 0);
+                      const itemReason = [item.latestDelayReason, item.latestRemarks]
+                        .map((v) => String(v || '').trim())
+                        .filter(Boolean)
+                        .join(' — ');
+                      return (
+                        <tr
+                          key={item.scheduleId || `${item.jobId}-${idx}`}
+                          onClick={() => item.jobId && navigate(`/admin/jobs/${item.jobId}?department=${encodeURIComponent(meta.key)}`)}
+                          className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                        >
+                          <td className="py-2 px-2.5 font-medium text-slate-800 max-w-[120px] truncate" title={item.panelName}>
+                            {item.panelName || '—'}
+                          </td>
+                          <td className="py-2 px-2.5 font-mono font-bold text-[#C8102E] whitespace-nowrap">
+                            {cleanJobNo(item.jobNo) || '—'}
+                          </td>
+                          <td className="py-2 px-2.5 text-slate-600 max-w-[110px] truncate" title={item.projectName}>
+                            {item.projectName || '—'}
+                          </td>
+                          <td className="py-2 px-2.5 text-slate-600 max-w-[100px] truncate" title={item.responsibleEngineer}>
+                            {item.responsibleEngineer || 'Unassigned'}
+                          </td>
+                          <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap tabular-nums">
+                            {formatDate(item.revisedEndDate || item.originalEndDate)}
+                          </td>
+                          <td className="py-2 px-2.5 whitespace-nowrap tabular-nums">
+                            {delayDays > 0 ? (
+                              <span className="font-bold text-[#C8102E]">{delayDays}d</span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-2.5 text-slate-600 max-w-[180px] truncate" title={itemReason || 'Pending reason'}>
+                            {itemReason || <span className="text-slate-400">—</span>}
+                          </td>
+                          <td className="py-2 px-2.5 text-right whitespace-nowrap">
+                            <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${st.badge}`}>
+                              {st.label}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </section>
+
+      {/* ROW 4 — Full-Width Project-wise Cards Grid */}
+      <DeptProjectCardsGrid
+        deptKey={meta.key}
+        deptName={meta.name}
+        jobs={baseFilteredJobs}
+        getStatusInfo={getStatusForCard}
+        getProgressPct={getProgressForCard}
+        isAdmin={showAdminInsights}
+      />
 
       <DepartmentActivityModal
         isOpen={showActivityModal}

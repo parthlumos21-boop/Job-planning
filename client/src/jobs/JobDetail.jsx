@@ -3,9 +3,11 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import {
-  Loader2, AlertTriangle, AlertCircle, Clock, BarChart3, Zap, History,
-  MessageSquare, ArrowRightLeft, Upload, RotateCcw
+  Loader2, AlertTriangle, AlertCircle, Clock,
+  ArrowLeft, ArrowRightLeft, ChevronDown,
+  Upload, RotateCcw, Download, FileText, MessageSquare
 } from 'lucide-react';
+import { formatDateDMY } from '../utils/dateFormat';
 import { buildJobProgressData } from './jobProgress';
 import {
   AssignOwnerModal, ReassignOwnerModal, ClarificationModal,
@@ -17,6 +19,7 @@ import DocumentPreviewModal from '../components/DocumentPreviewModal';
 import DelayEventModal from '../components/timeline/DelayEventModal';
 import UserJobDetail from './UserJobDetail';
 import { isMarketingUser } from '../config/marketingFormConfig';
+import { normalizeDepartmentKey } from '../config/workflowConfig';
 import {
   DEFAULT_DEPARTMENT_REQUIRED_FIELDS,
   getMissingDepartmentFields
@@ -24,7 +27,6 @@ import {
 import { jsPDF } from 'jspdf';
 import 'jspdf-autotable';
 import JobHeaderBar from './components/job-detail/JobHeaderBar';
-import JobWorkflowTracker from './components/job-detail/JobWorkflowTracker';
 import CoreCommercialSpecs from './components/job-detail/CoreCommercialSpecs';
 import RegisterFieldEditor from './components/job-detail/RegisterFieldEditor';
 import ElectricalDesignPanel from './components/job-detail/ElectricalDesignPanel';
@@ -32,6 +34,9 @@ import { getDepartmentRegisters } from './components/job-detail/jobDetailConfig'
 import HandoverInfoBar from './components/job-detail/HandoverInfoBar';
 import ActivityHistoryModal, { ActivityEventItem } from './components/job-detail/ActivityHistoryModal';
 import ClarificationCommentsCard from './components/job-detail/ClarificationCommentsCard';
+import JobSummaryCard from './components/job-detail/JobSummaryCard';
+import JobDocumentsSection from './components/job-detail/JobDocumentsSection';
+import DesignPlanningSection from './components/job-detail/DesignPlanningSection';
 
 const safeFileName = (name) => String(name || '').replace(/[^a-z0-9]/gi, '_').toLowerCase();
 
@@ -39,7 +44,7 @@ export default function JobDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [job, setJob] = useState(null);
   const [departmentRequiredFieldsMap, setDepartmentRequiredFieldsMap] = useState(DEFAULT_DEPARTMENT_REQUIRED_FIELDS);
@@ -59,6 +64,7 @@ export default function JobDetail() {
   const [simpleHandoverOpen, setSimpleHandoverOpen] = useState(false);
   const [returnModalOpen, setReturnModalOpen] = useState(false);
   const [activityModalOpen, setActivityModalOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState('details'); // 'details' | 'design_plan' | 'documents'
   const [overdueSchedules, setOverdueSchedules] = useState([]);
   const [delayModalItem, setDelayModalItem] = useState(null);
   const [delayReasons, setDelayReasons] = useState([]);
@@ -75,16 +81,45 @@ export default function JobDetail() {
     const userDept = !isAdmin && Array.isArray(user?.departments) && user.departments.length > 0
       ? String(user.departments[0] || '').trim()
       : '';
-    const raw = (paramDept || userDept || job?.currentDepartment || '').trim().toLowerCase();
+    const raw = (paramDept || userDept || job?.currentDepartment || job?.targetDepartment || '').trim();
     if (!raw) return 'marketing';
-    if (raw.includes('market')) return 'marketing';
-    if (raw.includes('mech')) return 'mechanical';
-    if (raw.includes('elect') || raw.includes('design')) return 'design';
-    if (raw.includes('purch') || raw.includes('proc')) return 'purchase';
-    if (raw.includes('prod') || raw.includes('qc')) return 'production';
-    if (raw.includes('disp')) return 'dispatch';
-    return raw;
-  }, [searchParams, isAdmin, user?.departments, job?.currentDepartment]);
+    return normalizeDepartmentKey(raw);
+  }, [searchParams, isAdmin, user?.departments, job?.currentDepartment, job?.targetDepartment]);
+
+  // Keep URL ?department=<key> dynamically synced when opening /admin/jobs/:id without query param
+  useEffect(() => {
+    if (!job || loading) return;
+    const currentParam = (searchParams.get('department') || '').trim();
+    if (!currentParam && activeDeptKey) {
+      const next = new URLSearchParams(searchParams);
+      next.set('department', activeDeptKey);
+      setSearchParams(next, { replace: true });
+    }
+  }, [job, loading, activeDeptKey, searchParams, setSearchParams]);
+
+  // Real-time SSE updates for all authorized users & Admins (auto-refreshes without manual reload)
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token || !id) return undefined;
+    let sseTimer = null;
+    let eventSource = null;
+    try {
+      eventSource = new EventSource(`/api/job-monitoring/stream?token=${encodeURIComponent(token)}`);
+      eventSource.onmessage = () => {
+        clearTimeout(sseTimer);
+        sseTimer = setTimeout(() => {
+          fetchJob();
+          fetchTimeline();
+        }, 450);
+      };
+    } catch {
+      // silent fallback to manual refresh
+    }
+    return () => {
+      clearTimeout(sseTimer);
+      if (eventSource) eventSource.close();
+    };
+  }, [id]);
 
   useEffect(() => {
     if (!activeDeptKey) return;
@@ -523,15 +558,123 @@ export default function JobDetail() {
   const currentStage = (job.currentStage || 'INCOMING').toUpperCase();
   const isClarification = currentStage === 'NEEDS_CLARIFICATION';
 
+  const events = Array.isArray(timelineData?.events) ? timelineData.events : [];
+  const findEvent = (matcher) => events.find((e) => matcher(String(e?.action || e?.title || e?.type || '').toLowerCase()));
+  const verifyEvt = findEvent((s) => s.includes('verify') || s.includes('verif'));
+  const handoverEvt = findEvent((s) => s.includes('handover') || s.includes('hand_over') || s.includes('completed'));
+  const acceptEvt = findEvent((s) => s.includes('accept') || s.includes('design_received'));
+
+  const hStatus = String(job?.handoverStatus || '').toLowerCase();
+  const isHandoverDone = Boolean(
+    job?.handoverSummary?.hasHandover ||
+    hStatus === 'submitted' ||
+    hStatus === 'accepted' ||
+    hStatus === 'completed' ||
+    hStatus === 'handed_over' ||
+    job?.departmentStatus?.marketing === 'completed'
+  );
+  const isVerified = Boolean(verifyEvt || isHandoverDone || currentStage !== 'INCOMING');
+  const isDesignReceived = Boolean(
+    hStatus === 'accepted' ||
+    hStatus === 'completed' ||
+    job?.departmentStatus?.design === 'in_progress' ||
+    job?.departmentStatus?.design === 'completed'
+  );
+
+  const fmtEvtMeta = (evt, fallbackDept) => {
+    if (!evt) return { date: '', by: '' };
+    const ts = evt.timestamp || evt.createdAt || evt.date;
+    const date = ts ? formatDateDMY(ts, '') : '';
+    const byName = evt.performedBy || evt.user || evt.actor || '';
+    const dept = evt.department || fallbackDept || '';
+    const by = [byName, dept].filter(Boolean).join(' · ');
+    return { date, by };
+  };
+
+  const createdMeta = {
+    date: job?.createdAt ? formatDateDMY(job.createdAt, '') : '',
+    by: [job?.createdByName || job?.createdBy, 'Marketing'].filter(Boolean).join(' · '),
+  };
+  const verifyMeta = fmtEvtMeta(verifyEvt, 'Marketing');
+  const handoverMeta = {
+    date: job?.handoverSummary?.latestHandover?.timestamp
+      ? formatDateDMY(job.handoverSummary.latestHandover.timestamp, '')
+      : fmtEvtMeta(handoverEvt, 'Marketing').date,
+    by: [
+      job?.handoverSummary?.latestHandover?.handedOverBy || handoverEvt?.performedBy || '',
+      'Marketing',
+    ].filter(Boolean).join(' · '),
+  };
+  const acceptMeta = fmtEvtMeta(acceptEvt, 'Design');
+
+  const fourSteps = [
+    {
+      key: 'created',
+      label: 'Project Created',
+      done: true,
+      active: !isVerified && !isHandoverDone,
+      sub: createdMeta.date,
+      by: createdMeta.by,
+    },
+    {
+      key: 'verify',
+      label: 'Verify Job',
+      done: isVerified,
+      active: !isVerified && currentStage === 'INCOMING',
+      sub: isVerified ? (verifyMeta.date || 'Verified') : 'Pending',
+      by: verifyMeta.by,
+    },
+    {
+      key: 'handover',
+      label: 'Completed & Handover',
+      done: isHandoverDone,
+      active: isVerified && !isHandoverDone,
+      sub: isHandoverDone ? (handoverMeta.date || 'Handed Over') : 'Pending',
+      by: handoverMeta.by,
+    },
+    {
+      key: 'received',
+      label: 'Design Received',
+      done: isDesignReceived,
+      active: isHandoverDone && !isDesignReceived,
+      sub: isDesignReceived
+        ? (acceptMeta.date || 'Accepted')
+        : isHandoverDone
+          ? 'Received – Pending Acceptance'
+          : 'Pending',
+      by: isDesignReceived ? acceptMeta.by : 'Design Department',
+    },
+  ].map((s) => {
+    if (s.done) {
+      return { ...s, dotCls: 'bg-emerald-500 border-emerald-500', textCls: 'text-emerald-700', lineActive: true };
+    }
+    if (s.active) {
+      return { ...s, dotCls: 'bg-blue-600 border-blue-600', textCls: 'text-blue-700', lineActive: false };
+    }
+    return { ...s, dotCls: 'bg-white border-slate-300', textCls: 'text-slate-500', lineActive: false };
+  });
+
+  const canEditCurrentDept = activeDeptKey === 'mechanical'
+    ? canEditMechanical
+    : activeDeptKey === 'design'
+      ? canEditDesign
+      : activeDeptKey === 'production'
+        ? canEditProduction
+        : activeDeptKey === 'purchase'
+          ? canEditPurchase
+          : canEditMarketing;
+
+  const isDesignDept = activeDeptKey === 'design' || activeDeptKey === 'mechanical';
+
   return (
-    <div className="space-y-4 pb-10">
+    <div className="w-full space-y-4 pb-8">
       {/* 1. COMPACT JOB HEADER */}
       <JobHeaderBar
         job={job}
         currentStage={currentStage}
         isClarification={isClarification}
         isAdmin={isAdmin}
-        onBack={() => navigate('/jobs/handover')}
+        onBack={() => navigate(isAdmin ? '/admin/my-tasks' : '/my-tasks')}
         onSwitchToUserView={() => setViewMode('user')}
         onOpenModal={(key) => setModalState(prev => ({ ...prev, [key]: true }))}
         onStartPlanning={handleStartPlanning}
@@ -539,19 +682,62 @@ export default function JobDetail() {
         onDownloadPDF={downloadProgressPDF}
       />
 
-      {/* 2. 4-STEP CONNECTED DEPARTMENT WORKFLOW TRACKER */}
-      <JobWorkflowTracker
-        currentStage={currentStage}
-        job={job}
-        activeDepartment={activeDeptKey}
-        isAdmin={isAdmin}
-        user={user}
-        onJobUpdated={handleJobUpdated}
-        onOpenHandover={handleOpenHandover}
-        missingMarketingFields={missingDepartmentFields}
-      />
+      {/* 2. TOP ROW: 4-STEP WORKFLOW BAR (LEFT) + BACK & HANDOVER TO BUTTONS (RIGHT) */}
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,72fr)_minmax(290px,28fr)] gap-3 items-stretch">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs px-4 sm:px-6 py-3.5 overflow-x-auto">
+          <div className="flex items-start justify-between min-w-[400px]">
+            {fourSteps.map((step, idx) => (
+              <div key={step.key} className="relative flex-1 flex flex-col items-center text-center">
+                {idx < fourSteps.length - 1 && (
+                  <div
+                    className={`absolute top-[11px] left-1/2 w-full h-[2px] ${
+                      step.lineActive ? 'bg-emerald-500' : 'bg-slate-200'
+                    }`}
+                  />
+                )}
+                <div className={`relative z-10 w-6 h-6 rounded-full border-2 flex items-center justify-center ${step.dotCls}`}>
+                  {step.done && (
+                    <span className="text-white text-[10px] font-bold leading-none">✓</span>
+                  )}
+                  {!step.done && step.active && (
+                    <span className="w-2 h-2 rounded-full bg-white" />
+                  )}
+                </div>
+                <span className="mt-1.5 text-xs font-bold text-slate-800 whitespace-nowrap">{step.label}</span>
+                <span className={`text-[10.5px] font-semibold whitespace-nowrap ${step.textCls}`}>{step.sub}</span>
+                {step.by && (
+                  <span className="text-[9.5px] text-slate-400 truncate max-w-[140px]" title={step.by}>
+                    {step.by}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
 
-      {/* 2B. HANDOVER INFORMATION (3-COLUMN SUMMARY) */}
+        <div className="flex items-center gap-2 xl:justify-end">
+          <button
+            type="button"
+            onClick={() => navigate(isAdmin ? '/admin/my-tasks' : '/my-tasks')}
+            className="flex-1 xl:flex-initial h-10 px-3 rounded-lg bg-white hover:bg-red-50 text-[#C8102E] border border-[#C8102E]/35 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <ArrowLeft size={13} />
+            <span>Back to My Tasks</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenHandover}
+            className="flex-1 xl:flex-initial h-10 px-3.5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <ArrowRightLeft size={13} />
+            <span>Handover To</span>
+            <ChevronDown size={13} />
+          </button>
+        </div>
+      </div>
+
+      {/* 2B. HANDOVER INFORMATION */}
       <HandoverInfoBar job={job} activeDepartment={activeDeptKey} />
 
       {/* CONTEXT BANNERS */}
@@ -586,195 +772,256 @@ export default function JobDetail() {
         </div>
       )}
 
-      {/* 2. UPPER 2-COLUMN GRID: PRIMARY SPECS / MECHANICAL REGISTERS (LEFT) + SUMMARY / QUICK ACTIONS / ACTIVITY (RIGHT) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Left: Design - Mechanical when viewing Mechanical, else Core Job & Commercial Specifications */}
-        <section className="lg:col-span-8 bg-white rounded-xl border border-slate-200 shadow-2xs p-4 sm:p-5 min-w-0">
-          {activeDeptKey === 'mechanical' ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    Design - Mechanical
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Auto-saves on edit • Press Enter to move to next field
-                  </p>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {mechanicalRegisters.map((reg) => (
-                  <RegisterFieldEditor
-                    key={reg.key}
-                    job={job}
-                    department="mechanical"
-                    registerName={reg.name}
-                    fields={reg.fields}
-                    canEdit={canEditMechanical}
-                    onJobUpdated={handleJobUpdated}
-                    requiredFields={activeRequiredFields}
-                  />
-                ))}
-              </div>
-            </div>
-          ) : activeDeptKey === 'design' ? (
-            <ElectricalDesignPanel
-              job={job}
-              canEdit={canEditDesign}
-              onJobUpdated={handleJobUpdated}
-              requiredFields={activeRequiredFields}
-            />
-          ) : activeDeptKey === 'production' ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    Production &amp; QC &amp; Dispatch
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Hover to edit • Auto-saves on change • Press Enter to move to next field
-                  </p>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {productionRegisters.map((reg) => (
-                  <RegisterFieldEditor
-                    key={reg.key}
-                    job={job}
-                    department="production"
-                    registerName={reg.name}
-                    fields={reg.fields}
-                    canEdit={canEditProduction}
-                    onJobUpdated={handleJobUpdated}
-                    requiredFields={activeRequiredFields}
-                  />
-                ))}
-              </div>
-            </div>
-          ) : activeDeptKey === 'purchase' ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    Procurement Details
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Hover to edit • Auto-saves on change • Press Enter to move to next field
-                  </p>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 gap-4">
-                {purchaseRegisters.map((reg) => (
-                  <RegisterFieldEditor
-                    key={reg.key}
-                    job={job}
-                    department="purchase"
-                    registerName={reg.name}
-                    fields={reg.fields}
-                    canEdit={canEditPurchase}
-                    onJobUpdated={handleJobUpdated}
-                    requiredFields={activeRequiredFields}
-                  />
-                ))}
-              </div>
-            </div>
-          ) : (
-            <CoreCommercialSpecs
-              job={job}
-              canEdit={canEditMarketing}
-              onJobUpdated={handleJobUpdated}
-              requiredFields={activeRequiredFields}
-            />
-          )}
-        </section>
-
-        {/* Right: Job Summary + Quick Actions + Activity & Updates */}
-        <aside className="lg:col-span-4 space-y-4 min-w-0">
-          {/* Job Summary */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-3">
-            <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-              <BarChart3 size={15} className="text-[#C8102E]" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Job Summary</h3>
-            </div>
-            <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500">Stage</span>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20">
-                  {currentStage.replace('_', ' ')}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500">Priority</span>
-                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                  {job.priority || 'Normal'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                <span className="text-slate-500">Planning Owner</span>
-                <span className="font-semibold text-slate-900 truncate">{job.planningOwnerName || 'Unassigned'}</span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500">Responsible Engineer</span>
-                <span className="font-semibold text-slate-900 truncate">{job.responsibleEnggName || 'Unassigned'}</span>
-              </div>
+      {/* 3. FULL-WIDTH 72% / 28% TWO-COLUMN LAYOUT */}
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,72fr)_minmax(290px,28fr)] gap-4 items-start">
+        {/* LEFT (~72%): Tabs + Active Department Content */}
+        <div className="space-y-3 min-w-0">
+          {/* Tab Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-0">
+            <div className="flex items-center gap-1">
+              {[
+                { key: 'details', label: 'Job Details' },
+                ...(isDesignDept ? [{ key: 'design_plan', label: 'Design Plan' }] : []),
+                { key: 'documents', label: 'Documents' },
+              ].map((t) => {
+                const isActive = activeTab === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setActiveTab(t.key)}
+                    className={`px-4 py-2 text-xs font-bold rounded-t-lg border border-b-0 transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[#C8102E] text-white border-[#C8102E]'
+                        : 'bg-white text-slate-600 border-slate-200 hover:text-[#C8102E]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Quick Actions */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-3">
-            <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-              <Zap size={15} className="text-[#C8102E]" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Quick Actions</h3>
+          {/* TAB CONTENT: JOB DETAILS */}
+          {activeTab === 'details' && (
+            <div className="space-y-2.5 min-w-0">
+              {activeDeptKey === 'mechanical' ? (
+                <div className="space-y-2.5">
+                  {mechanicalRegisters.map((reg) => (
+                    <RegisterFieldEditor
+                      key={reg.key}
+                      job={job}
+                      department="mechanical"
+                      registerName={reg.name}
+                      fields={reg.fields}
+                      canEdit={canEditMechanical}
+                      onJobUpdated={handleJobUpdated}
+                      requiredFields={activeRequiredFields}
+                    />
+                  ))}
+                </div>
+              ) : activeDeptKey === 'design' ? (
+                <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4">
+                  <ElectricalDesignPanel
+                    job={job}
+                    canEdit={canEditDesign}
+                    onJobUpdated={handleJobUpdated}
+                    requiredFields={activeRequiredFields}
+                  />
+                </div>
+              ) : activeDeptKey === 'production' ? (
+                <div className="space-y-3.5">
+                  {productionRegisters.map((reg) => (
+                    <RegisterFieldEditor
+                      key={reg.key}
+                      job={job}
+                      department="production"
+                      registerName={reg.name}
+                      fields={reg.fields}
+                      canEdit={canEditProduction}
+                      onJobUpdated={handleJobUpdated}
+                      requiredFields={activeRequiredFields}
+                    />
+                  ))}
+                </div>
+              ) : activeDeptKey === 'purchase' ? (
+                <div className="space-y-3.5">
+                  {purchaseRegisters.map((reg) => (
+                    <RegisterFieldEditor
+                      key={reg.key}
+                      job={job}
+                      department="purchase"
+                      registerName={reg.name}
+                      fields={reg.fields}
+                      canEdit={canEditPurchase}
+                      onJobUpdated={handleJobUpdated}
+                      requiredFields={activeRequiredFields}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <CoreCommercialSpecs
+                  job={job}
+                  canEdit={canEditMarketing}
+                  onJobUpdated={handleJobUpdated}
+                  requiredFields={activeRequiredFields}
+                />
+              )}
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    fetchJob();
+                    fetchTimeline();
+                  }}
+                  className="h-9 px-5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Save Changes
+                </button>
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setModalState(prev => ({ ...prev, clarificationOpen: true }))}
-                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E]/40 hover:bg-[#F8FAFC] text-slate-700 hover:text-[#C8102E] text-[11px] font-semibold transition-colors cursor-pointer"
-              >
-                <MessageSquare size={13} />
-                <span className="truncate">Clarification</span>
-              </button>
+          )}
 
-              <button
-                type="button"
-                onClick={handleOpenHandover}
-                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E]/40 hover:bg-[#F8FAFC] text-slate-700 hover:text-[#C8102E] text-[11px] font-semibold transition-colors cursor-pointer"
-              >
-                <ArrowRightLeft size={13} />
-                <span className="truncate">Handover</span>
-              </button>
+          {/* TAB CONTENT: DESIGN PLAN (Electrical & Mechanical Design Only) */}
+          {isDesignDept && activeTab === 'design_plan' && (
+            <DesignPlanningSection
+              job={job}
+              department={activeDeptKey}
+              canEdit={canEditCurrentDept}
+              onOpenHandover={handleOpenHandover}
+              onTasksChanged={() => { fetchJob(); fetchTimeline(); }}
+            />
+          )}
 
-              <button
-                type="button"
-                onClick={() => quickUploadRef.current?.click()}
-                disabled={uploadingFile}
-                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E]/40 hover:bg-[#F8FAFC] text-slate-700 hover:text-[#C8102E] text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60"
-              >
-                <Upload size={13} />
-                <span className="truncate">{uploadingFile ? 'Uploading...' : 'Upload Doc'}</span>
-              </button>
+          {/* TAB CONTENT: DOCUMENTS */}
+          {activeTab === 'documents' && (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4">
+              <JobDocumentsSection
+                job={job}
+                uploadingFile={uploadingFile}
+                onFileUpload={handleFileUpload}
+                onPreviewFile={(file) => setPreviewFile(file)}
+              />
+            </div>
+          )}
+        </div>
 
-              <button
-                type="button"
-                onClick={() => setReturnModalOpen(true)}
-                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-[11px] font-semibold transition-colors cursor-pointer"
-              >
-                <RotateCcw size={13} />
-                <span className="truncate">Return</span>
-              </button>
+        {/* RIGHT (~28%): 4 Cards — Job Summary, Quick Actions, Related Documents, Activity Timeline */}
+        <aside className="space-y-4 min-w-0">
+          <JobSummaryCard
+            job={job}
+            currentStage={currentStage}
+            activeDeptLabel={activeDeptKey}
+            onViewAll={() => setActiveTab(isDesignDept ? 'design_plan' : 'details')}
+          />
+
+          {/* Quick Actions Card (Right Sidebar — Design-Specific for Electrical & Mechanical Only) */}
+          <section className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="bg-[#C8102E] px-4 py-2.5">
+              <h3 className="text-sm font-bold text-white truncate">Quick Actions</h3>
+            </div>
+            <div className="p-3.5 space-y-2">
+              {isDesignDept ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('design_plan')}
+                    className="w-full h-8.5 px-3 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    Design Plan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('design_plan')}
+                    className="w-full h-8 px-3 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    Update Design Progress
+                  </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('documents')}
+                      className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      View Drawings
+                    </button>
+                    <button
+                      type="button"
+                      onClick={downloadProgressPDF}
+                      className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Download size={12} />
+                      <span className="truncate">Download Design</span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById('job-comments-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                    className="w-full h-8 px-3 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <MessageSquare size={12} />
+                    <span>Contact Design Team</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('documents')}
+                      className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      View Drawings
+                    </button>
+                    <button
+                      type="button"
+                      onClick={downloadProgressPDF}
+                      className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Download size={12} />
+                      <span>Download Reports</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => document.getElementById('job-comments-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                      className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <MessageSquare size={12} />
+                      <span>Contact Team</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => quickUploadRef.current?.click()}
+                      disabled={uploadingFile}
+                      className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <Upload size={12} />
+                      <span>{uploadingFile ? 'Uploading...' : 'Upload Doc'}</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setReturnModalOpen(true)}
+                    className="w-full h-8 px-2.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw size={12} />
+                    <span>Return Job</span>
+                  </button>
+                </>
+              )}
 
               {overdueSchedules.map((sched) => (
                 <button
                   key={sched.id}
                   type="button"
                   onClick={() => handleOpenDelayModal(sched)}
-                  className="col-span-2 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold transition-colors cursor-pointer"
+                  className="w-full h-8 px-2.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <AlertCircle size={13} className="shrink-0" />
-                  <span className="truncate">
-                    Submit Delay Reason &mdash; {String(sched.department || '').toUpperCase()} ({sched.overdue_days}d overdue)
-                  </span>
+                  <AlertCircle size={12} className="shrink-0" />
+                  <span className="truncate">Delay Reason ({sched.department})</span>
                 </button>
               ))}
 
@@ -785,49 +1032,94 @@ export default function JobDetail() {
                 onChange={handleFileUpload}
               />
             </div>
-          </div>
+          </section>
 
-          {/* Activity & Updates */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-2 min-w-0">
-                <History size={15} className="text-[#C8102E] shrink-0" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 truncate">
-                  Activity &amp; Updates
-                </h3>
-                {timelineData.events.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 shrink-0">
-                    {timelineData.events.length}
-                  </span>
-                )}
-              </div>
+          {/* Related Documents */}
+          <section className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white truncate">Related Documents</h3>
+              <button
+                type="button"
+                onClick={() => setActiveTab('documents')}
+                className="text-[11.5px] font-semibold text-white/95 hover:text-white hover:underline cursor-pointer shrink-0"
+              >
+                View All →
+              </button>
+            </div>
+            <div className="p-3.5">
+              {!job.attachments || job.attachments.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-3">No documents attached.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {job.attachments.slice(0, 4).map((file, i) => (
+                    <li
+                      key={i}
+                      className="flex items-center justify-between gap-2 p-2 rounded-lg border border-slate-200 bg-slate-50/50 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => file.url && setPreviewFile(file)}
+                        className="flex items-center gap-2 min-w-0 text-left hover:text-[#C8102E] cursor-pointer"
+                      >
+                        <FileText size={14} className="text-[#C8102E] shrink-0" />
+                        <span className="truncate font-semibold text-slate-800">
+                          {file.name || file.originalName || `Attachment #${i + 1}`}
+                        </span>
+                      </button>
+                      {file.url && (
+                        <a
+                          href={file.url}
+                          download={file.name || file.originalName}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-slate-500 hover:text-[#C8102E] shrink-0"
+                          title="Download"
+                        >
+                          <Download size={13} />
+                        </a>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+
+          {/* Activity Timeline */}
+          <section className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white truncate">Activity Timeline</h3>
               {timelineData.events.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setActivityModalOpen(true)}
-                  className="text-[11px] font-bold text-[#C8102E] hover:underline shrink-0 cursor-pointer"
+                  className="text-[11.5px] font-semibold text-white/95 hover:text-white hover:underline cursor-pointer shrink-0"
                 >
-                  View All
+                  View All →
                 </button>
               )}
             </div>
-            {timelineData.events.length === 0 ? (
-              <p className="text-[11px] text-slate-400 py-1">Job created / planning pending.</p>
-            ) : (
-              <ul className="space-y-2.5">
-                {timelineData.events.slice(0, 5).map((evt, idx) => (
-                  <ActivityEventItem key={`${evt.type || 'evt'}-${evt.id || idx}`} evt={evt} />
-                ))}
-              </ul>
-            )}
-          </div>
+            <div className="p-3.5">
+              {timelineData.events.length === 0 ? (
+                <p className="text-[11px] text-slate-400 py-2 text-center">No activity logged yet.</p>
+              ) : (
+                <ul className="space-y-2.5">
+                  {timelineData.events.slice(0, 5).map((evt, idx) => (
+                    <ActivityEventItem key={`${evt.type || 'evt'}-${evt.id || idx}`} evt={evt} />
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
 
-          {/* Clarification & Comments */}
-          <ClarificationCommentsCard
-            jobId={job?.id || id}
-            activeDeptKey={activeDeptKey}
-            onCommentAdded={fetchTimeline}
-          />
+          {/* Clarification & Comments (Right Sidebar — All Departments & Users) */}
+          <div id="job-comments-section" className="scroll-mt-20">
+            <ClarificationCommentsCard
+              jobId={job?.id || id}
+              activeDeptKey={activeDeptKey}
+              onCommentAdded={fetchTimeline}
+            />
+          </div>
         </aside>
       </div>
 

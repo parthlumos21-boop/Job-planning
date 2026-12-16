@@ -5,9 +5,130 @@ import {
   Settings,
   ShoppingCart,
   PackageCheck,
-  Check
+  Check,
+  Mail,
+  Calendar,
+  Pencil,
+  Factory,
+  CheckCircle2,
+  Truck,
+  ArrowRight,
+  BarChart3
 } from 'lucide-react';
 import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
+
+const UNIFIED_STAGE_DEFS = [
+  { key: 'incoming', label: 'Incoming', Icon: Mail },
+  { key: 'planning', label: 'Planning', Icon: Calendar },
+  { key: 'design', label: 'Design', Icon: Pencil },
+  { key: 'production', label: 'Production', Icon: Factory },
+  { key: 'testing', label: 'Testing', Icon: CheckCircle2 },
+  { key: 'dispatch', label: 'Dispatch', Icon: Truck },
+];
+
+function isJobDelayedByDate(job, deptKey) {
+  const endRaw = job?.schedulesByDept?.[deptKey]?.approved_target_date
+    || job?.schedulesByDept?.[deptKey]?.original_target_date
+    || job?.plannedEndAt
+    || job?.deliveryDate;
+  if (!endRaw) return false;
+  const s = String(endRaw).trim();
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const targetMs = iso
+    ? Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))
+    : new Date(s).getTime();
+  if (Number.isNaN(targetMs)) return false;
+  const now = new Date();
+  const todayMs = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return todayMs > targetMs;
+}
+
+function deriveUnifiedStages(jobs = []) {
+  const nowSeen = new Set();
+  const uniqueJobs = jobs.filter((j) => {
+    const id = j?.id ?? j?._id;
+    if (id === undefined || nowSeen.has(id)) return false;
+    nowSeen.add(id);
+    return true;
+  });
+
+  const buckets = {
+    incoming: { total: 0, completed: 0, pending: 0, delayed: 0 },
+    planning: { total: 0, completed: 0, pending: 0, delayed: 0 },
+    design: { total: 0, completed: 0, pending: 0, delayed: 0 },
+    production: { total: 0, completed: 0, pending: 0, delayed: 0 },
+    testing: { total: 0, completed: 0, pending: 0, delayed: 0 },
+    dispatch: { total: 0, completed: 0, pending: 0, delayed: 0 },
+  };
+
+  uniqueJobs.forEach((job) => {
+    const ds = job?.departmentStatus || {};
+    const stage = String(job?.currentStage || '').toUpperCase();
+    const hStatus = String(job?.handoverStatus || '').toLowerCase();
+    const lifecycle = String(job?.lifecycleStatus || '').toLowerCase();
+    const isAllDone = lifecycle === 'completed' || ds.dispatch === 'completed';
+
+    const countStage = (key, completed, delayedFlag) => {
+      buckets[key].total += 1;
+      if (completed) buckets[key].completed += 1;
+      else {
+        buckets[key].pending += 1;
+        if (delayedFlag) buckets[key].delayed += 1;
+      }
+    };
+
+    // 1. Incoming (Marketing handover)
+    const incomingDone = ds.marketing === 'completed' || hStatus === 'accepted' || hStatus === 'completed';
+    countStage('incoming', incomingDone, !incomingDone && isJobDelayedByDate(job, 'marketing'));
+
+    // 2. Planning
+    const planningDone = Boolean(job?.responsibleEnggName) || stage.includes('RELEASED') || ds.design === 'in_progress' || ds.design === 'completed' || ds.mechanical === 'completed';
+    if (incomingDone || stage.includes('PLANNING')) {
+      countStage('planning', planningDone, !planningDone && isJobDelayedByDate(job, 'marketing'));
+    }
+
+    // 3. Design (Electrical + Mechanical)
+    const designDone = ds.design === 'completed' && ds.mechanical === 'completed';
+    const designActive = ds.design === 'in_progress' || ds.mechanical === 'in_progress' || ds.design === 'completed' || ds.mechanical === 'completed' || planningDone;
+    if (designActive) {
+      countStage('design', designDone, !designDone && (isJobDelayedByDate(job, 'design') || isJobDelayedByDate(job, 'mechanical')));
+    }
+
+    // 4. Production
+    const prodDone = ds.production === 'completed' || isAllDone;
+    const prodActive = (ds.production && ds.production !== 'not_started') || designDone || stage.includes('PROD');
+    if (prodActive) {
+      countStage('production', prodDone, !prodDone && isJobDelayedByDate(job, 'production'));
+    }
+
+    // 5. Testing (QC)
+    const qcDone = ds.qc === 'completed' || isAllDone;
+    const qcActive = (ds.qc && ds.qc !== 'not_started') || ds.production === 'completed' || stage.includes('QC');
+    if (qcActive) {
+      countStage('testing', qcDone, !qcDone && isJobDelayedByDate(job, 'qc'));
+    }
+
+    // 6. Dispatch
+    const dispDone = ds.dispatch === 'completed' || isAllDone;
+    const dispActive = (ds.dispatch && ds.dispatch !== 'not_started') || ds.qc === 'completed' || stage.includes('DISPATCH');
+    if (dispActive) {
+      countStage('dispatch', dispDone, !dispDone && isJobDelayedByDate(job, 'dispatch'));
+    }
+  });
+
+  // Determine the single most prominent active stage (first stage with pending work)
+  const firstPendingIdx = UNIFIED_STAGE_DEFS.findIndex((s) => buckets[s.key].pending > 0);
+
+  return UNIFIED_STAGE_DEFS.map((def, idx) => {
+    const b = buckets[def.key];
+    return {
+      ...def,
+      ...b,
+      isActive: idx === firstPendingIdx,
+      isCompleted: b.total > 0 && b.pending === 0,
+    };
+  });
+}
 
 const DEPT_ICONS = {
   marketing: Megaphone,
@@ -73,9 +194,20 @@ function deriveStages(stats) {
   });
 }
 
-export default function WorkflowRoadmap({ jobs: _jobs = [], stats = null }) {
+export default function WorkflowRoadmap({
+  jobs = [],
+  stats = null,
+  mode = 'default',
+  activeStage = null,
+  onStageClick,
+}) {
   const [activeFilter, setActiveFilter] = useState('all');
   const [openTooltipKey, setOpenTooltipKey] = useState(null);
+
+  const unifiedStages = useMemo(
+    () => (mode === 'unified' ? deriveUnifiedStages(jobs) : []),
+    [mode, jobs]
+  );
 
   const stages = useMemo(() => deriveStages(stats), [stats]);
 
@@ -83,6 +215,62 @@ export default function WorkflowRoadmap({ jobs: _jobs = [], stats = null }) {
     if (activeFilter === 'all') return stages;
     return stages.filter((s) => s.statusKey === activeFilter);
   }, [stages, activeFilter]);
+
+  if (mode === 'unified') {
+    return (
+      <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs px-3.5 py-2">
+        {/* Clean Top Row: Title Only (Legend Removed) */}
+        <div className="flex items-center gap-2 min-w-0 mb-2">
+          <BarChart3 size={15} className="text-[#C8102E] shrink-0" />
+          <h3 className="text-xs sm:text-[13px] font-bold text-slate-900 truncate">
+            Complete Job Workflow
+          </h3>
+        </div>
+
+        {/* Medium-Size Icon + Count + Stage Label (NO bordered cards) */}
+        <div className="overflow-x-auto pb-0.5">
+          <div className="flex items-center justify-between gap-2 min-w-[540px] px-2 sm:px-4">
+            {unifiedStages.map((st, idx) => {
+              const Icon = st.Icon;
+              const isSelected = activeStage === st.key;
+              const iconColor = st.total === 0
+                ? 'text-slate-400'
+                : st.isCompleted
+                  ? 'text-emerald-600'
+                  : st.delayed > 0
+                    ? 'text-[#C8102E]'
+                    : isSelected || st.isActive
+                      ? 'text-[#C8102E]'
+                      : 'text-[#C8102E]';
+
+              return (
+                <React.Fragment key={st.key}>
+                  <button
+                    type="button"
+                    onClick={() => onStageClick?.(st.key)}
+                    title={`${st.label}: ${st.completed} Completed, ${st.pending} Pending, ${st.delayed} Delayed`}
+                    className="flex flex-col items-center justify-center gap-0.5 min-w-[64px] py-0.5 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer focus:outline-none"
+                  >
+                    <Icon size={22} strokeWidth={1.85} className={iconColor} />
+                    <span className="text-base font-bold text-slate-900 tabular-nums leading-none mt-0.5">
+                      {st.total}
+                    </span>
+                    <span className={`text-[10.5px] font-semibold leading-tight ${isSelected ? 'text-[#C8102E]' : 'text-slate-600'}`}>
+                      {st.label}
+                    </span>
+                  </button>
+
+                  {idx < unifiedStages.length - 1 && (
+                    <ArrowRight size={15} strokeWidth={1.5} className="text-slate-300 shrink-0 -mt-4" />
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   const activeFilterLabel =
     FILTER_OPTIONS.find((f) => f.key === activeFilter)?.label.toLowerCase() || activeFilter;

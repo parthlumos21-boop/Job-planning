@@ -322,7 +322,12 @@ async def get_overdue_summary(
     sched_res = await db.execute(select(JobDepartmentSchedule).order_by(JobDepartmentSchedule.id.desc()))
     schedules = list(sched_res.scalars().all())
 
-    de_res = await db.execute(select(JobDepartmentDelayEvent).order_by(JobDepartmentDelayEvent.reported_at.desc()))
+    de_res = await db.execute(
+        select(JobDepartmentDelayEvent).order_by(
+            JobDepartmentDelayEvent.reported_at.desc(),
+            JobDepartmentDelayEvent.id.desc(),
+        )
+    )
     delay_events = list(de_res.scalars().all())
 
     rev_res = await db.execute(select(JobDepartmentScheduleRevision).order_by(JobDepartmentScheduleRevision.requested_at.desc()))
@@ -396,6 +401,12 @@ async def get_overdue_summary(
         s_delays = delays_by_sched.get(s.id, [])
         s_revs = revs_by_sched.get(s.id, [])
         latest_delay = s_delays[0] if s_delays else None
+        effective_reason = (
+            latest_delay.custom_reason.strip()
+            if latest_delay and latest_delay.delay_reason_label == "Other" and getattr(latest_delay, "custom_reason", None) and latest_delay.custom_reason.strip()
+            else (latest_delay.delay_reason_label if latest_delay else None)
+        )
+        latest_remarks = latest_delay.remarks if latest_delay else None
         pending_reason = metrics["status"] == "Overdue" and len(s_delays) == 0
 
         item = {
@@ -418,8 +429,8 @@ async def get_overdue_summary(
             "overdueColor": metrics["color"],
             "pendingReason": pending_reason,
             "delayEventsCount": len(s_delays),
-            "latestDelayReason": latest_delay.delay_reason_label if latest_delay else None,
-            "latestRemarks": latest_delay.remarks if latest_delay else None,
+            "latestDelayReason": effective_reason,
+            "latestRemarks": latest_remarks,
             "revisionsCount": len(s_revs),
             "plannedDurationDays": s.planned_duration_days or 1,
             "actualDurationDays": (
@@ -463,6 +474,7 @@ async def get_overdue_summary(
             {
                 "id": s.id,
                 "department": dept_key,
+                "responsible_engineer": item["responsibleEngineer"],
                 "planned_start_date": item["plannedStartDate"],
                 "original_target_date": item["originalEndDate"],
                 "revised_end_date": item["revisedEndDate"],
@@ -471,6 +483,8 @@ async def get_overdue_summary(
                 "overdue_status": metrics["status"],
                 "overdue_days": metrics["overdue_days"],
                 "pending_reason": pending_reason,
+                "latest_delay_reason": effective_reason,
+                "remarks": latest_remarks,
             }
         )
 
@@ -563,7 +577,12 @@ async def get_project_job_status(
     sched_res = await db.execute(select(JobDepartmentSchedule).order_by(JobDepartmentSchedule.id.desc()))
     all_schedules = list(sched_res.scalars().all())
 
-    de_res = await db.execute(select(JobDepartmentDelayEvent).order_by(JobDepartmentDelayEvent.reported_at.desc()))
+    de_res = await db.execute(
+        select(JobDepartmentDelayEvent).order_by(
+            JobDepartmentDelayEvent.reported_at.desc(),
+            JobDepartmentDelayEvent.id.desc(),
+        )
+    )
     all_delays = list(de_res.scalars().all())
 
     # Build lookup maps

@@ -30,7 +30,7 @@ const DEPT_OPTIONS = [
   { value: 'design', label: 'Electrical Design' },
   { value: 'mechanical', label: 'Mechanical Design' },
   { value: 'purchase', label: 'Procurement' },
-  { value: 'production', label: 'Production' },
+  { value: 'production', label: 'Production & QC & Dispatch' },
   { value: 'qc', label: 'QC' },
   { value: 'dispatch', label: 'Dispatch' },
 ];

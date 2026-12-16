@@ -561,7 +561,7 @@ async def get_job_timeline_history(
 @router.get("/stream")
 async def live_monitoring_stream(
     request: Request,
-    user: UserPayload = Depends(require_admin)
+    user: UserPayload = Depends(get_current_user)
 ):
     queue = broadcaster.subscribe()
 

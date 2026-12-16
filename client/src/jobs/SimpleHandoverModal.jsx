@@ -4,7 +4,11 @@ import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
 import { cleanJobNo } from '../config/marketingFormConfig';
+import { formatDateDMY } from '../utils/dateFormat';
 import { X, Loader2, ChevronDown, Upload } from 'lucide-react';
+
+const ALLOWED_EXTENSIONS = ['.pdf', '.dwg', '.dxf', '.png', '.jpg', '.jpeg', '.xlsx', '.xls', '.doc', '.docx'];
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
 
 const HANDOVER_DEPARTMENTS = TRACKED_DEPARTMENTS.map((d) => ({
   key: d.key,
@@ -50,6 +54,7 @@ export default function SimpleHandoverModal({
   const jobNoDisplay = cleanJobNo(job?.jobNo || job?.job_no || '');
   const panelDisplay = job?.panelName || job?.panel_name || '';
   const customerDisplay = job?.clientName || job?.client_name || job?.customer || '';
+  const projectDisplay = job?.projectName || job?.project_name || '';
   const currentRespEngg = job?.responsibleEnggName || job?.responsible_engg_name || '';
   const assignedUserDisplay =
     job?.assignedUserName ||
@@ -84,15 +89,31 @@ export default function SimpleHandoverModal({
 
   const targetDeptKey = normalizeDeptKey(targetDepartment);
 
+  const hasUnsavedChanges = Boolean(
+    handoverStatus ||
+    selectedEngineers.length > 0 ||
+    receivedDate ||
+    endDate ||
+    notes.trim()
+  );
+
+  const handleSafeClose = () => {
+    if (loading) return;
+    if (hasUnsavedChanges && !window.confirm('Discard unsaved handover details?')) {
+      return;
+    }
+    onClose();
+  };
+
   // Close on Escape key
   useEffect(() => {
     if (!isOpen) return undefined;
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') handleSafeClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  });
 
   // Reset defaults when modal opens for a job (Handover Status starts empty — no default)
   useEffect(() => {
@@ -175,24 +196,40 @@ export default function SimpleHandoverModal({
   }, [isOpen, jobId]);
 
   const handleUploadDocument = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file || !jobId) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0 || !jobId) return;
+
+    for (const file of files) {
+      const ext = `.${String(file.name.split('.').pop() || '').toLowerCase()}`;
+      if (!ALLOWED_EXTENSIONS.includes(ext)) {
+        setError(`Unsupported file type "${file.name}". Allowed: ${ALLOWED_EXTENSIONS.join(', ')}`);
+        e.target.value = '';
+        return;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        setError(`File "${file.name}" exceeds 15 MB limit.`);
+        e.target.value = '';
+        return;
+      }
+    }
 
     try {
       setUploadingDoc(true);
       setError('');
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('document_type', 'Specification Document');
-      formData.append('department', fromDeptKey);
+      for (const file of files) {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('document_type', 'Specification Document');
+        formData.append('department', fromDeptKey);
 
-      const res = await api.post(`/jobs/${jobId}/documents/upload`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+        const res = await api.post(`/jobs/${jobId}/documents/upload`, formData, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
 
-      if (res.data?.document) {
-        setDocuments((prev) => [res.data.document, ...prev]);
-        setSelectedDocIds((prev) => [res.data.document.id, ...prev]);
+        if (res.data?.document) {
+          setDocuments((prev) => [res.data.document, ...prev]);
+          setSelectedDocIds((prev) => [res.data.document.id, ...prev]);
+        }
       }
     } catch (err) {
       console.error('Failed to upload document:', err);
@@ -231,10 +268,16 @@ export default function SimpleHandoverModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     setAttemptedSubmit(true);
     if (!isFormValid) return;
     if (endDate && endDate < receivedDate) {
-      setEndDate(receivedDate);
+      setError('End Date cannot be earlier than Final Approved Drawings Received Date.');
+      return;
+    }
+
+    const targetLabel = HANDOVER_DEPARTMENTS.find((d) => d.key === targetDepartment)?.label || targetDepartment;
+    if (!window.confirm(`Confirm handover of Job ${jobNoDisplay || jobId} to ${targetLabel} (${selectedEngineer})?`)) {
       return;
     }
 
@@ -284,7 +327,7 @@ export default function SimpleHandoverModal({
       role="dialog"
       aria-modal="true"
       aria-label="Handover to Next Department"
-      onClick={onClose}
+      onClick={handleSafeClose}
       className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50"
     >
       <div
@@ -297,13 +340,15 @@ export default function SimpleHandoverModal({
             <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-tight">
               Handover to Next Department
             </h3>
-            {customerDisplay && (
-              <p className="text-xs text-slate-500 truncate">{customerDisplay}</p>
+            {(customerDisplay || projectDisplay) && (
+              <p className="text-xs text-slate-500 truncate">
+                {[customerDisplay, projectDisplay ? `Project: ${projectDisplay}` : ''].filter(Boolean).join(' · ')}
+              </p>
             )}
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleSafeClose}
             aria-label="Close"
             className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
           >
@@ -493,6 +538,11 @@ export default function SimpleHandoverModal({
                       : 'border-slate-300 focus:border-[#C8102E]'
                   }`}
                 />
+                {receivedDate && (
+                  <p className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+                    Selected: {formatDateDMY(receivedDate, '')}
+                  </p>
+                )}
                 {attemptedSubmit && !isReceivedDateValid && (
                   <p className="mt-1 text-[10.5px] font-medium text-[#C8102E]">
                     Please select the Final Approved Drawings Received Date.
@@ -527,6 +577,8 @@ export default function SimpleHandoverModal({
                 <span>{uploadingDoc ? 'Uploading...' : '+ Upload Document'}</span>
                 <input
                   type="file"
+                  multiple
+                  accept={ALLOWED_EXTENSIONS.join(',')}
                   className="hidden"
                   onChange={handleUploadDocument}
                   disabled={uploadingDoc}
@@ -583,7 +635,7 @@ export default function SimpleHandoverModal({
         <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-end gap-2.5 shrink-0 bg-white">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleSafeClose}
             disabled={loading}
             className="h-8 px-4 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 transition-colors cursor-pointer"
           >

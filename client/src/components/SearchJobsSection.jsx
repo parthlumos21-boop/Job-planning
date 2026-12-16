@@ -7,7 +7,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import { cleanJobNo } from '../config/marketingFormConfig';
-import { TRACKED_DEPARTMENTS } from '../config/workflowConfig';
+import { TRACKED_DEPARTMENTS, buildJobDetailPath } from '../config/workflowConfig';
 import { isAdminUser } from '../config/authUtils';
 
 const ITEMS_PER_PAGE = 10;
@@ -142,7 +142,7 @@ export default function SearchJobsSection({
     if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
     const targetId = job?.id ?? job?.externalId;
     if (!targetId) return;
-    navigate(canUseAdminRoute ? `/admin/jobs/${targetId}` : `/jobs/${targetId}`);
+    navigate(buildJobDetailPath(job, { isAdmin: canUseAdminRoute, preferredDept: selectedDept }));
   };
   const [deletingJobId, setDeletingJobId] = useState(null);
 

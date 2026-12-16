@@ -84,3 +84,18 @@ export function getNextTargetCompletionLabel(deptKey) {
   return NEXT_TARGET_LABEL_MAP[norm] || 'Target Completion for Electrical Design';
 }
 
+export function buildJobDetailPath(job, { isAdmin = false, preferredDept = '' } = {}) {
+  const targetId = typeof job === 'object' && job !== null
+    ? (job.id ?? job._id ?? job.externalId)
+    : job;
+  if (!targetId) return isAdmin ? '/admin/jobs' : '/jobs';
+  const base = isAdmin ? `/admin/jobs/${targetId}` : `/jobs/${targetId}`;
+  const rawDept = (preferredDept && preferredDept !== 'all')
+    ? preferredDept
+    : (typeof job === 'object' && job !== null ? (job.currentDepartment || job.targetDepartment || '') : '');
+  const trimmed = String(rawDept || '').trim();
+  if (!trimmed) return base;
+  const canonical = normalizeDepartmentKey(trimmed);
+  return `${base}?department=${encodeURIComponent(canonical)}`;
+}
+

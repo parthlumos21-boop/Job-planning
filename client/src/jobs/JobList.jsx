@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { FileText, Loader2, Search, ChevronLeft, ChevronRight, X, ExternalLink, CheckCircle2, Clock, AlertCircle, ArrowRightLeft } from 'lucide-react';
 import ExcelTable from '../components/ExcelTable';
 import { DEPARTMENT_PROGRESS } from './jobProgress';
+import { buildJobDetailPath } from '../config/workflowConfig';
 import DepartmentHandoverModal from './DepartmentHandoverModal';
 import { cleanJobNo, isMarketingUser } from '../config/marketingFormConfig';
 
@@ -39,8 +40,13 @@ export default function JobList({ title }) {
   const effectiveDept = isAdmin ? searchDeptQuery : (searchDeptQuery || userPrimaryDept);
 
   useEffect(() => {
-    if (searchDeptQuery && searchDeptQuery.toLowerCase() === 'marketing') {
+    const deptLower = (searchDeptQuery || '').trim().toLowerCase();
+    if (deptLower === 'marketing') {
       navigate('/my-tasks', { replace: true });
+      return;
+    }
+    if (['design', 'mechanical', 'purchase', 'production'].includes(deptLower)) {
+      navigate(isAdmin ? `/admin/dashboard?department=${encodeURIComponent(deptLower)}` : '/my-tasks', { replace: true });
       return;
     }
     fetchJobs();
@@ -254,7 +260,7 @@ export default function JobList({ title }) {
                 </button>
               )}
               <Link
-                to={`/jobs/${selectedJob.id || selectedJob._id || selectedJob.externalId}`}
+                to={buildJobDetailPath(selectedJob, { isAdmin, preferredDept: effectiveDept })}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors"
               >
                 <ExternalLink size={14} />

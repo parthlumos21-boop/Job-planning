@@ -7,10 +7,11 @@ import {
 } from 'lucide-react';
 import { DEPARTMENT_DASHBOARD_META, resolveDepartmentKey } from '../dashboard/DepartmentDashboard';
 import { isAdminUser, isKevalUser, formatUserDisplayName } from '../config/authUtils';
+import { isMarketingLead } from '../config/marketingFormConfig';
 
 const ROUTE_PAGE_TITLES = {
   '/dashboard': 'Dashboard',
-  '/admin/dashboard': 'Admin Dashboard',
+  '/admin/dashboard': 'Main Dashboard',
   '/jobs/new': 'New Job Registration',
   '/admin/jobs/new': 'New Job Registration',
   '/search-jobs': 'Search Jobs',
@@ -77,10 +78,16 @@ export default function TopHeader({
     navigate(path);
   };
 
+  const isKeval = isKevalUser(user);
+  const isMktLead = isMarketingLead(user);
   const displayName = formatUserDisplayName(user);
-  const roleBadgeLabel = isAdmin
-    ? 'Admin'
-    : (deptName && deptName !== 'Administrator' ? deptName : 'User');
+  const roleBadgeLabel = isKeval
+    ? 'Superadmin'
+    : isAdmin
+      ? 'Admin'
+      : isMktLead
+        ? 'Marketing Admin'
+        : (deptName && deptName !== 'Administrator' ? deptName : 'User');
   const displayEmail = user?.email || (user?.username ? `${user.username.toLowerCase().replace(/\s+/g, '')}@swatiswitchgears.com` : 'user@swatiswitchgears.com');
   const initial = displayName ? displayName.charAt(0).toUpperCase() : 'U';
 

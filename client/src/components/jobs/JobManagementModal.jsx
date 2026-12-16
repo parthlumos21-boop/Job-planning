@@ -1,6 +1,6 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, X } from 'lucide-react';
+import { ArrowLeft, X, Briefcase, FileText, Users, Building2, UserCheck } from 'lucide-react';
 import {
   ResponsiveContainer,
   PieChart,
@@ -26,7 +26,7 @@ const DEPT_LABELS = {
   design: 'Electrical Design',
   mechanical: 'Mechanical Design',
   purchase: 'Procurement',
-  production: 'Production',
+  production: 'Production & QC & Dispatch',
   qc: 'QC',
   dispatch: 'Dispatch',
 };
@@ -76,22 +76,15 @@ export default function JobManagementModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [job, onClose]);
 
-  useEffect(() => {
-    if (Array.isArray(initialSchedules)) {
-      setSchedules(initialSchedules);
-      setLoading(false);
-      return;
-    }
+  const fetchSchedules = useCallback(() => {
     if (!job?.jobNo) {
       setSchedules([]);
       return;
     }
-    let cancelled = false;
     setLoading(true);
     api
       .get('/analytics/overdue-summary', { params: { job: job.jobNo } })
       .then((res) => {
-        if (cancelled) return;
         const ganttJobs = Array.isArray(res.data?.ganttJobs) ? res.data.ganttJobs : [];
         const matched = ganttJobs.find(
           (gj) => String(gj.jobNo || '').toLowerCase() === String(job.jobNo || '').toLowerCase() || gj.jobId === job.jobId
@@ -99,13 +92,21 @@ export default function JobManagementModal({
         setSchedules(Array.isArray(matched?.schedules) ? matched.schedules : []);
       })
       .catch(() => {
-        if (!cancelled) setSchedules([]);
+        setSchedules([]);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        setLoading(false);
       });
-    return () => { cancelled = true; };
-  }, [job?.jobId, job?.jobNo, initialSchedules]);
+  }, [job?.jobId, job?.jobNo]);
+
+  useEffect(() => {
+    if (Array.isArray(initialSchedules)) {
+      setSchedules(initialSchedules);
+      setLoading(false);
+      return;
+    }
+    fetchSchedules();
+  }, [initialSchedules, fetchSchedules]);
 
   const analytics = useMemo(() => {
     const counts = { planned: 0, in_progress: 0, completed: 0, on_hold: 0, overdue: 0 };
@@ -136,7 +137,7 @@ export default function JobManagementModal({
       aria-label={`Job Management for Job #${job.jobNo}`}
     >
       <div
-        className="w-full max-w-5xl max-h-[88vh] flex flex-col bg-slate-50 rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+        className="w-full max-w-6xl max-h-[90vh] flex flex-col bg-slate-50 rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -188,10 +189,68 @@ export default function JobManagementModal({
           )}
 
           {activePanel === 'timeline' && (
-            <JobGanttTimeline
-              schedules={schedules}
-              jobTitle={`#${job.jobNo} · ${job.projectName || ''}`}
-            />
+            <div className="space-y-4">
+              {/* 5-Column Job Info Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 bg-white rounded-xl border border-slate-200 p-3">
+                <div className="flex items-center gap-2.5 px-2 py-1 border-r border-slate-100 last:border-r-0 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-red-50 text-[#C8102E] flex items-center justify-center shrink-0">
+                    <Briefcase size={15} />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-[10px] text-slate-400 font-medium">Job Number</span>
+                    <span className="block text-xs font-bold text-[#C8102E] truncate">{job.jobNo || '—'}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 px-2 py-1 border-r border-slate-100 last:border-r-0 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-red-50 text-[#C8102E] flex items-center justify-center shrink-0">
+                    <FileText size={15} />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-[10px] text-slate-400 font-medium">Job Name</span>
+                    <span className="block text-xs font-bold text-slate-900 truncate" title={job.jobName}>{job.jobName || '—'}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 px-2 py-1 border-r border-slate-100 last:border-r-0 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-red-50 text-[#C8102E] flex items-center justify-center shrink-0">
+                    <Users size={15} />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-[10px] text-slate-400 font-medium">Assigned User</span>
+                    <span className="block text-xs font-bold text-slate-900 truncate">{job.assignedToName || job.responsibleEnggName || '—'}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 px-2 py-1 border-r border-slate-100 last:border-r-0 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-red-50 text-[#C8102E] flex items-center justify-center shrink-0">
+                    <Building2 size={15} />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-[10px] text-slate-400 font-medium">From Department</span>
+                    <span className="block text-xs font-bold text-slate-900 truncate">{job.departmentLabel || 'Marketing'}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 px-2 py-1 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-red-50 text-[#C8102E] flex items-center justify-center shrink-0">
+                    <UserCheck size={15} />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-[10px] text-slate-400 font-medium">Responsible Engineer</span>
+                    <span className="block text-xs font-bold text-slate-900 truncate">{job.responsibleEnggName || '—'}</span>
+                  </div>
+                </div>
+              </div>
+
+              <JobGanttTimeline
+                schedules={schedules}
+                jobId={job.jobId}
+                jobNo={job.jobNo}
+                jobTitle={`#${job.jobNo} · ${job.projectName || ''}`}
+                assignedUser={job.assignedToName || job.responsibleEnggName || ''}
+                responsibleEnggName={job.responsibleEnggName || ''}
+                departmentEngineers={job.engineers || null}
+                showSummary
+                onDelaySubmitted={fetchSchedules}
+              />
+            </div>
           )}
 
           {activePanel === 'analytics' && (
