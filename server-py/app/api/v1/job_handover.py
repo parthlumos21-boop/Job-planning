@@ -3142,6 +3142,12 @@ async def handover_to_next_department(
     from_worker_id = await _resolve_valid_user_id(db, None, sender_name)
     primary_receiver = resp_engineers_list[0] if resp_engineers_list else resp_engg
     receiver_id = await _resolve_valid_user_id(db, None, primary_receiver)
+    target_account_id = None
+    if primary_receiver:
+        acc_res = await db.execute(
+            select(Account.id).where(func.lower(Account.username) == primary_receiver.strip().lower())
+        )
+        target_account_id = acc_res.scalar_one_or_none()
 
     # Rule 1: Handover creates an incoming record for the next department (status = 'Pending Acceptance')
     try:
@@ -3151,7 +3157,7 @@ async def handover_to_next_department(
             from_department=from_dept,
             to_department=target_dept,
             from_worker_id=from_worker_id,
-            target_assigned_user_id=receiver_id,
+            target_assigned_user_id=target_account_id,
             target_assigned_user_name=resp_engg,
             performed_by=sender_name,
             responsible_engg_name=resp_engg,
@@ -3255,6 +3261,8 @@ async def handover_to_next_department(
     from_fields["handoverConfirmed"] = True
     if handover_status:
         from_fields["handoverStatus"] = handover_status
+        from_fields["handoverStatusBy"] = sender_name
+        job.client_status = handover_status
     received_date_val = body.get("receivedDate") or body.get("received_date")
     end_date_val = body.get("endDate") or body.get("end_date")
     if received_date_val:
@@ -3265,21 +3273,29 @@ async def handover_to_next_department(
     setattr(job, "fields", fields_map)
     flag_modified(job, "fields")
 
-    await sync_handover_schedules(
-        db,
-        job,
-        from_dept=from_dept,
-        target_dept=target_dept_norm,
-        received_date=received_date_val,
-        end_date=end_date_val,
-        now_dt=now,
-    )
+    try:
+        await sync_handover_schedules(
+            db,
+            job,
+            from_dept=from_dept,
+            target_dept=target_dept_norm,
+            received_date=received_date_val,
+            end_date=end_date_val,
+            now_dt=now,
+        )
+    except Exception as exc:
+        await db.rollback()
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Handover schedule sync error: {type(exc).__name__}: {exc}"
+        )
 
     # Update job stage & ownership (preserve Marketing's original responsible_engg_name; assign receiver to target_dept)
     job.current_department = target_dept
     job.current_workflow_status = "Pending Acceptance"
-    job.assigned_user_id = None
-    job.assigned_user_name = ""
+    job.assigned_user_id = receiver_id
+    job.assigned_user_name = resp_engg or ""
     vis_depts = [
         normalize_dept_key(d)
         for d in (getattr(job, "visible_to_departments", None) or [])
@@ -3297,8 +3313,8 @@ async def handover_to_next_department(
         engineers_map[target_dept_norm] = resp_engineers_list
         setattr(job, "engineers", engineers_map)
         flag_modified(job, "engineers")
-    job.handover_status = f"Submitted to {target_dept.capitalize()}"
-    job.current_action = f"Waiting for {target_dept.capitalize()} acceptance"
+    job.handover_status = f"Submitted to {target_dept.capitalize()} (Handover to {resp_engg})" if resp_engg else f"Submitted to {target_dept.capitalize()}"
+    job.current_action = f"Handover to {resp_engg}" if resp_engg else f"Waiting for {target_dept.capitalize()} acceptance"
 
     # Audit log (created alongside successful handover transfer)
     handover_ts = datetime.now(timezone.utc).isoformat()
@@ -3323,6 +3339,8 @@ async def handover_to_next_department(
             "note": notes or "Job successfully handed over to the responsible engineer.",
             "activityType": "JOB_HANDED_OVER",
             "status": "Pending Acceptance",
+            "handoverStatus": handover_status,
+            "handoverStatusBy": sender_name if handover_status else "",
         },
         updated_by=sender_name
     )
@@ -3535,13 +3553,13 @@ async def get_incoming_jobs(
 ):
     is_admin = is_admin_or_keval(user)
     user_depts = [normalize_dept_key(d) for d in (user.departments or [])]
+    user_tokens = {
+        v.strip().lower()
+        for v in (user.name, user.username)
+        if v and str(v).strip()
+    }
 
-    stmt = select(Job).where(Job.current_workflow_status == "Pending Acceptance")
-    if not is_admin:
-        stmt = stmt.where(
-            or_(*[func.lower(Job.current_department) == ud for ud in user_depts])
-        )
-    stmt = stmt.order_by(desc(Job.id))
+    stmt = select(Job).where(Job.current_workflow_status == "Pending Acceptance").order_by(desc(Job.id))
     res = await db.execute(stmt)
     jobs_list = res.scalars().all()
 
@@ -3554,6 +3572,25 @@ async def get_incoming_jobs(
         ).order_by(desc(JobHandover.id))
         h_res = await db.execute(h_stmt)
         handover = h_res.scalars().first()
+
+        if not is_admin:
+            cur_dept = normalize_dept_key(j.current_department)
+            from_dept = normalize_dept_key(handover.from_department) if handover else ""
+            dept_match = cur_dept in user_depts or (from_dept and from_dept in user_depts)
+            eng_names = set()
+            if j.responsible_engg_name and str(j.responsible_engg_name).strip():
+                eng_names.add(str(j.responsible_engg_name).strip().lower())
+            if handover:
+                for val in (handover.responsible_engg_name, handover.target_assigned_user_name, handover.performed_by):
+                    if val and str(val).strip():
+                        eng_names.add(str(val).strip().lower())
+            dept_engs = (j.engineers or {}).get(cur_dept) or []
+            if isinstance(dept_engs, list):
+                for val in dept_engs:
+                    if val and str(val).strip():
+                        eng_names.add(str(val).strip().lower())
+            if not dept_match and not (user_tokens & eng_names):
+                continue
 
         # Get attached documents from PostgreSQL job_documents
         doc_stmt = select(JobDocument).where(JobDocument.job_id == j.id).order_by(desc(JobDocument.id))
@@ -3652,11 +3689,21 @@ async def accept_incoming_job(
     )
     h_res = await db.execute(h_stmt)
     handover = h_res.scalars().first()
-    if handover:
-        handover.is_current_pending = False
-        handover.status_at_handover = "Accepted"
-        setattr(handover, "accepted_by", user_name)
-        setattr(handover, "accepted_at", now)
+    if not handover:
+        raise HTTPException(
+            status_code=400,
+            detail="This handover has already been approved or is no longer pending."
+        )
+
+    handover.is_current_pending = False
+    handover.status_at_handover = "Accepted"
+    setattr(handover, "accepted_by", user_name)
+    setattr(handover, "accepted_at", now)
+
+    from_dept_norm = normalize_dept_key(handover.from_department) or "marketing"
+    cur_dept_norm = normalize_dept_key(job.current_department) or "design"
+    target_eng_name = getattr(handover, "responsible_engg_name", "") or getattr(handover, "target_assigned_user_name", "") or ""
+    handed_over_by = getattr(handover, "performed_by", "") or ""
 
     job.current_workflow_status = "In Progress"
     job.handover_status = f"Accepted by {job.current_department.capitalize()}"
@@ -3665,14 +3712,42 @@ async def accept_incoming_job(
     # Update tasks status to In Progress
     t_stmt = select(DepartmentTask).where(
         DepartmentTask.job_id == job.id,
-        DepartmentTask.department == normalize_dept_key(job.current_department)
+        DepartmentTask.department == cur_dept_norm
     )
     t_res = await db.execute(t_stmt)
     for t in t_res.scalars().all():
         if t.status in ["Pending Review", "Open"]:
             t.status = "In Progress"
 
-    await sync_accept_schedule(db, job, normalize_dept_key(job.current_department), now_dt=now)
+    await sync_accept_schedule(db, job, cur_dept_norm, now_dt=now)
+
+    accept_note = (
+        f"Approved by {user_name} (Design: {target_eng_name})"
+        if target_eng_name and target_eng_name.strip().lower() != user_name.strip().lower()
+        else f"Approved by {user_name}"
+    )
+    accept_activity = DepartmentActivity(
+        job_id=job.id,
+        department=from_dept_norm,
+        action="JOB_ACCEPTED",
+        old_value={"status": "Pending Acceptance"},
+        new_value={
+            "jobId": job.external_id or job.id,
+            "jobNumber": job.job_no,
+            "senderName": user_name,
+            "acceptedBy": user_name,
+            "handedOverBy": handed_over_by,
+            "receiverName": target_eng_name,
+            "fromDepartment": from_dept_norm,
+            "toDepartment": cur_dept_norm,
+            "handoverStatus": "Approved",
+            "handoverStatusBy": user_name,
+            "status": "Approved",
+            "note": accept_note,
+        },
+        updated_by=user_name,
+    )
+    db.add(accept_activity)
 
     await db.commit()
     await db.refresh(job)

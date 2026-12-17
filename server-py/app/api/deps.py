@@ -33,8 +33,8 @@ async def get_current_user(
     )
 
 def is_admin_or_keval(user: UserPayload) -> bool:
-    role = (user.role or "").lower()
-    uname = (user.username or "").lower()
+    role = (user.role or "").strip().lower()
+    uname = (user.username or "").strip().lower()
     return (
         role in ["admin", "executive", "superadmin"]
         or uname in ["keval v shah", "keval", "kevalvshah"]

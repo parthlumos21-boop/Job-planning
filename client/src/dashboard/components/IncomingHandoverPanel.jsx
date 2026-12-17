@@ -93,6 +93,8 @@ export default function IncomingHandoverPanel({
           'design'
         ),
         priority: String(raw?.priority || matchedJob?.priority || 'Normal').trim(),
+        acceptedBy: String(raw?.acceptedBy || matchedJob?.handoverSummary?.latestHandover?.acceptedBy || '').trim(),
+        designEngineer: String(raw?.responsibleEngineer || matchedJob?.handoverSummary?.latestHandover?.responsibleEngineer || '').trim(),
         statusBucket,
         badge: getStatusBadge(statusBucket),
       });
@@ -233,6 +235,16 @@ export default function IncomingHandoverPanel({
                       <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${row.badge.cls}`}>
                         {row.badge.label}
                       </span>
+                      {row.acceptedBy && (
+                        <div className="text-[9.5px] font-semibold text-emerald-700 truncate max-w-[140px] mt-0.5" title={`Approved by ${row.acceptedBy}`}>
+                          Approved by {row.acceptedBy}
+                        </div>
+                      )}
+                      {row.designEngineer && row.designEngineer.toLowerCase() !== row.acceptedBy.toLowerCase() && (
+                        <div className="text-[9.5px] font-medium text-indigo-700 truncate max-w-[140px]" title={`Design: ${row.designEngineer}`}>
+                          Design: {row.designEngineer}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2 px-2.5 text-right whitespace-nowrap">
                       <button

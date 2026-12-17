@@ -127,6 +127,7 @@ class Job(Base):
     assigned_user_id = Column(Integer, nullable=True)
     assigned_user_name = Column(String(255), default="")
     current_workflow_status = Column(String(50), default="In Progress", index=True)
+    client_status = Column(String(50), default="", index=True)
     expected_date = Column(Date, nullable=True)
 
     # JSONB columns

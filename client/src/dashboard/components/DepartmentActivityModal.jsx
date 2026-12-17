@@ -72,16 +72,27 @@ export function formatActivitySummary(act) {
     const receiver = String(nv.receiverName || nv.responsible_engg || nv.responsibleEngineer || '').trim();
     const toRaw = nv.toDepartment || nv.to_department || act.toDepartment || '';
     const isReturn = actionKey.includes('RETURN');
+    const isAccept = actionKey.includes('ACCEPT');
     const isHandover = actionKey.includes('HAND');
+    const approver = String(nv.acceptedBy || performer).trim();
     const whoFlow = isReturn
       ? (receiver ? `${performer} returned job to ${receiver}` : `${performer} returned this job`)
+      : isAccept
+        ? (receiver && receiver.toLowerCase() !== approver.toLowerCase()
+          ? `${approver} approved handover (Design: ${receiver})`
+          : `${approver} approved handover`)
       : isHandover
         ? (receiver ? `${performer} completed & handed over to ${receiver}` : `${performer} completed & handed over this job`)
         : (receiver ? `${performer} → ${receiver}` : performer);
-    const deptFlow = toRaw ? `${act.department || ''} → ${toRaw}` : '';
+    const deptFlow = toRaw ? `${nv.fromDepartment || act.department || ''} → ${toRaw}` : '';
+    const handoverOpt = String(nv.handoverStatus || '').trim();
+    const handoverOptBy = String(nv.handoverStatusBy || approver || performer || '').trim();
+    const handoverOptLabel = handoverOpt
+      ? (handoverOptBy ? `${handoverOpt} by ${handoverOptBy}` : handoverOpt)
+      : '';
     const note = String(act.notes || nv.remarks || nv.note || '').trim();
-    const isGenericNote = note === 'Job successfully handed over to the responsible engineer.';
-    return [whoFlow, deptFlow, !isGenericNote ? note : ''].filter(Boolean).join(' · ');
+    const isGenericNote = note === 'Job successfully handed over to the responsible engineer.' || note.startsWith('Approved by ');
+    return [whoFlow, deptFlow, handoverOptLabel, !isGenericNote ? note : ''].filter(Boolean).join(' · ');
   }
 
   if (actionKey.includes('COMPLET')) {

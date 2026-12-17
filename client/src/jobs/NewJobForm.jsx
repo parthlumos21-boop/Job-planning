@@ -43,6 +43,35 @@ const getAllYearWeekOptions = (year = new Date().getFullYear()) => {
 
 const ALL_YEAR_WEEK_OPTIONS = getAllYearWeekOptions();
 
+const getWeekLabelForDate = (isoDate) => {
+  if (!isoDate || typeof isoDate !== 'string') return '';
+  const m = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return '';
+  const year = Number(m[1]);
+  const target = new Date(year, Number(m[2]) - 1, Number(m[3]));
+  const startOfYear = new Date(year, 0, 1);
+  const diffDays = Math.floor((target - startOfYear) / 86400000);
+  const weekNum = Math.min(52, Math.max(1, Math.floor(diffDays / 7) + 1));
+  const yearWeeks = year === new Date().getFullYear() ? ALL_YEAR_WEEK_OPTIONS : getAllYearWeekOptions(year);
+  return yearWeeks[weekNum - 1] || '';
+};
+
+const getIsoDateFromWeekLabel = (weekLabel) => {
+  if (!weekLabel || typeof weekLabel !== 'string') return '';
+  const trimmed = weekLabel.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return trimmed.slice(0, 10);
+  const m = trimmed.match(/^Week\s+(\d{1,2})\s+\(/i);
+  if (!m) return '';
+  const weekNum = Number(m[1]);
+  if (!Number.isFinite(weekNum) || weekNum < 1 || weekNum > 52) return '';
+  const year = new Date().getFullYear();
+  const startOfYear = new Date(year, 0, 1);
+  const end = new Date(startOfYear);
+  end.setDate(startOfYear.getDate() + (weekNum - 1) * 7 + 6);
+  if (weekNum === 52) end.setFullYear(year, 11, 31);
+  return end.toLocaleDateString('en-CA');
+};
+
 const FIELD_DEPARTMENT_MAP = {
   marketing: ['Transportation', 'Packing', 'Inspection Call Required', 'Inspection Call date', 'Contact Number', 'Marketing Remarks'],
   design: [
@@ -259,17 +288,7 @@ const REQUIRED_DEPARTMENT_FIELDS = {
   design: [
     { key: 'BOM Prepare Engnieer Name', label: 'BOM Prepare Engnieer Name' },
     { key: 'Drawing Submission Engineer Name', label: 'Drawing Submission Engineer Name' },
-    ...[0, 1, 2].flatMap((rev) => [
-      ...['GA', 'SLD', 'BOQ', 'CONTROL'].map((doc) => ({
-        key: `Rev R${rev} ${doc} Name of Peson`,
-        label: `Rev R${rev} ${doc} Name of Peson`
-      })),
-      {
-        key: `Rev R${rev} PDF Name of Peson`,
-        label: `Rev R${rev} PDF Name of Peson`,
-        aliases: [`Rev R${rev} PDF Name`, `Rev R${rev} PDF Name of Person`]
-      }
-    ])
+    { key: 'Rev R0 GA Name of Peson', label: 'Rev R0 GA Name of Peson' }
   ],
   mechanical: [
     { key: 'Fabrication Prepare Engnieer Name', label: 'Fabrication Prepare Engnieer Name' },
@@ -490,17 +509,18 @@ export default function NewJobForm() {
   }, [id]);
 
   // My Task Planning State (Regular Department Users & Admin)
+  const defaultEndWeek = id ? '' : getWeekLabelForDate(getTodayIsoDate());
   const [myTask, setMyTask] = useState({
     estimatedEffortHours: '',
     taskStartDate: new Date().toISOString().split('T')[0],
-    taskEndDate: '',
+    taskEndDate: defaultEndWeek,
     taskTargetCompletionDate: ''
   });
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [taskModalDraft, setTaskModalDraft] = useState({
     estimatedEffortHours: '',
     taskStartDate: new Date().toISOString().split('T')[0],
-    taskEndDate: '',
+    taskEndDate: defaultEndWeek,
     taskTargetCompletionDate: ''
   });
   const [taskModalError, setTaskModalError] = useState('');
@@ -584,6 +604,13 @@ export default function NewJobForm() {
       }
       return next;
     });
+    if (field === 'dataGivenToDesign' && cleanVal) {
+      const weekLabel = getWeekLabelForDate(cleanVal);
+      if (weekLabel) {
+        setMyTask(prev => ({ ...prev, taskEndDate: weekLabel }));
+        setTaskModalDraft(prev => ({ ...prev, taskEndDate: weekLabel }));
+      }
+    }
   };
 
   const isDepartmentUserField = (field) => {
@@ -626,10 +653,27 @@ export default function NewJobForm() {
   };
 
   const requiredDepartments = () => {
-    if (showAllForms) return Object.keys(REQUIRED_DEPARTMENT_FIELDS);
+    if (isAdmin) {
+      if (activeFormDept === 'production' || activeFormDept === 'qc') return ['production'];
+      if (activeFormDept === 'dispatch') return ['dispatch'];
+      return REQUIRED_DEPARTMENT_FIELDS[activeFormDept] ? [activeFormDept] : [];
+    }
     if (primaryDept === 'production' || primaryDept === 'qc') return ['production'];
     if (primaryDept === 'dispatch') return ['production', 'dispatch'];
     return REQUIRED_DEPARTMENT_FIELDS[primaryDept] ? [primaryDept] : [];
+  };
+
+  const hasAnyR0PersonFilled = () => {
+    const r0Keys = [
+      ...['GA', 'SLD', 'BOQ', 'CONTROL'].flatMap((doc) => [
+        `Rev R0 ${doc} Name of Peson`,
+        `Rev R0 ${doc} Name of Person`
+      ]),
+      'Rev R0 PDF Name of Peson',
+      'Rev R0 PDF Name of Person',
+      'Rev R0 PDF Name'
+    ];
+    return r0Keys.some((k) => hasValue(deptFields[k]));
   };
 
   const validateRequiredFields = () => {
@@ -649,17 +693,9 @@ export default function NewJobForm() {
         fieldsToValidate = [
           { key: 'BOM Prepare Engnieer Name', label: 'BOM Prepare Engnieer Name' },
           { key: 'Drawing Submission Engineer Name', label: 'Drawing Submission Engineer Name' },
-          ...['GA', 'SLD', 'BOQ', 'CONTROL'].flatMap((doc) =>
-            (docRevisions[doc] || [0]).map((rev) => ({
-              key: `Rev R${rev} ${doc} Name of Peson`,
-              label: `Rev R${rev} ${doc} Name of Peson`
-            }))
-          ),
-          ...(docRevisions.PDF || [0]).map((rev) => ({
-            key: `Rev R${rev} PDF Name of Peson`,
-            label: `Rev R${rev} PDF Name of Peson`,
-            aliases: [`Rev R${rev} PDF Name`, `Rev R${rev} PDF Name of Person`]
-          }))
+          ...(hasAnyR0PersonFilled()
+            ? []
+            : [{ key: 'Rev R0 GA Name of Peson', label: 'Rev R0 GA Name of Peson', aliases: ['Rev R0 GA Name of Person'] }])
         ];
       }
       fieldsToValidate.forEach((field) => {
@@ -712,7 +748,9 @@ export default function NewJobForm() {
         }
       } else {
         // New Job Mode (/jobs/new): Supports single or N comma-separated Job Nos
-        const targetDepartment = primaryDept === 'admin' ? 'marketing' : primaryDept;
+        const targetDepartment = isAdmin
+          ? (activeFormDept || 'marketing')
+          : (primaryDept === 'admin' ? 'marketing' : primaryDept);
         const allDepartmentsData = buildDepartmentPayload(deptFields, targetDepartment, true);
         const rawJobNos = (core.jobNo || '')
           .split(/[\n,]+/)
@@ -721,6 +759,7 @@ export default function NewJobForm() {
         const jobNoList = rawJobNos.length > 0 ? rawJobNos : [''];
         const basePayload = {
           ...core,
+          assignedEngineerId: core.assignedEngineerId ? Number(core.assignedEngineerId) : null,
           date: new Date().toISOString().split('T')[0],
           targetDepartment,
           allDepartmentsData,
@@ -764,7 +803,11 @@ export default function NewJobForm() {
       }
     } catch (err) {
       console.error(err);
-      setError(err.response?.data?.detail || err.response?.data?.error || 'Failed to save job');
+      const detail = err.response?.data?.detail;
+      const msg = Array.isArray(detail)
+        ? detail.map((d) => d?.msg || JSON.stringify(d)).join(', ')
+        : (detail || err.response?.data?.error || (typeof err.response?.data === 'string' && err.response.data.trim() ? err.response.data : ''));
+      setError(msg || 'Failed to save job');
       setSaving(false);
       submittingRef.current = false;
     }
@@ -1059,23 +1102,6 @@ export default function NewJobForm() {
               One Project Name &rarr; Multiple Job Numbers &rarr; Individual Department Details &amp; Job Planning
             </p>
           </div>
-          {showMarketingSelection && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedJobId('');
-                  setCore(buildDefaultCore());
-                  setDeptFields(buildDefaultDeptFields());
-                  setCurrentJob(null);
-                }}
-                className="h-8 px-3 rounded-lg border border-[#C8102E]/30 bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[#C8102E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus size={13} />
-                <span>Add New Job</span>
-              </button>
-            </div>
-          )}
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -1555,13 +1581,13 @@ export default function NewJobForm() {
                           </div>
 
                           <div>
-                            <label className={requiredDeptLabelClass(personKey, [oldPersonKey])}>
-                              Name of Peson {requiredMark}
+                            <label className={doc === 'GA' && rev === 0 && !hasAnyR0PersonFilled() ? requiredDeptLabelClass(personKey, [oldPersonKey]) : labelClass}>
+                              Name of Peson {doc === 'GA' && rev === 0 ? requiredMark : null}
                             </label>
                             <select
                               value={deptFields[personKey] || deptFields[oldPersonKey] || ''}
                               onChange={e => handleDeptChange(personKey, e.target.value)}
-                              className={requiredDeptSelectClass(personKey, [oldPersonKey])}
+                              className={doc === 'GA' && rev === 0 && !hasAnyR0PersonFilled() ? requiredDeptSelectClass(personKey, [oldPersonKey]) : selectClass}
                             >
                               <option value="">-- Select --</option>
                               {DEPARTMENT_USER_OPTIONS.design.map(opt => (
@@ -1638,13 +1664,13 @@ export default function NewJobForm() {
                       </div>
 
                       <div>
-                        <label className={requiredDeptLabelClass(`Rev R${rev} PDF Name of Peson`, [`Rev R${rev} PDF Name`, `Rev R${rev} PDF Name of Person`])}>
-                          Name of Peson {requiredMark}
+                        <label className={labelClass}>
+                          Name of Peson
                         </label>
                         <select
                           value={deptFields[`Rev R${rev} PDF Name of Peson`] || deptFields[`Rev R${rev} PDF Name of Person`] || deptFields[`Rev R${rev} PDF Name`] || ''}
                           onChange={e => handleDeptChange(`Rev R${rev} PDF Name of Peson`, e.target.value)}
-                          className={requiredDeptSelectClass(`Rev R${rev} PDF Name of Peson`, [`Rev R${rev} PDF Name`, `Rev R${rev} PDF Name of Person`])}
+                          className={selectClass}
                         >
                           <option value="">-- Select --</option>
                           {DEPARTMENT_USER_OPTIONS.design.map(opt => (
@@ -2144,6 +2170,12 @@ export default function NewJobForm() {
                     return;
                   }
                   setMyTask({ ...taskModalDraft });
+                  if (showMarketingSelection && taskModalDraft.taskEndDate) {
+                    const syncedIso = getIsoDateFromWeekLabel(taskModalDraft.taskEndDate);
+                    if (syncedIso) {
+                      setCore(prev => ({ ...prev, dataGivenToDesign: syncedIso }));
+                    }
+                  }
                   setIsTaskConfigured(true);
                   setIsTaskModalOpen(false);
                 }}

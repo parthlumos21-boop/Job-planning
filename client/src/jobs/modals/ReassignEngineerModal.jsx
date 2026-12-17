@@ -10,10 +10,8 @@ export default function ReassignEngineerModal({
   onClose,
   onSuccess
 }) {
-  if (!isOpen || !job) return null;
-
-  const currentEngineer = job.responsibleEnggName || job.responsible_engg_name || job.responsibleEngineer || 'Unassigned';
-  const rawDept = String(job.currentDepartment || job.current_department || 'marketing').toLowerCase();
+  const currentEngineer = job?.responsibleEnggName || job?.responsible_engg_name || job?.responsibleEngineer || 'Unassigned';
+  const rawDept = String(job?.currentDepartment || job?.current_department || 'marketing').toLowerCase();
   const deptKey = rawDept.includes('design') ? 'design' : rawDept.includes('mech') ? 'mechanical' : rawDept.includes('purch') || rawDept.includes('proc') ? 'purchase' : rawDept.includes('prod') || rawDept.includes('qc') ? 'production' : 'marketing';
   const deptList = DEPARTMENT_USER_OPTIONS[deptKey] || DEPARTMENT_USER_OPTIONS.marketing || [];
   const availableEngineers = deptList.filter(
@@ -24,6 +22,8 @@ export default function ReassignEngineerModal({
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  if (!isOpen || !job) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();

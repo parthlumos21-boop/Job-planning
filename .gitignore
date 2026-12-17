@@ -10,8 +10,10 @@ node_modules/
 .DS_Store
 Thumbs.db
 
-# PM2 logs
+# PM2 / Background logs & PIDs
 *.log
+logs/
+.pids/
 
 # Python
 __pycache__/

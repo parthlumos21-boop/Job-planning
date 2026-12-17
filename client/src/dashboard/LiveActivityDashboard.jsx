@@ -165,18 +165,32 @@ function buildActivityDescription(act, deptLabelsMap) {
     const toRaw = nv.toDepartment || nv.to_department || act.toDepartment;
     const toKey = toRaw ? normalizeActivityDept(toRaw) : '';
     const toLabel = toKey ? (deptLabelsMap[toKey] || toRaw) : '';
+    const fromOptLabel = nv.fromDepartment ? (deptLabelsMap[normalizeActivityDept(nv.fromDepartment)] || nv.fromDepartment) : fromLabel;
 
-    const leftSide = senderName ? `${senderName} (${fromLabel})` : fromLabel;
+    if (actionKey.includes('ACCEPT')) {
+      const approver = String(nv.acceptedBy || senderName).trim();
+      const handedOverBy = String(nv.handedOverBy || '').trim();
+      const leftActor = handedOverBy ? `${handedOverBy} (${fromOptLabel})` : fromOptLabel;
+      const rightTarget = receiverName
+        ? (toLabel ? `${receiverName} (${toLabel})` : receiverName)
+        : toLabel;
+      const flowPart = rightTarget ? `Handover: ${leftActor} → ${rightTarget}` : '';
+      return [`Approved by ${approver}`, flowPart].filter(Boolean).join(' · ');
+    }
+
+    const leftSide = senderName ? `${senderName} (${fromOptLabel})` : fromOptLabel;
     const rightSide = receiverName
       ? (toLabel ? `${receiverName} (${toLabel})` : receiverName)
       : toLabel;
     const arrowLine = rightSide ? `${leftSide} → ${rightSide}` : '';
+    const handoverOpt = String(nv.handoverStatus || '').trim();
+    const handoverOptBy = String(nv.handoverStatusBy || senderName || '').trim();
+    const handoverOptLabel = handoverOpt
+      ? (handoverOptBy ? `${handoverOpt} by ${handoverOptBy}` : handoverOpt)
+      : '';
     const note = String(act.notes || nv.remarks || nv.note || '').trim();
     const isGenericNote = note === 'Job successfully handed over to the responsible engineer.';
-    if (arrowLine && note && !isGenericNote) {
-      return `${arrowLine} · ${note}`;
-    }
-    return arrowLine || note;
+    return [arrowLine, handoverOptLabel, !isGenericNote ? note : ''].filter(Boolean).join(' · ');
   }
 
   if (actionKey === 'COMMENT' || actionKey === 'CLARIFICATION_COMMENT') {
@@ -271,7 +285,12 @@ export default function LiveActivityDashboard() {
     return [...activities]
       .sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime())
       .filter((act) => {
-        if (selectedDept !== 'all' && normalizeActivityDept(act.department) !== selectedDept) {
+        const nv = act.newValue && typeof act.newValue === 'object' ? act.newValue : {};
+        if (
+          selectedDept !== 'all' &&
+          normalizeActivityDept(act.department) !== selectedDept &&
+          normalizeActivityDept(nv.toDepartment || nv.to_department || act.toDepartment) !== selectedDept
+        ) {
           return false;
         }
         if (!matchesActivityType(act.action, selectedType)) {

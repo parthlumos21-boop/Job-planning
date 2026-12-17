@@ -4,7 +4,7 @@ from sqlalchemy import select, update, func, delete, or_, desc
 from sqlalchemy.orm.attributes import flag_modified
 from typing import Any
 from app.db.session import get_db
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, is_admin_or_keval, is_keval_user
 from app.models import Job, Client, User, Account, JobFieldOption, DepartmentAssignment, DepartmentActivity, DepartmentTask, JobHandover, SystemConfig
 from app.schemas import (
     UserPayload, FieldUpdateRequest, StatusUpdateRequest,
@@ -14,7 +14,7 @@ from app.schemas import (
 router = APIRouter(prefix="/jobs", tags=["Jobs"])
 
 def is_keval(user: UserPayload) -> bool:
-    return (user.username or "").lower() == "keval v shah"
+    return is_keval_user(user)
 
 
 def normalize_dept_key(raw_dept: str | None) -> str:
@@ -178,6 +178,7 @@ def format_job_row(j: Job, department: str | None = None) -> dict:
         "currentWorkerId": j.current_worker_id,
         "currentWorkerPosition": j.current_worker_position or "",
         "handoverStatus": j.handover_status or "Draft",
+        "clientStatus": getattr(j, "client_status", "") or "",
         "planningOwnerId": j.planning_owner_id,
         "planningOwnerName": j.planning_owner_name or "",
         "handoverSubmittedAt": j.handover_submitted_at.isoformat() if j.handover_submitted_at else None,
@@ -221,7 +222,7 @@ async def _ensure_client_record(db: AsyncSession, raw_name: str | None) -> int |
 
 
 async def _ensure_field_option(db: AsyncSession, field_key: str, raw_value: str | None) -> None:
-    clean = str(raw_value or "").strip()
+    clean = str(raw_value or "").strip()[:128]
     if not clean or clean.lower() in ("n.a.", "na", "n/a", "-", "null", "none"):
         return
     existing = (
@@ -544,6 +545,9 @@ async def _attach_handover_summaries(db: AsyncSession, jobs: list[Job], rows: li
                 "fromDepartment": from_d,
                 "toDepartment": to_d,
                 "handedOverAt": h.handover_at.isoformat() if h.handover_at else None,
+                "responsibleEngineer": h.responsible_engg_name or h.target_assigned_user_name or "",
+                "acceptedBy": getattr(h, "accepted_by", None) or "",
+                "statusAtHandover": h.status_at_handover or "",
             }
             if idx == 0:
                 latest = entry
@@ -1249,20 +1253,53 @@ async def create_job(
     next_id = max_id + 1
 
     client_name = body.get("clientName", "")
-    client_id = body.get("clientId")
+    raw_client_id = body.get("clientId")
+    try:
+        client_id = int(raw_client_id) if raw_client_id not in (None, "") else None
+    except (TypeError, ValueError):
+        client_id = None
     if not client_id and client_name:
         client_id = await _ensure_client_record(db, client_name)
+
+    raw_assigned_eng_id = body.get("assignedEngineerId")
+    try:
+        candidate_eng_id = int(raw_assigned_eng_id) if raw_assigned_eng_id not in (None, "") else None
+    except (TypeError, ValueError):
+        candidate_eng_id = None
+
+    assigned_engineer_id = None
+    resp_engg_name = str(body.get("responsibleEnggName") or "").strip()
+    if candidate_eng_id is not None:
+        matched_user = (
+            await db.execute(
+                select(User).where(or_(User.id == candidate_eng_id, User.external_id == candidate_eng_id))
+            )
+        ).scalars().first()
+        if matched_user:
+            assigned_engineer_id = matched_user.id
+    if assigned_engineer_id is None and resp_engg_name:
+        matched_by_name = (
+            await db.execute(select(User).where(func.lower(User.name) == resp_engg_name.lower()))
+        ).scalars().first()
+        if matched_by_name:
+            assigned_engineer_id = matched_by_name.id
+
+    raw_sr_no = body.get("srNo")
+    try:
+        sr_no = int(raw_sr_no) if raw_sr_no not in (None, "") else next_id
+    except (TypeError, ValueError):
+        sr_no = next_id
 
     new_job = Job(
         external_id=next_id,
         client_id=client_id or 1,
         client_name=client_name,
-        sr_no=body.get("srNo", next_id),
+        sr_no=sr_no,
         job_no=body.get("jobNo", str(next_id)),
         panel_name=body.get("panelName", ""),
         project_name=body.get("projectName", ""),
         responsible_engg_name=body.get("responsibleEnggName", ""),
-        assigned_engineer_id=body.get("assignedEngineerId"),
+        assigned_engineer_id=assigned_engineer_id,
         handover_status=body.get("handoverStatus", "Draft"),
         handover_checklist=body.get("handoverChecklist", {}),
         attachments=body.get("attachments", []),
@@ -1281,7 +1318,7 @@ async def create_job(
         ttl=body.get("ttl", ""),
         target_department=body.get("targetDepartment", "marketing"),
         target_position=body.get("targetPosition", ""),
-        createdBy=user.username,
+        createdBy=user.name or user.username,
         visible_to_departments=list(set(
             ["marketing", str(body.get("targetDepartment", "marketing") or "marketing").lower().strip()]
             + [d.lower().strip() for d in (user.departments or []) if d and str(d).strip()]
@@ -1305,15 +1342,27 @@ async def create_job(
     )
 
     db.add(new_job)
-    await _persist_job_master_options(
-        db,
-        client_name=client_name,
-        panel_name=body.get("panelName"),
-        panel_type=body.get("typeOfPanel") or body.get("type_of_panel"),
-        industry=body.get("typeOfIndustries") or body.get("type_of_industries"),
-        fields_map=(body.get("fields") or body.get("allDepartmentsData"))
-    )
-    await db.flush()
+    try:
+        await _persist_job_master_options(
+            db,
+            client_name=client_name,
+            panel_name=body.get("panelName"),
+            panel_type=body.get("typeOfPanel") or body.get("type_of_panel"),
+            industry=body.get("typeOfIndustries") or body.get("type_of_industries"),
+            fields_map=(body.get("fields") or body.get("allDepartmentsData"))
+        )
+        await db.flush()
+    except Exception as flush_exc:
+        await db.rollback()
+        err_str = str(flush_exc).lower()
+        if "unique" in err_str or "duplicate" in err_str or "uq_jobs_job_no_lower" in err_str:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Job #{raw_job_no or new_job.job_no} already exists. Please use a unique Job Number."
+            )
+        import logging
+        logging.getLogger("uvicorn.error").exception("create_job flush failed")
+        raise HTTPException(status_code=500, detail=f"Database error while preparing job: {flush_exc}")
 
     u_dept = (user.departments[0] if user.departments else "marketing").lower()
 
@@ -1383,14 +1432,25 @@ async def create_job(
         if not t_date:
             t_date = s_date
 
+        verified_account_id = (
+            await db.execute(
+                select(Account.id).where(
+                    or_(
+                        Account.id == user.id,
+                        func.lower(Account.username) == (user.username or "").strip().lower(),
+                    )
+                )
+            )
+        ).scalar_one_or_none()
+
         dept_task = DepartmentTask(
             job_id=new_job.id,
             department=u_dept,
             task_name=f"{u_dept.title()} Engineering Task",
             description=f"Department task for Job #{new_job.job_no}",
-            assigned_user_id=user.id,
+            assigned_user_id=verified_account_id,
             assigned_user_name=user.name or user.username,
-            created_by_user_id=user.id,
+            created_by_user_id=verified_account_id,
             created_by_name=user.name or user.username,
             start_date=s_date,
             target_date=t_date,
@@ -1437,7 +1497,9 @@ async def create_job(
                 status_code=409,
                 detail=f"Job #{raw_job_no or new_job.job_no} already exists. Please use a unique Job Number."
             )
-        raise
+        import logging
+        logging.getLogger("uvicorn.error").exception("create_job commit failed")
+        raise HTTPException(status_code=500, detail=f"Database error while saving job: {commit_exc}")
     await db.refresh(new_job)
 
     # Automatically initialize dynamic department timeline schedules
@@ -1817,7 +1879,7 @@ async def delete_job(
     db: AsyncSession = Depends(get_db),
     user: UserPayload = Depends(get_current_user)
 ):
-    if not is_keval(user):
+    if not is_keval_user(user):
         raise HTTPException(status_code=403, detail="Only Keval V Shah can delete jobs")
 
     job_res = await db.execute(select(Job).where(or_(Job.external_id == id, Job.id == id)))
@@ -1833,6 +1895,12 @@ async def delete_job(
         JobProgressHistory,
         DepartmentAssignment,
         DepartmentActivity,
+        MarketingTask,
+        JobDocument,
+        JobDepartmentSchedule,
+        DepartmentExtensionRequest,
+        JobDepartmentDelayEvent,
+        JobDepartmentScheduleRevision,
     )
     job_ids = [job.id] + ([job.external_id] if job.external_id is not None else [])
     for model_cls in (
@@ -1844,6 +1912,13 @@ async def delete_job(
         JobProgressHistory,
         DepartmentAssignment,
         DepartmentActivity,
+        MarketingTask,
+        DepartmentTask,
+        JobDocument,
+        JobDepartmentSchedule,
+        DepartmentExtensionRequest,
+        JobDepartmentDelayEvent,
+        JobDepartmentScheduleRevision,
     ):
         await db.execute(delete(model_cls).where(model_cls.job_id.in_(job_ids)))
 

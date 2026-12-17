@@ -6,9 +6,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
-import { cleanJobNo } from '../config/marketingFormConfig';
+import { cleanJobNo, isMarketingUser } from '../config/marketingFormConfig';
 import { TRACKED_DEPARTMENTS, buildJobDetailPath } from '../config/workflowConfig';
-import { isAdminUser } from '../config/authUtils';
+import { isAdminUser, isKevalUser } from '../config/authUtils';
 
 const ITEMS_PER_PAGE = 10;
 
@@ -102,10 +102,48 @@ const getJobRowMeta = (job, user = null) => {
   }
 
   const formattedExpDate = job.deliveryDate || (job.stageDueDate ? job.stageDueDate.slice(0, 10) : '') || job.plannedEndAt || '—';
+  const designEngs = Array.isArray(job.engineers?.design)
+    ? job.engineers.design.filter(Boolean).join(', ')
+    : (typeof job.engineers?.design === 'string' ? job.engineers.design : '');
+  const latestToDept = String(job.handoverSummary?.latestHandover?.toDepartment || job.currentDepartment || '').toLowerCase();
+  const designEnggName =
+    designEngs ||
+    (latestToDept === 'design'
+      ? (job.handoverSummary?.latestHandover?.responsibleEngineer || job.targetAssignedUserName || '')
+      : '');
+  const isDesignTarget =
+    latestToDept === 'design' ||
+    hStatus.includes('design') ||
+    Boolean(designEngs) ||
+    Boolean((job.departmentStatus || {}).design && (job.departmentStatus || {}).design !== 'pending' && (job.departmentStatus || {}).design !== 'not_started');
+  const isPendingAcceptance =
+    String(job.currentWorkflowStatus || '').toLowerCase() === 'pending acceptance' ||
+    (isHandedOver && !hStatus.includes('accepted'));
+  const isDesignApproved =
+    isDesignTarget &&
+    !isPendingAcceptance &&
+    (hStatus.includes('accepted') ||
+      ['in_progress', 'completed', 'done'].includes(String((job.departmentStatus || {}).design || '').toLowerCase()) ||
+      String(job.currentWorkflowStatus || '').toLowerCase() === 'in progress');
+
+  const handoverToName =
+    designEnggName ||
+    job.handoverSummary?.latestHandover?.responsibleEngineer ||
+    job.targetAssignedUserName ||
+    '';
+
   const statusPill = isCompleted
     ? { label: 'Completed', cls: 'bg-emerald-100 text-emerald-800', Icon: CheckCircle2 }
     : isReturned
     ? { label: 'Returned', cls: 'bg-amber-100 text-amber-800', Icon: AlertTriangle }
+    : handoverToName && (isDesignTarget || isHandedOver || userHandover)
+    ? {
+        label: `Handover to ${handoverToName}`,
+        cls: isDesignApproved || userHandover
+          ? 'bg-emerald-100 text-emerald-800'
+          : 'bg-amber-100 text-amber-800',
+        Icon: isDesignApproved || userHandover ? CheckCircle2 : ArrowRightLeft,
+      }
     : userHandover
     ? { label: 'Handover Completed', cls: 'bg-emerald-100 text-emerald-800', Icon: CheckCircle2 }
     : isOverdue
@@ -114,10 +152,39 @@ const getJobRowMeta = (job, user = null) => {
     ? { label: 'In Review', cls: 'bg-indigo-100 text-indigo-800', Icon: ArrowRightLeft }
     : { label: 'In Progress', cls: 'bg-red-100 text-red-800', Icon: Clock };
 
+  const designApprovedBy = isDesignApproved
+    ? (job.handoverSummary?.latestHandover?.acceptedBy || designEnggName || '')
+    : '';
+  const latestFromDept = String(job.handoverSummary?.latestHandover?.fromDepartment || '').toLowerCase();
+  const handoverStatusOption = String(
+    job.clientStatus ||
+    (latestFromDept && job.fields?.[latestFromDept]?.handoverStatus) ||
+    job.fields?.marketing?.handoverStatus ||
+    job.allDepartmentsData?.marketing?.handoverStatus ||
+    ''
+  ).trim();
+  const handoverStatusBy = String(
+    (latestFromDept && job.fields?.[latestFromDept]?.handoverStatusBy) ||
+    job.fields?.marketing?.handoverStatusBy ||
+    job.allDepartmentsData?.marketing?.handoverStatusBy ||
+    (handoverStatusOption.toLowerCase() === 'approved' ? designApprovedBy : '') ||
+    userHandover?.handedOverBy ||
+    ''
+  ).trim();
+  const handoverStatusActorLabel = handoverStatusOption
+    ? (handoverStatusBy ? `${handoverStatusOption} by ${handoverStatusBy}` : handoverStatusOption)
+    : '';
+
   return {
     formattedExpDate,
     statusPill,
-    userHandover
+    userHandover,
+    designEnggName,
+    designApprovedBy,
+    isDesignTarget,
+    isPendingAcceptance,
+    handoverStatusOption,
+    handoverStatusActorLabel
   };
 };
 
@@ -134,15 +201,57 @@ export default function SearchJobsSection({
 }) {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const isKevalUser =
-    (user?.name || '').trim().toLowerCase() === 'keval v shah' ||
-    (user?.email || '').trim().toLowerCase().startsWith('keval');
+  const canDeleteJobs = isKevalUser(user);
   const canUseAdminRoute = isAdminUser(user);
+  const isStrictMarketing = isMarketingUser(user) && !canUseAdminRoute;
+  const userDeptsLower = (user?.departments || []).map((d) => String(d || '').toLowerCase().trim());
+  const userIdentityTokens = [user?.name, user?.username]
+    .map((v) => String(v || '').trim().toLowerCase())
+    .filter(Boolean);
+
+  const canUserApproveJob = (job, isPendingAcceptance) => {
+    if (!isPendingAcceptance) return false;
+    if (canUseAdminRoute) return true;
+    const curDept = String(job.currentDepartment || '').toLowerCase().trim();
+    const fromDept = String(job.handoverSummary?.latestHandover?.fromDepartment || '').toLowerCase().trim();
+    if ((curDept && userDeptsLower.includes(curDept)) || (fromDept && userDeptsLower.includes(fromDept))) {
+      return true;
+    }
+    const targetNames = [
+      ...(Array.isArray(job.engineers?.[curDept]) ? job.engineers[curDept] : []),
+      job.handoverSummary?.latestHandover?.responsibleEngineer,
+      job.handoverSummary?.latestHandover?.handedOverBy,
+      job.targetAssignedUserName,
+      job.responsibleEnggName,
+    ]
+      .map((v) => String(v || '').trim().toLowerCase())
+      .filter(Boolean);
+    return targetNames.some((n) => userIdentityTokens.includes(n));
+  };
+
+  const [approvingJobId, setApprovingJobId] = useState(null);
+  const handleApproveHandover = async (e, job) => {
+    e.stopPropagation();
+    const targetId = job?.id ?? job?.externalId;
+    if (!targetId) return;
+    setApprovingJobId(targetId);
+    try {
+      await api.post(`/jobs/${targetId}/incoming/accept`, {});
+      if (onRefresh) {
+        await onRefresh();
+      }
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to approve handover.');
+    } finally {
+      setApprovingJobId(null);
+    }
+  };
+
   const openJob = (e, job) => {
     if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
     const targetId = job?.id ?? job?.externalId;
     if (!targetId) return;
-    navigate(buildJobDetailPath(job, { isAdmin: canUseAdminRoute, preferredDept: selectedDept }));
+    navigate(buildJobDetailPath(job, { isAdmin: canUseAdminRoute, preferredDept: isStrictMarketing ? 'marketing' : selectedDept }));
   };
   const [deletingJobId, setDeletingJobId] = useState(null);
 
@@ -307,7 +416,7 @@ export default function SearchJobsSection({
             {/* Phone & Tablet Card View (< lg) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 lg:hidden">
               {paginatedJobs.map((job) => {
-                const { formattedExpDate, statusPill, userHandover } = getJobRowMeta(job, user);
+                const { formattedExpDate, statusPill, userHandover, designEnggName, designApprovedBy, isDesignTarget, isPendingAcceptance, handoverStatusActorLabel } = getJobRowMeta(job, user);
                 const StatusIcon = statusPill.Icon;
 
                 return (
@@ -346,11 +455,25 @@ export default function SearchJobsSection({
                       </div>
                       <div className="min-w-0">
                         <span className="text-slate-400 block">Engineer</span>
-                        <span className="font-medium text-slate-700 truncate block">{job.responsibleEnggName || 'Not Assigned'}</span>
+                        <span className="font-medium text-slate-700 truncate block">
+                          {job.createdBy || job.creator || job.responsibleEnggName || 'Not Assigned'}
+                        </span>
                       </div>
                       <div className="min-w-0">
                         <span className="text-slate-400 block">Expected Date</span>
                         <span className="font-semibold text-slate-800 truncate block">{formattedExpDate}</span>
+                      </div>
+                      <div className="min-w-0 col-span-2">
+                        <span className="text-slate-400 block">Electrical Design</span>
+                        <span className="font-semibold text-slate-800 truncate block">
+                          {designEnggName || designApprovedBy || '—'}
+                        </span>
+                      </div>
+                      <div className="min-w-0 col-span-2">
+                        <span className="text-slate-400 block">Client Status</span>
+                        <span className="font-semibold text-indigo-700 truncate block">
+                          {handoverStatusActorLabel || '—'}
+                        </span>
                       </div>
                     </div>
 
@@ -364,13 +487,13 @@ export default function SearchJobsSection({
                           <Eye size={11} />
                           <span>View</span>
                         </button>
-                        {isKevalUser && (
+                        {canDeleteJobs && (
                           <button
                             type="button"
                             onClick={(e) => handleDeleteJob(e, job)}
                             disabled={deletingJobId === job.id}
                             className="p-1.5 rounded-md bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 transition-all cursor-pointer disabled:opacity-50"
-                            title="Delete Job (Keval V Shah only)"
+                            title="Delete Job"
                           >
                             <Trash2 size={12} />
                           </button>
@@ -386,22 +509,24 @@ export default function SearchJobsSection({
             <div className="hidden lg:block overflow-x-hidden">
               <table className="w-full table-fixed text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10.5px]">
-                    <th className="py-2.5 px-2 text-slate-400 font-bold w-[4%] text-center">No</th>
-                    <th className="py-2.5 px-2 w-[9%]">Job No</th>
-                    <th className="py-2.5 px-2 w-[13%]">Project Name</th>
-                    <th className="py-2.5 px-2 w-[14%]">Customer</th>
-                    <th className="py-2.5 px-2 w-[15%]">Panel Name</th>
-                    <th className="py-2.5 px-2 w-[13%]">Engineer</th>
-                    <th className="py-2.5 px-2 w-[10%]">Exp. Date</th>
-                    <th className="py-2.5 px-2 w-[11%]">Status</th>
-                    <th className="py-2.5 px-2 text-right w-[11%]">Action</th>
+                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                    <th className="py-2.5 px-2 w-[8%]">Job No</th>
+                    <th className="py-2.5 px-2 w-[11%]">Project Name</th>
+                    <th className="py-2.5 px-2 w-[11%]">Customer</th>
+                    <th className="py-2.5 px-2 w-[12%]">Panel Name</th>
+                    <th className="py-2.5 px-2 w-[11%]">Engineer</th>
+                    <th className="py-2.5 px-2 w-[8%]">Exp. Date</th>
+                    <th className="py-2.5 px-2 w-[10%]">Electrical Design</th>
+                    <th className="py-2.5 px-2 w-[9%]">Client Status</th>
+                    <th className="py-2.5 px-2 w-[10%]">Handover Status</th>
+                    <th className="py-2.5 px-2 text-right w-[10%]">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {paginatedJobs.map((job, idx) => {
-                    const { formattedExpDate, statusPill, userHandover } = getJobRowMeta(job, user);
+                  {paginatedJobs.map((job) => {
+                    const { formattedExpDate, statusPill, userHandover, designEnggName, designApprovedBy, isPendingAcceptance, handoverStatusActorLabel } = getJobRowMeta(job, user);
                     const StatusIcon = statusPill.Icon;
+                    const canApprove = canUserApproveJob(job, isPendingAcceptance);
 
                     return (
                       <tr
@@ -409,9 +534,6 @@ export default function SearchJobsSection({
                         onClick={(e) => openJob(e, job)}
                         className="hover:bg-red-50/40 transition-colors cursor-pointer"
                       >
-                        <td className="py-2.5 px-2 font-mono text-slate-400 text-xs text-center font-medium">
-                          {(currentPage - 1) * ITEMS_PER_PAGE + idx + 1}
-                        </td>
                         <td className="py-2.5 px-2 font-black text-[#C8102E] hover:text-[#9E0B22] text-xs truncate overflow-hidden" title={cleanJobNo(job.jobNo)}>
                           {cleanJobNo(job.jobNo)}
                         </td>
@@ -424,32 +546,74 @@ export default function SearchJobsSection({
                         <td className="py-2.5 px-2 font-semibold text-slate-800 truncate overflow-hidden" title={job.panelName}>
                           {job.panelName || 'Standard Panel'}
                         </td>
-                        <td className="py-2.5 px-2 text-slate-700 font-medium truncate overflow-hidden" title={job.responsibleEnggName || 'Not Assigned'}>
-                          {job.responsibleEnggName ? (
+                        <td className="py-2.5 px-2 text-slate-700 font-medium truncate overflow-hidden" title={job.createdBy || job.creator || job.responsibleEnggName || 'Not Assigned'}>
+                          {job.createdBy || job.creator || job.responsibleEnggName ? (
                             <span className="inline-flex items-center gap-1 max-w-full">
                               <span className="w-1.5 h-1.5 rounded-full bg-[#C8102E] shrink-0"></span>
-                              <span className="truncate">{job.responsibleEnggName}</span>
+                              <span className="truncate">{job.createdBy || job.creator || job.responsibleEnggName}</span>
                             </span>
                           ) : (
                             <span className="text-slate-400 italic">Not Assigned</span>
                           )}
+                          {(job.createdBy || job.creator) &&
+                            job.responsibleEnggName &&
+                            String(job.responsibleEnggName).trim().toLowerCase() !== String(job.createdBy || job.creator).trim().toLowerCase() && (
+                              <span className="block text-[9.5px] font-medium text-slate-500 truncate mt-0.5" title={`Resp: ${job.responsibleEnggName}`}>
+                                Resp: {job.responsibleEnggName}
+                              </span>
+                            )}
                         </td>
                         <td className="py-2.5 px-2 text-slate-900 font-bold truncate overflow-hidden" title={formattedExpDate}>
                           {formattedExpDate}
+                        </td>
+                        <td className="py-2.5 px-2 text-slate-700 font-medium truncate overflow-hidden" title={designEnggName || designApprovedBy || '—'}>
+                          {designEnggName || designApprovedBy ? (
+                            <span className="block font-semibold text-slate-800 truncate">
+                              {designEnggName || designApprovedBy}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2 overflow-hidden">
+                          {handoverStatusActorLabel ? (
+                            <span className="inline-block max-w-full truncate px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200" title={handoverStatusActorLabel}>
+                              {handoverStatusActorLabel}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
                         </td>
                         <td className="py-2.5 px-2 overflow-hidden">
                           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black max-w-full truncate ${statusPill.cls}`}>
                             <StatusIcon size={11} className="shrink-0" />
                             <span className="truncate">{statusPill.label}</span>
                           </span>
+                          {designApprovedBy && (
+                            <span className="block text-[9.5px] font-semibold text-emerald-700 truncate mt-0.5" title={`Design Approved by ${designApprovedBy}`}>
+                              Approved by {designApprovedBy}
+                            </span>
+                          )}
                           {userHandover && (
-                            <span className="block text-[9.5px] font-medium text-emerald-700 truncate mt-0.5" title={`Handover by ${userHandover.handedOverBy} (${userHandover.fromDepartment} → ${userHandover.toDepartment})`}>
+                            <span className="block text-[9.5px] font-medium text-slate-500 truncate mt-0.5" title={`Handover by ${userHandover.handedOverBy} (${userHandover.fromDepartment} → ${userHandover.toDepartment})`}>
                               By {userHandover.handedOverBy}
                             </span>
                           )}
                         </td>
                         <td className="py-2.5 px-2 text-right whitespace-nowrap relative z-10">
                           <div className="inline-flex items-center justify-end gap-1.5">
+                            {canApprove && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleApproveHandover(e, job)}
+                                disabled={approvingJobId === (job.id ?? job.externalId)}
+                                className="px-2 py-1 rounded-[7px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition-all text-[11px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                title="Approve / Accept Handover"
+                              >
+                                <CheckCircle2 size={11} />
+                                <span>Approve</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={(e) => openJob(e, job)}
@@ -459,13 +623,13 @@ export default function SearchJobsSection({
                               <Eye size={12} />
                               <span>View</span>
                             </button>
-                            {isKevalUser && (
+                            {canDeleteJobs && (
                               <button
                                 type="button"
                                 onClick={(e) => handleDeleteJob(e, job)}
                                 disabled={deletingJobId === job.id}
                                 className="p-1.5 rounded-[7px] bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 transition-all cursor-pointer disabled:opacity-50"
-                                title="Delete Job (Keval V Shah only)"
+                                title="Delete Job"
                               >
                                 <Trash2 size={13} />
                               </button>

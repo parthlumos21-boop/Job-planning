@@ -181,13 +181,8 @@ export default function Dashboard() {
     });
   }, [jobs]);
 
-  // 4 Dynamic KPI Counts
+  // 3 Dynamic KPI Counts
   const totalJobsCount = stats?.overall?.total ?? uniqueJobs.length;
-
-  const incomingHandoversCount = useMemo(() => {
-    if (typeof handoverStats?.pendingReview === 'number') return handoverStats.pendingReview;
-    return uniqueJobs.filter((j) => String(j.handoverStatus || '').toLowerCase() === 'submitted').length;
-  }, [handoverStats, uniqueJobs]);
 
   const inDesignCount = useMemo(() => {
     return uniqueJobs.filter((j) => {
@@ -217,12 +212,6 @@ export default function Dashboard() {
     });
   }, [overdueItems]);
 
-  const scrollToIncoming = () => {
-    setHandoverTab('pending');
-    const el = document.getElementById('incoming-handover');
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
   if (isMkt && !isAdmin) {
     return <MarketingJobDashboard />;
   }
@@ -240,15 +229,6 @@ export default function Dashboard() {
       circleCls: 'bg-[#C8102E] text-white',
       bgCls: 'bg-gradient-to-br from-white via-white to-rose-50/70',
       onClick: () => navigate(isAdmin ? '/admin/jobs' : '/jobs'),
-    },
-    {
-      key: 'incoming',
-      label: 'Incoming Handover',
-      value: incomingHandoversCount,
-      Icon: UserCheck,
-      circleCls: 'bg-amber-500 text-white',
-      bgCls: 'bg-gradient-to-br from-white via-white to-amber-50/70',
-      onClick: scrollToIncoming,
     },
     {
       key: 'design',
@@ -284,8 +264,8 @@ export default function Dashboard() {
         </button>
       </div>
 
-      {/* ROW 1 — 4 Colored-Circle KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      {/* ROW 1 — 3 Colored-Circle KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         {kpiCards.map(({ key, label, value, Icon, circleCls, bgCls, onClick }) => (
           <button
             key={key}
@@ -311,18 +291,11 @@ export default function Dashboard() {
         ))}
       </div>
 
-      {/* ROW 2 — Icon-Only Complete Job Workflow Strip (NO stage cards) */}
+      {/* ROW 2 — Icon-Only Complete Job Workflow Strip (Non-Clickable, Compact) */}
       <WorkflowRoadmap
         mode="unified"
         jobs={uniqueJobs}
         stats={stats}
-        onStageClick={(stageKey) => {
-          if (stageKey === 'incoming') scrollToIncoming();
-          else if (stageKey === 'design') navigate('/admin/dashboard?department=design');
-          else if (stageKey === 'production' || stageKey === 'testing' || stageKey === 'dispatch') {
-            navigate('/admin/dashboard?department=production');
-          }
-        }}
       />
 
       {/* ROWS 3 & 4 — Main 9/3 Split Matching Uploaded Reference */}
@@ -350,19 +323,8 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* Row 4 Left: Project & Job Structure (UNTOUCHED ProjectJobTree.jsx) + Overdue Monitoring */}
+          {/* Row 4 Left: Overdue Monitoring + Project & Job Structure (Right) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-            <div className="lg:col-span-5 min-w-0">
-              <ProjectJobTree
-                jobs={uniqueJobs}
-                onOpenJob={(j) => {
-                  const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || 'marketing').toLowerCase());
-                  navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
-                }}
-                onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
-              />
-            </div>
-
             <div className="lg:col-span-7 min-w-0">
               <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0 h-full">
                 {/* Solid #C8102E Header Bar */}
@@ -453,6 +415,17 @@ export default function Dashboard() {
                   )}
                 </div>
               </section>
+            </div>
+
+            <div className="lg:col-span-5 min-w-0">
+              <ProjectJobTree
+                jobs={uniqueJobs}
+                onOpenJob={(j) => {
+                  const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || 'marketing').toLowerCase());
+                  navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
+                }}
+                onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
+              />
             </div>
           </div>
         </div>

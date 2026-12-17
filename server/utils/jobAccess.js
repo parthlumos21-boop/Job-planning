@@ -7,7 +7,16 @@ function isMarketing(user) {
 }
 
 function isKeval(user) {
-  return String(user?.username || "").trim().toLowerCase() === "keval v shah";
+  const username = String(user?.username || "").trim().toLowerCase();
+  const name = String(user?.name || "").trim().toLowerCase();
+  return (
+    username === "keval v shah" ||
+    username === "keval" ||
+    username === "kevalvshah" ||
+    name === "keval v shah" ||
+    name === "keval" ||
+    name === "kevalvshah"
+  );
 }
 
 function canManageJobCore(user) {

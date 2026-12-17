@@ -217,19 +217,20 @@ export default function WorkflowRoadmap({
   }, [stages, activeFilter]);
 
   if (mode === 'unified') {
+    const isClickable = typeof onStageClick === 'function';
     return (
-      <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs px-3.5 py-2">
+      <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs px-3 py-1.5">
         {/* Clean Top Row: Title Only (Legend Removed) */}
-        <div className="flex items-center gap-2 min-w-0 mb-2">
-          <BarChart3 size={15} className="text-[#C8102E] shrink-0" />
-          <h3 className="text-xs sm:text-[13px] font-bold text-slate-900 truncate">
+        <div className="flex items-center gap-1.5 min-w-0 mb-1">
+          <BarChart3 size={13} className="text-[#C8102E] shrink-0" />
+          <h3 className="text-[11.5px] font-bold text-slate-900 truncate">
             Complete Job Workflow
           </h3>
         </div>
 
-        {/* Medium-Size Icon + Count + Stage Label (NO bordered cards) */}
+        {/* Compact Icon + Count + Stage Label (NO bordered cards) */}
         <div className="overflow-x-auto pb-0.5">
-          <div className="flex items-center justify-between gap-2 min-w-[540px] px-2 sm:px-4">
+          <div className="flex items-center justify-between gap-1.5 min-w-[500px] px-2 sm:px-3">
             {unifiedStages.map((st, idx) => {
               const Icon = st.Icon;
               const isSelected = activeStage === st.key;
@@ -243,25 +244,33 @@ export default function WorkflowRoadmap({
                       ? 'text-[#C8102E]'
                       : 'text-[#C8102E]';
 
+              const StageTag = isClickable ? 'button' : 'div';
+              const stageProps = isClickable
+                ? { type: 'button', onClick: () => onStageClick(st.key) }
+                : {};
+
               return (
                 <React.Fragment key={st.key}>
-                  <button
-                    type="button"
-                    onClick={() => onStageClick?.(st.key)}
+                  <StageTag
+                    {...stageProps}
                     title={`${st.label}: ${st.completed} Completed, ${st.pending} Pending, ${st.delayed} Delayed`}
-                    className="flex flex-col items-center justify-center gap-0.5 min-w-[64px] py-0.5 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer focus:outline-none"
+                    className={`flex flex-col items-center justify-center gap-0.5 min-w-[52px] py-0 rounded-lg ${
+                      isClickable
+                        ? 'hover:bg-slate-50 transition-colors cursor-pointer focus:outline-none'
+                        : 'select-none'
+                    }`}
                   >
-                    <Icon size={22} strokeWidth={1.85} className={iconColor} />
-                    <span className="text-base font-bold text-slate-900 tabular-nums leading-none mt-0.5">
+                    <Icon size={16} strokeWidth={1.85} className={iconColor} />
+                    <span className="text-sm font-bold text-slate-900 tabular-nums leading-none mt-0.5">
                       {st.total}
                     </span>
-                    <span className={`text-[10.5px] font-semibold leading-tight ${isSelected ? 'text-[#C8102E]' : 'text-slate-600'}`}>
+                    <span className={`text-[10px] font-semibold leading-tight ${isSelected ? 'text-[#C8102E]' : 'text-slate-600'}`}>
                       {st.label}
                     </span>
-                  </button>
+                  </StageTag>
 
                   {idx < unifiedStages.length - 1 && (
-                    <ArrowRight size={15} strokeWidth={1.5} className="text-slate-300 shrink-0 -mt-4" />
+                    <ArrowRight size={12} strokeWidth={1.5} className="text-slate-300 shrink-0 -mt-3" />
                   )}
                 </React.Fragment>
               );

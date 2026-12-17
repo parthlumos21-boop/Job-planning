@@ -152,9 +152,6 @@ async def sync_handover_schedules(
             from_sched.completion_status = metrics["status"]
             if metrics["overdue_days"] > 0:
                 from_sched.total_delay_days = max(from_sched.total_delay_days or 0, metrics["overdue_days"])
-                from_sched.delay_status = "COMPLETED_LATE"
-            else:
-                from_sched.delay_status = from_sched.delay_status or "ON_TIME"
 
     # 2. Upsert receiving department schedule
     if target_norm:

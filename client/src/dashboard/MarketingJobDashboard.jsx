@@ -13,6 +13,8 @@ import ReHandoverModal from '../jobs/modals/ReHandoverModal';
 import ReassignEngineerModal from '../jobs/modals/ReassignEngineerModal';
 import SearchJobsSection from '../components/SearchJobsSection';
 import StatsCard from '../components/StatsCard';
+import ProjectJobTree from './components/job-planning/ProjectJobTree';
+import AddJobsToProjectModal from './components/job-planning/AddJobsToProjectModal';
 
 const ITEMS_PER_PAGE = 10;
 
@@ -50,6 +52,7 @@ export default function MarketingJobDashboard() {
   const [reassignModalJob, setReassignModalJob] = useState(null);
   const [reHandoverModalJob, setReHandoverModalJob] = useState(null);
   const [showActivityFeed, setShowActivityFeed] = useState(false);
+  const [addJobsProject, setAddJobsProject] = useState('');
   const [lastUpdated, setLastUpdated] = useState(new Date());
 
   const isLead = isMarketingLead(user);
@@ -432,17 +435,32 @@ export default function MarketingJobDashboard() {
 
 
 
-      {/* Global Cross-Department Search & Multi-Team Directory */}
-      <SearchJobsSection
-        jobs={globalJobs}
-        loading={globalLoading}
-        onRefresh={fetchGlobalJobs}
-        isAdmin={true}
-        selectedDept={selectedGlobalDept}
-        onDeptChange={(newDept) => setSelectedGlobalDept(newDept)}
-        userDeptName="Global Master"
-        onHandoverClick={(job) => setHandoverModalJob(job)}
-      />
+      {/* Main Split: Search Jobs Table (Left) + Project & Job Structure (Right) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <div className="xl:col-span-8 min-w-0">
+          <SearchJobsSection
+            jobs={globalJobs}
+            loading={globalLoading}
+            onRefresh={fetchGlobalJobs}
+            isAdmin={true}
+            selectedDept={selectedGlobalDept}
+            onDeptChange={(newDept) => setSelectedGlobalDept(newDept)}
+            userDeptName="Global Master"
+            onHandoverClick={(job) => setHandoverModalJob(job)}
+          />
+        </div>
+
+        <div className="xl:col-span-4 min-w-0">
+          <ProjectJobTree
+            jobs={globalJobs.length > 0 ? globalJobs : jobs}
+            onOpenJob={(j) => {
+              const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || 'marketing').toLowerCase());
+              navigate(`/jobs/${j.id}?department=${dept}`);
+            }}
+            onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
+          />
+        </div>
+      </div>
 
 
       {/* Simple Handover Modal */}
@@ -480,6 +498,17 @@ export default function MarketingJobDashboard() {
           }}
         />
       )}
+      {/* Add Job(s) to Project Modal */}
+      <AddJobsToProjectModal
+        isOpen={Boolean(addJobsProject)}
+        onClose={() => setAddJobsProject('')}
+        projectName={addJobsProject}
+        existingJobs={globalJobs.length > 0 ? globalJobs : jobs}
+        onSaved={() => {
+          fetchDashboardData();
+          fetchGlobalJobs();
+        }}
+      />
     </div>
   );
 }

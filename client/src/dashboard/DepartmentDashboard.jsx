@@ -4,7 +4,7 @@ import api from '../services/api';
 import {
   RefreshCw, PlusCircle, Search, X, ArrowUpDown, Eye, ArrowRight,
   FileSpreadsheet, FileText, ChevronLeft, ChevronRight, CalendarRange, ChevronDown, Download,
-  Table as TableIcon, PieChart as PieChartIcon, GanttChartSquare
+  Table as TableIcon, PieChart as PieChartIcon, GanttChartSquare, Trash2
 } from 'lucide-react';
 import DepartmentActivityModal, {
   formatActivityTimestamp,
@@ -15,6 +15,8 @@ import DepartmentActivityModal, {
 import { MiniDonut } from './components/DeptStatusDonutRow';
 import DeptProjectCardsGrid from './components/DeptProjectCardsGrid';
 import JobGanttTimeline from '../components/timeline/JobGanttTimeline';
+import ProjectJobTree from './components/job-planning/ProjectJobTree';
+import AddJobsToProjectModal from './components/job-planning/AddJobsToProjectModal';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
@@ -89,7 +91,7 @@ export function resolveDepartmentKey(rawSlug) {
   return DEPARTMENT_DASHBOARD_META[s] ? s : null;
 }
 
-const ITEMS_PER_PAGE = 10;
+const ITEMS_PER_PAGE = 4;
 
 const DATE_PRESETS = [
   { value: 'all', label: 'All Time' },
@@ -313,7 +315,8 @@ function getActivityEmployeeName(act) {
 
 export default function DepartmentDashboard({ departmentKey }) {
   const { user } = useAuth();
-  const showAdminInsights = isAdminUser(user) || isKevalUser(user);
+  const isKeval = isKevalUser(user);
+  const showAdminInsights = isAdminUser(user) || isKeval;
   const navigate = useNavigate();
   const meta = DEPARTMENT_DASHBOARD_META[departmentKey] || DEPARTMENT_DASHBOARD_META.marketing;
 
@@ -329,6 +332,10 @@ export default function DepartmentDashboard({ departmentKey }) {
   const [exportingExcel, setExportingExcel] = useState(false);
   const [showActivityModal, setShowActivityModal] = useState(false);
   const [showReportsMenu, setShowReportsMenu] = useState(false);
+  const [deleteTargetJob, setDeleteTargetJob] = useState(null);
+  const [deletingJobId, setDeletingJobId] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [addJobsProject, setAddJobsProject] = useState('');
   const reportsRef = useRef(null);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -562,10 +569,11 @@ export default function DepartmentDashboard({ departmentKey }) {
   }, [baseFilteredJobs, statusFilter, sortField, sortDir, meta.key]);
 
   const totalPages = Math.max(1, Math.ceil(filteredAndSortedJobs.length / ITEMS_PER_PAGE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedJobs = useMemo(() => {
-    const start = (currentPage - 1) * ITEMS_PER_PAGE;
+    const start = (safeCurrentPage - 1) * ITEMS_PER_PAGE;
     return filteredAndSortedJobs.slice(start, start + ITEMS_PER_PAGE);
-  }, [filteredAndSortedJobs, currentPage]);
+  }, [filteredAndSortedJobs, safeCurrentPage]);
 
   // 4-donut metrics computed dynamically for filteredAndSortedJobs (Chart mode inside {Dept} Jobs)
   const filteredJobDonuts = useMemo(() => {
@@ -684,6 +692,22 @@ export default function DepartmentDashboard({ departmentKey }) {
 
   const getStatusForCard = useCallback((job) => getJobStatusInfo(job, meta.key), [meta.key]);
   const getProgressForCard = useCallback((job) => getJobProgressPct(job, meta.key), [meta.key]);
+
+  const handleConfirmDeleteJob = async () => {
+    const targetId = deleteTargetJob?.id ?? deleteTargetJob?._id;
+    if (!targetId) return;
+    try {
+      setDeletingJobId(targetId);
+      setDeleteError('');
+      await api.delete(`/jobs/${targetId}`);
+      setDeleteTargetJob(null);
+      await fetchDepartmentData({ silent: true });
+    } catch (err) {
+      setDeleteError(err.response?.data?.detail || err.response?.data?.error || 'Failed to delete job.');
+    } finally {
+      setDeletingJobId(null);
+    }
+  };
 
   const handleExportExcel = async () => {
     try {
@@ -916,10 +940,10 @@ export default function DepartmentDashboard({ departmentKey }) {
         </div>
       </div>
 
-      {/* ROW 2 — 8/4 Split Grid: Jobs Table + Red-Dot Activity Timeline */}
+      {/* ROW 2 — 9/3 Split Grid: Jobs Table + Red-Dot Activity Timeline */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-        {/* Left (xl:col-span-8): Department Jobs */}
-        <section className="xl:col-span-8 bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0">
+        {/* Left (xl:col-span-9): Department Jobs */}
+        <section className="xl:col-span-9 bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0">
           {/* Solid #C8102E Header Bar */}
           <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -1127,7 +1151,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                           <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600">
                             <div className="truncate"><span className="text-slate-400">Customer: </span>{job.clientName || '—'}</div>
                             <div className="truncate"><span className="text-slate-400">Project: </span>{job.projectName || '—'}</div>
-                            <div className="truncate"><span className="text-slate-400">Assigned: </span>{job.responsibleEnggName || 'Unassigned'}</div>
+                            <div className="truncate"><span className="text-slate-400">Assigned: </span>{job.createdBy || job.creator || job.responsibleEnggName || 'Unassigned'}</div>
                             <div className="truncate"><span className="text-slate-400">End: </span>{formatDate(getJobTargetDate(job, meta.key))}</div>
                           </div>
                           <div className="flex items-center gap-2 pt-1">
@@ -1142,35 +1166,35 @@ export default function DepartmentDashboard({ departmentKey }) {
                   </div>
 
                   {/* Desktop Compact Table View (lg+) */}
-                  <div className="hidden lg:block w-full overflow-x-auto max-h-[380px] overflow-y-auto">
-                    <table className="w-full min-w-[920px] text-left border-collapse text-xs">
-                      <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
-                        <tr className="text-slate-500 font-bold uppercase tracking-wider text-[10px]">
-                          <th className="py-2.5 px-2.5 whitespace-nowrap">
-                            <button type="button" onClick={() => handleSort('jobNo')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                              <span>Job No.</span>
-                              <ArrowUpDown size={10} />
+                  <div className="hidden lg:block w-full">
+                    <table className="w-full table-fixed text-left border-collapse text-[11px]">
+                      <thead className="bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
+                        <tr className="text-slate-500 font-bold uppercase tracking-wider text-[9.5px] leading-tight">
+                          <th className="py-2 px-1.5 w-[8%]">
+                            <button type="button" onClick={() => handleSort('jobNo')} className="inline-flex items-center gap-0.5 cursor-pointer hover:text-slate-800 max-w-full">
+                              <span className="truncate">Job No.</span>
+                              <ArrowUpDown size={9} className="shrink-0" />
                             </button>
                           </th>
-                          <th className="py-2.5 px-2.5 whitespace-nowrap">Panel Name</th>
-                          <th className="py-2.5 px-2.5 whitespace-nowrap">
-                            <button type="button" onClick={() => handleSort('clientName')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                              <span>Customer</span>
-                              <ArrowUpDown size={10} />
+                          <th className="py-2 px-1.5 w-[12%] truncate">Panel Name</th>
+                          <th className="py-2 px-1.5 w-[11%]">
+                            <button type="button" onClick={() => handleSort('clientName')} className="inline-flex items-center gap-0.5 cursor-pointer hover:text-slate-800 max-w-full">
+                              <span className="truncate">Customer</span>
+                              <ArrowUpDown size={9} className="shrink-0" />
                             </button>
                           </th>
-                          <th className="py-2.5 px-2.5 whitespace-nowrap">Project</th>
-                          <th className="py-2.5 px-2.5 whitespace-nowrap">Assigned To</th>
-                          <th className="py-2.5 px-2.5 whitespace-nowrap">Planned Start</th>
-                          <th className="py-2.5 px-2.5 whitespace-nowrap">Planned End</th>
-                          <th className="py-2.5 px-2.5 whitespace-nowrap w-[108px]">Progress</th>
-                          <th className="py-2.5 px-2.5 whitespace-nowrap">
-                            <button type="button" onClick={() => handleSort('jobStatus')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                              <span>Status</span>
-                              <ArrowUpDown size={10} />
+                          <th className="py-2 px-1.5 w-[11%] truncate">Project</th>
+                          <th className="py-2 px-1.5 w-[11%] truncate">Assigned To</th>
+                          <th className="py-2 px-1.5 w-[9%] truncate">Planned Start</th>
+                          <th className="py-2 px-1.5 w-[9%] truncate">Planned End</th>
+                          <th className="py-2 px-1.5 w-[10%] truncate">Progress</th>
+                          <th className="py-2 px-1.5 w-[10%]">
+                            <button type="button" onClick={() => handleSort('jobStatus')} className="inline-flex items-center gap-0.5 cursor-pointer hover:text-slate-800 max-w-full">
+                              <span className="truncate">Status</span>
+                              <ArrowUpDown size={9} className="shrink-0" />
                             </button>
                           </th>
-                          <th className="py-2.5 px-2.5 text-right whitespace-nowrap">Actions</th>
+                          <th className="py-2 px-1.5 w-[72px] text-right truncate">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1189,65 +1213,81 @@ export default function DepartmentDashboard({ departmentKey }) {
                               : status.bucket === 'inProgress'
                                 ? 'bg-blue-500'
                                 : 'bg-slate-300';
+                          const jobDetailPath = showAdminInsights
+                            ? `/admin/jobs/${job.id}?department=${meta.key}`
+                            : `/jobs/${job.id}?department=${meta.key}`;
 
                           return (
                             <tr key={job.id} className="hover:bg-slate-50/80 transition-colors">
-                              <td className="py-2 px-2.5 font-mono font-bold text-[#C8102E] whitespace-nowrap">
+                              <td className="py-2 px-1.5 font-mono font-bold text-[#C8102E] truncate" title={cleanJobNo(job.jobNo) || '—'}>
                                 {cleanJobNo(job.jobNo) || '—'}
                               </td>
-                              <td className="py-2 px-2.5 font-medium text-slate-800 max-w-[130px] truncate" title={job.panelName}>
+                              <td className="py-2 px-1.5 font-medium text-slate-800 truncate" title={job.panelName}>
                                 {job.panelName || '—'}
                               </td>
-                              <td className="py-2 px-2.5 text-slate-700 max-w-[120px] truncate" title={job.clientName}>
+                              <td className="py-2 px-1.5 text-slate-700 truncate" title={job.clientName}>
                                 {job.clientName || '—'}
                               </td>
-                              <td className="py-2 px-2.5 text-slate-600 max-w-[120px] truncate" title={job.projectName}>
+                              <td className="py-2 px-1.5 text-slate-600 truncate" title={job.projectName}>
                                 {job.projectName || '—'}
                               </td>
-                              <td className="py-2 px-2.5 text-slate-600 max-w-[115px] truncate" title={job.responsibleEnggName || 'Unassigned'}>
-                                {job.responsibleEnggName || 'Unassigned'}
+                              <td className="py-2 px-1.5 text-slate-600 truncate" title={job.createdBy || job.creator || job.responsibleEnggName || 'Unassigned'}>
+                                {job.createdBy || job.creator || job.responsibleEnggName || 'Unassigned'}
                               </td>
-                              <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap tabular-nums">
+                              <td className="py-2 px-1.5 text-slate-600 truncate tabular-nums" title={formatDate(getJobStartDate(job, meta.key))}>
                                 {formatDate(getJobStartDate(job, meta.key))}
                               </td>
-                              <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap tabular-nums">
+                              <td className="py-2 px-1.5 text-slate-600 truncate tabular-nums" title={formatDate(getJobTargetDate(job, meta.key))}>
                                 {formatDate(getJobTargetDate(job, meta.key))}
                               </td>
-                              <td className="py-2 px-2.5 whitespace-nowrap">
-                                <div className="flex items-center gap-1.5">
-                                  <div className="w-14 h-1.5 rounded-full bg-slate-100 overflow-hidden shrink-0">
+                              <td className="py-2 px-1.5 whitespace-nowrap">
+                                <div className="flex items-center gap-1 min-w-0">
+                                  <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden min-w-[24px]">
                                     <div
                                       className={`h-full rounded-full ${barColor}`}
                                       style={{ width: `${pct}%` }}
                                     />
                                   </div>
-                                  <span className="text-[10.5px] font-bold text-slate-700 tabular-nums w-8">
+                                  <span className="text-[10px] font-bold text-slate-700 tabular-nums shrink-0">
                                     {pct}%
                                   </span>
                                 </div>
                               </td>
-                              <td className="py-2 px-2.5">
-                                <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${status.badge}`}>
+                              <td className="py-2 px-1.5 min-w-0">
+                                <span className={`inline-block max-w-full truncate px-1.5 py-0.5 rounded-full text-[9.5px] font-bold border ${status.badge}`} title={status.label}>
                                   {status.label}
                                 </span>
                                 {jobDelayReason && (
                                   <div
-                                    className="text-[10px] text-slate-600 max-w-[145px] truncate mt-0.5"
+                                    className="text-[9.5px] text-slate-600 truncate mt-0.5"
                                     title={jobDelayReason}
                                   >
                                     {jobDelayReason}
                                   </div>
                                 )}
                               </td>
-                              <td className="py-2 px-2.5 text-right whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => navigate(`/admin/jobs/${job.id}?department=${meta.key}`)}
-                                  title="View Job Details"
-                                  className="w-7 h-7 rounded-md bg-red-50 hover:bg-[#C8102E] text-[#C8102E] hover:text-white border border-[#C8102E]/20 inline-flex items-center justify-center transition-colors cursor-pointer"
-                                >
-                                  <Eye size={13} />
-                                </button>
+                              <td className="py-2 px-1.5 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center justify-end gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => navigate(jobDetailPath)}
+                                    title="View Job Details"
+                                    className="w-6 h-6 rounded-md bg-red-50 hover:bg-[#C8102E] text-[#C8102E] hover:text-white border border-[#C8102E]/20 inline-flex items-center justify-center transition-colors cursor-pointer"
+                                  >
+                                    <Eye size={12} />
+                                  </button>
+                                  {isKeval && (
+                                    <button
+                                      type="button"
+                                      onClick={() => { setDeleteError(''); setDeleteTargetJob(job); }}
+                                      disabled={deletingJobId === job.id}
+                                      title="Delete Job"
+                                      className="w-6 h-6 rounded-md bg-slate-50 hover:bg-[#C8102E] text-slate-600 hover:text-white border border-slate-200 hover:border-[#C8102E] inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -1259,25 +1299,25 @@ export default function DepartmentDashboard({ departmentKey }) {
               )}
             </div>
 
-            {/* Pagination */}
+            {/* Pagination (Table mode only; hidden in Chart & Timeline views) */}
             {jobsViewMode === 'table' && totalPages > 1 && (
               <div className="flex items-center justify-between text-xs text-slate-500 pt-0.5">
                 <span>
-                  Page <strong className="text-slate-800">{currentPage}</strong> of <strong className="text-slate-800">{totalPages}</strong>
+                  Page <strong className="text-slate-800">{safeCurrentPage}</strong> of <strong className="text-slate-800">{totalPages}</strong>
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={currentPage === 1}
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={safeCurrentPage === 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, Math.min(p, totalPages) - 1))}
                     className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                   >
                     <ChevronLeft size={14} />
                   </button>
                   <button
                     type="button"
-                    disabled={currentPage === totalPages}
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={safeCurrentPage === totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, Math.min(p, totalPages) + 1))}
                     className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                   >
                     <ChevronRight size={14} />
@@ -1288,8 +1328,8 @@ export default function DepartmentDashboard({ departmentKey }) {
           </div>
         </section>
 
-        {/* Right (xl:col-span-4): Red-Dot Activity Timeline */}
-        <aside className="xl:col-span-4 bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0">
+        {/* Right (xl:col-span-3): Red-Dot Activity Timeline */}
+        <aside className="xl:col-span-3 bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0">
           {/* Solid #C8102E Header Bar */}
           <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-white truncate">{meta.activityTitle}</h3>
@@ -1364,8 +1404,10 @@ export default function DepartmentDashboard({ departmentKey }) {
         </aside>
       </div>
 
-      {/* ROW 3 — Full-Width My Deadlines & Overdue Tracking (Duplicate Status Monitoring Card Removed) */}
-      <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0">
+      {/* ROW 3 — My Deadlines & Overdue Tracking (Left) + Project & Job Structure (Right) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+        <div className="xl:col-span-7 min-w-0">
+          <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0 h-full">
           {/* Solid #C8102E Header Bar */}
           <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-white truncate">
@@ -1459,6 +1501,19 @@ export default function DepartmentDashboard({ departmentKey }) {
             )}
           </div>
         </section>
+        </div>
+
+        <div className="xl:col-span-5 min-w-0">
+          <ProjectJobTree
+            jobs={baseFilteredJobs}
+            onOpenJob={(j) => {
+              const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || meta.key || 'marketing').toLowerCase());
+              navigate(showAdminInsights ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
+            }}
+            onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
+          />
+        </div>
+      </div>
 
       {/* ROW 4 — Full-Width Project-wise Cards Grid */}
       <DeptProjectCardsGrid
@@ -1477,6 +1532,65 @@ export default function DepartmentDashboard({ departmentKey }) {
         deptName={meta.name}
         initialActivities={activities}
       />
+
+      <AddJobsToProjectModal
+        isOpen={Boolean(addJobsProject)}
+        onClose={() => setAddJobsProject('')}
+        projectName={addJobsProject}
+        existingJobs={uniqueJobs}
+        onSaved={() => fetchDepartmentData({ silent: true })}
+      />
+
+      {isKeval && deleteTargetJob && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-sm w-full overflow-hidden">
+            <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between">
+              <h4 className="text-sm font-bold text-white">Delete Job</h4>
+              <button
+                type="button"
+                onClick={() => setDeleteTargetJob(null)}
+                disabled={Boolean(deletingJobId)}
+                className="text-white/80 hover:text-white cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Are you sure you want to delete job{' '}
+                <strong className="font-mono text-slate-900">
+                  {cleanJobNo(deleteTargetJob.jobNo) || `#${deleteTargetJob.id}`}
+                </strong>
+                {deleteTargetJob.panelName ? ` (${deleteTargetJob.panelName})` : ''}? This action cannot be undone.
+              </p>
+              {deleteError && (
+                <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-[#C8102E] font-medium">
+                  {deleteError}
+                </div>
+              )}
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTargetJob(null)}
+                  disabled={Boolean(deletingJobId)}
+                  className="h-8 px-3 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDeleteJob}
+                  disabled={Boolean(deletingJobId)}
+                  className="h-8 px-3.5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <Trash2 size={12} />
+                  <span>{deletingJobId ? 'Deleting...' : 'Delete'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

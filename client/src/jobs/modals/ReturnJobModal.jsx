@@ -18,12 +18,12 @@ export default function ReturnJobModal({
   onClose,
   onSuccess
 }) {
-  if (!isOpen || !job) return null;
-
   const [reason, setReason] = useState(RETURN_REASONS[0]);
   const [comment, setComment] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  if (!isOpen || !job) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();

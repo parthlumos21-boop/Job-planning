@@ -237,8 +237,8 @@ export default function DepartmentHandoverModal({
   if (!isOpen || !job) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto">
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col my-8">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-150">
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[calc(100vh-1.5rem)] sm:max-h-[90vh] overflow-hidden flex flex-col">
         
         {/* Header - Clean Job Number without '#' */}
         <div className="px-6 py-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800">
@@ -297,7 +297,7 @@ export default function DepartmentHandoverModal({
         </div>
 
         {/* Content Body */}
-        <div className="p-6 max-h-[70vh] overflow-y-auto space-y-5">
+        <div className="p-4 sm:p-6 flex-1 min-h-0 overflow-y-auto space-y-4 sm:space-y-5">
           {error && (
             <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl flex items-center gap-2">
               <AlertCircle size={16} className="shrink-0" />

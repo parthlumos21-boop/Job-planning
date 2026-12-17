@@ -7,11 +7,14 @@ export function ActivityEventItem({ evt }) {
     evt.type === 'HANDOVER' ||
     evt.action === 'JOB_HANDED_OVER' ||
     evt.action === 'HANDOVER_SUBMITTED';
+  const isAccepted = evt.action === 'JOB_ACCEPTED';
   const isComment =
     evt.action === 'comment' ||
     evt.action === 'clarification_comment';
   const actionLabel = isHandover
     ? 'Job Handed Over'
+    : isAccepted
+    ? 'Handover Approved'
     : isComment
     ? (evt.action === 'clarification_comment' ? 'Clarification' : 'Comment')
     : (evt.action || evt.handover_type || 'Updated').replace(/_/g, ' ');
@@ -26,7 +29,7 @@ export function ActivityEventItem({ evt }) {
   const toDept = toDeptRaw
     ? toDeptRaw.charAt(0).toUpperCase() + toDeptRaw.slice(1)
     : '';
-  const transferLine = isHandover && senderName
+  const transferLine = (isHandover || isAccepted) && senderName
     ? `${senderName}${senderDept ? ` (${senderDept})` : ''}${
         receiverName || toDept
           ? ` → ${receiverName || 'Team'}${toDept ? ` (${toDept})` : ''}`
@@ -48,7 +51,7 @@ export function ActivityEventItem({ evt }) {
           <span className="text-slate-900 font-bold break-words">
             • {actionLabel}
           </span>
-          {isHandover && evt.status && (
+          {(isHandover || isAccepted) && evt.status && (
             <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 shrink-0">
               {evt.status}
             </span>
@@ -82,7 +85,7 @@ export function ActivityEventItem({ evt }) {
       {detailText && (
         <p className="text-slate-600 pl-2.5 break-words">{detailText}</p>
       )}
-      {!isHandover && senderName && (
+      {!isHandover && !isAccepted && senderName && (
         <p className="text-[10px] text-slate-400 pl-2.5">
           {isComment
             ? `From ${senderName}${receiverName ? ` → To ${receiverName}` : ''}`

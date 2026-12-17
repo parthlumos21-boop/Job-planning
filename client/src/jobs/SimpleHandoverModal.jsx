@@ -304,8 +304,9 @@ export default function SimpleHandoverModal({
       }
       onClose();
     } catch (err) {
-      console.error('Handover failed:', err);
-      setError(err.response?.data?.detail || 'Failed to submit handover. Please try again.');
+      const detail = err.response?.data?.detail || err.response?.data?.error || (typeof err.response?.data === 'string' ? err.response.data : '');
+      console.error('Handover failed:', detail || err);
+      setError(detail || 'Failed to submit handover. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -332,10 +333,10 @@ export default function SimpleHandoverModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-t-2xl sm:rounded-xl shadow-xl border border-slate-200 w-full max-w-[760px] max-h-[94vh] flex flex-col overflow-hidden"
+        className="bg-white rounded-t-2xl sm:rounded-xl shadow-xl border border-slate-200 w-full max-w-[760px] max-h-[calc(100vh-1rem)] sm:max-h-[90vh] flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <div className="px-5 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-2.5 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0 flex flex-wrap items-baseline gap-x-2">
             <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-tight">
               Handover to Next Department
@@ -356,8 +357,8 @@ export default function SimpleHandoverModal({
           </button>
         </div>
 
-        {/* Body (Full-width compact sections, zero-scroll on desktop) */}
-        <form id="simple-handover-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 space-y-3 bg-white">
+        {/* Body (Full-width compact sections, laptop-friendly scroll) */}
+        <form id="simple-handover-form" onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5 bg-white">
           {error && (
             <div className="px-3 py-1.5 rounded-md bg-rose-50 border border-rose-200 text-xs text-[#C8102E] font-medium">
               {error}
@@ -367,7 +368,7 @@ export default function SimpleHandoverModal({
           {/* 1. Job Information (Single Row on Desktop) */}
           <section className="rounded-lg border border-slate-200 bg-slate-50/50 p-2.5 space-y-1.5">
             <h4 className={sectionTitleCls}>Job Information</h4>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 text-xs [&>*]:min-w-0">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-xs [&>*]:min-w-0">
               <div>
                 <span className="text-[10px] text-slate-500 block">Job Number</span>
                 <span className="font-bold text-[#C8102E] truncate block" title={jobNoDisplay || String(jobId)}>{jobNoDisplay || jobId}</span>
@@ -632,7 +633,7 @@ export default function SimpleHandoverModal({
         </form>
 
         {/* 7. Footer Actions */}
-        <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-end gap-2.5 shrink-0 bg-white">
+        <div className="px-4 sm:px-5 py-2.5 border-t border-slate-200 flex items-center justify-end gap-2.5 shrink-0 bg-white">
           <button
             type="button"
             onClick={handleSafeClose}

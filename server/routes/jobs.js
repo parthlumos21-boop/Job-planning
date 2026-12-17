@@ -158,7 +158,8 @@ router.patch('/:id/status', async (req, res) => {
 });
 
 router.delete('/:id', async (req, res) => {
-  const isAdmin = req.user.role === 'admin' || req.user.role === 'executive';
+  const role = String(req.user?.role || '').trim().toLowerCase();
+  const isAdmin = role === 'admin' || role === 'executive' || role === 'superadmin';
   if (!isAdmin && !isKeval(req.user)) {
     return res.status(403).json({ error: 'Only admins can delete jobs' });
   }

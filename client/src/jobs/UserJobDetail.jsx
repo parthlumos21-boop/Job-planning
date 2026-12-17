@@ -14,6 +14,8 @@ import SimpleHandoverModal from './SimpleHandoverModal';
 import ReassignEngineerModal from './modals/ReassignEngineerModal';
 import ReHandoverModal from './modals/ReHandoverModal';
 import useMasterOptions from '../hooks/useMasterOptions';
+import ProjectJobTree from '../dashboard/components/job-planning/ProjectJobTree';
+import AddJobsToProjectModal from '../dashboard/components/job-planning/AddJobsToProjectModal';
 
 const DEPT_PROGRESS_STEPS = [
   { key: 'marketing', label: '1. Marketing' },
@@ -30,7 +32,30 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
   const navigate = useNavigate();
 
   const [job, setJob] = useState(null);
+  const [allJobs, setAllJobs] = useState([]);
+  const [addJobsProject, setAddJobsProject] = useState('');
   const [workflowState, setWorkflowState] = useState(null);
+
+  const refreshAllJobs = () => {
+    return api.get('/jobs')
+      .then((res) => {
+        const list = res.data?.jobs || (Array.isArray(res.data) ? res.data : []);
+        setAllJobs(list);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    let active = true;
+    api.get('/jobs')
+      .then((res) => {
+        if (!active) return;
+        const list = res.data?.jobs || (Array.isArray(res.data) ? res.data : []);
+        setAllJobs(list);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -314,7 +339,9 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
   const deptUserCandidates = usersByDepartment[currentDeptKey] || [];
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-16">
+    <div className="max-w-7xl mx-auto pb-16">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <div className="xl:col-span-8 space-y-6 min-w-0">
       
       {/* ========================================================================= */}
       {/* 1. JOB HEADER */}
@@ -1173,6 +1200,21 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
           </div>
         )}
       </div>
+        </div>
+
+        {/* Right Sidebar: Project & Job Structure */}
+        <aside className="xl:col-span-4 min-w-0">
+          <ProjectJobTree
+            jobs={allJobs.length > 0 ? allJobs : (job ? [job] : [])}
+            selectedJobId={job?.id}
+            onOpenJob={(j) => {
+              const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || userPrimaryDept || 'marketing').toLowerCase());
+              navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
+            }}
+            onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
+          />
+        </aside>
+      </div>
 
       {/* ========================================================================= */}
       {/* MODALS */}
@@ -1595,6 +1637,14 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
           }}
         />
       )}
+
+      <AddJobsToProjectModal
+        isOpen={Boolean(addJobsProject)}
+        onClose={() => setAddJobsProject('')}
+        projectName={addJobsProject}
+        existingJobs={allJobs.length > 0 ? allJobs : (job ? [job] : [])}
+        onSaved={refreshAllJobs}
+      />
 
     </div>
   );

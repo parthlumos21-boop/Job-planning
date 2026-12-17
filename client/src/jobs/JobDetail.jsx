@@ -37,6 +37,8 @@ import ClarificationCommentsCard from './components/job-detail/ClarificationComm
 import JobSummaryCard from './components/job-detail/JobSummaryCard';
 import JobDocumentsSection from './components/job-detail/JobDocumentsSection';
 import DesignPlanningSection from './components/job-detail/DesignPlanningSection';
+import ProjectJobTree from '../dashboard/components/job-planning/ProjectJobTree';
+import AddJobsToProjectModal from '../dashboard/components/job-planning/AddJobsToProjectModal';
 
 const safeFileName = (name) => String(name || '').replace(/[^a-z0-9]/gi, '_').toLowerCase();
 
@@ -69,14 +71,18 @@ export default function JobDetail() {
   const [delayModalItem, setDelayModalItem] = useState(null);
   const [delayReasons, setDelayReasons] = useState([]);
   const [submittingDelay, setSubmittingDelay] = useState(false);
+  const [allJobs, setAllJobs] = useState([]);
+  const [addJobsProject, setAddJobsProject] = useState('');
   const quickUploadRef = useRef(null);
 
   const role = (user?.role || '').toLowerCase();
   const username = (user?.username || '').trim().toLowerCase();
   const isKeval = username === 'keval v shah' || username === 'keval' || username === 'kevalvshah';
   const isAdmin = role === 'admin' || role === 'executive' || role === 'superadmin' || isKeval;
+  const isStrictMarketingUser = isMarketingUser(user) && !isAdmin;
 
   const activeDeptKey = useMemo(() => {
+    if (isStrictMarketingUser) return 'marketing';
     const paramDept = (searchParams.get('department') || '').trim();
     const userDept = !isAdmin && Array.isArray(user?.departments) && user.departments.length > 0
       ? String(user.departments[0] || '').trim()
@@ -84,18 +90,32 @@ export default function JobDetail() {
     const raw = (paramDept || userDept || job?.currentDepartment || job?.targetDepartment || '').trim();
     if (!raw) return 'marketing';
     return normalizeDepartmentKey(raw);
-  }, [searchParams, isAdmin, user?.departments, job?.currentDepartment, job?.targetDepartment]);
+  }, [searchParams, isAdmin, isStrictMarketingUser, user?.departments, job?.currentDepartment, job?.targetDepartment]);
 
-  // Keep URL ?department=<key> dynamically synced when opening /admin/jobs/:id without query param
+  // Keep URL ?department=<key> dynamically synced (and force marketing for non-admin marketing users)
   useEffect(() => {
     if (!job || loading) return;
-    const currentParam = (searchParams.get('department') || '').trim();
+    const currentParam = (searchParams.get('department') || '').trim().toLowerCase();
+    if (isStrictMarketingUser && currentParam !== 'marketing') {
+      const next = new URLSearchParams(searchParams);
+      next.set('department', 'marketing');
+      setSearchParams(next, { replace: true });
+      return;
+    }
     if (!currentParam && activeDeptKey) {
       const next = new URLSearchParams(searchParams);
       next.set('department', activeDeptKey);
       setSearchParams(next, { replace: true });
     }
-  }, [job, loading, activeDeptKey, searchParams, setSearchParams]);
+  }, [job, loading, activeDeptKey, isStrictMarketingUser, searchParams, setSearchParams]);
+
+  const isDesignDept = !isStrictMarketingUser && (activeDeptKey === 'design' || activeDeptKey === 'mechanical');
+
+  useEffect(() => {
+    if (!isDesignDept && activeTab === 'design_plan') {
+      setActiveTab('details');
+    }
+  }, [isDesignDept, activeTab]);
 
   // Real-time SSE updates for all authorized users & Admins (auto-refreshes without manual reload)
   useEffect(() => {
@@ -120,6 +140,27 @@ export default function JobDetail() {
       if (eventSource) eventSource.close();
     };
   }, [id]);
+
+  const refreshAllJobs = () => {
+    return api.get('/jobs')
+      .then((res) => {
+        const list = res.data?.jobs || (Array.isArray(res.data) ? res.data : []);
+        setAllJobs(list);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    let active = true;
+    api.get('/jobs')
+      .then((res) => {
+        if (!active) return;
+        const list = res.data?.jobs || (Array.isArray(res.data) ? res.data : []);
+        setAllJobs(list);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (!activeDeptKey) return;
@@ -157,7 +198,6 @@ export default function JobDetail() {
 
   const [viewMode, setViewMode] = useState('admin');
 
-  const isStrictMarketingUser = isMarketingUser(user) && !isAdmin;
   const canEditMarketing = isAdmin || user?.departments?.includes('marketing') || isStrictMarketingUser;
   const canEditMechanical = isAdmin || (user?.departments || []).some(d => String(d).toLowerCase().includes('mech'));
   const canEditDesign = isAdmin || (user?.departments || []).some(d => {
@@ -664,8 +704,6 @@ export default function JobDetail() {
           ? canEditPurchase
           : canEditMarketing;
 
-  const isDesignDept = activeDeptKey === 'design' || activeDeptKey === 'mechanical';
-
   return (
     <div className="w-full space-y-4 pb-8">
       {/* 1. COMPACT JOB HEADER */}
@@ -908,13 +946,25 @@ export default function JobDetail() {
           )}
         </div>
 
-        {/* RIGHT (~28%): 4 Cards — Job Summary, Quick Actions, Related Documents, Activity Timeline */}
+        {/* RIGHT (~28%): Job Summary, Project & Job Structure, Quick Actions, Related Documents, Activity Timeline */}
         <aside className="space-y-4 min-w-0">
           <JobSummaryCard
             job={job}
             currentStage={currentStage}
             activeDeptLabel={activeDeptKey}
             onViewAll={() => setActiveTab(isDesignDept ? 'design_plan' : 'details')}
+          />
+
+          <ProjectJobTree
+            jobs={allJobs.length > 0 ? allJobs : (job ? [job] : [])}
+            selectedJobId={job?.id}
+            onOpenJob={(j) => {
+              const dept = isStrictMarketingUser
+                ? 'marketing'
+                : encodeURIComponent((j.currentDepartment || j.targetDepartment || activeDeptKey || 'marketing').toLowerCase());
+              navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
+            }}
+            onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
           />
 
           {/* Quick Actions Card (Right Sidebar — Design-Specific for Electrical & Mechanical Only) */}
@@ -1223,6 +1273,13 @@ export default function JobDetail() {
           submitting={submittingDelay}
         />
       )}
+      <AddJobsToProjectModal
+        isOpen={Boolean(addJobsProject)}
+        onClose={() => setAddJobsProject('')}
+        projectName={addJobsProject}
+        existingJobs={allJobs.length > 0 ? allJobs : (job ? [job] : [])}
+        onSaved={refreshAllJobs}
+      />
     </div>
   );
 }

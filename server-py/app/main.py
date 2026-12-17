@@ -29,6 +29,9 @@ async def lifespan(_app: FastAPI):
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(
+                text("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS client_status VARCHAR(50) DEFAULT ''")
+            )
     except Exception as exc:
         print(
             "[STARTUP ERROR] Could not connect to PostgreSQL database. "

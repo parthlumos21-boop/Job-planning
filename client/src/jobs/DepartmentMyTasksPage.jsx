@@ -11,7 +11,6 @@ import MyTasksTopBar from './components/my-tasks/MyTasksTopBar';
 import MyTaskCard from './components/my-tasks/MyTaskCard';
 import MyTaskProgressModal from './components/my-tasks/MyTaskProgressModal';
 import IncomingHandoverCardsSection from './components/my-tasks/IncomingHandoverCardsSection';
-import CompactProductionOverview from './components/my-tasks/CompactProductionOverview';
 import ProjectJobTree from '../dashboard/components/job-planning/ProjectJobTree';
 import AddJobsToProjectModal from '../dashboard/components/job-planning/AddJobsToProjectModal';
 import DepartmentHandoverModal from './DepartmentHandoverModal';
@@ -428,12 +427,6 @@ export default function DepartmentMyTasksPage() {
               )}
             </div>
           </section>
-
-          {/* ROW 4 — Simple 5-Step Production Progress Line */}
-          <CompactProductionOverview
-            jobs={filteredJobs}
-            onViewDetails={() => navigate(isAdmin ? '/admin/dashboard?department=production' : '/dashboard')}
-          />
 
           {/* Preserved Project & Job Structure (ProjectJobTree unchanged) */}
           <ProjectJobTree

@@ -9,11 +9,11 @@ export default function ReHandoverModal({
   onClose,
   onSuccess
 }) {
-  if (!isOpen || !job) return null;
-
   const [notes, setNotes] = useState('Updated technical package and drawings verified. Ready for Design execution.');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  if (!isOpen || !job) return null;
 
   const attachmentsCount = (job.attachments || []).length;
   const currentEngineer = job.responsibleEnggName || job.responsible_engg_name || 'Unassigned';
