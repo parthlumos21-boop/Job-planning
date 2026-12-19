@@ -146,29 +146,68 @@ async def submit_job_handover(
     checklist_data["submitted_by"] = user.name or user.username
     from datetime import datetime, timezone
     checklist_data["submitted_at"] = datetime.now(timezone.utc).isoformat()
-    checklist_data["target_department"] = target_dept.lower()
+    target_dept_key = target_dept.lower()
+    checklist_data["target_department"] = target_dept_key
+
+    target_assigned_name = str(
+        body.get("targetAssignedUserName")
+        or body.get("target_assigned_user_name")
+        or body.get("responsibleEngineer")
+        or body.get("responsible_engineer")
+        or ""
+    ).strip()
+    raw_target_uid = body.get("targetAssignedUserId") or body.get("target_assigned_user_id") or to_worker_id
+    valid_to_worker_id = await _resolve_valid_user_id(db, raw_target_uid)
+
+    # Clear prior pending flags on this job before inserting the new pending handover
+    prev_pending_res = await db.execute(
+        select(JobHandover).where(
+            JobHandover.job_id.in_([job.id, job.external_id]),
+            JobHandover.is_current_pending.is_(True),
+        )
+    )
+    for prev_h in prev_pending_res.scalars().all():
+        prev_h.is_current_pending = False
 
     job.handover_status = new_status
-    job.target_department = target_dept.lower()
+    job.target_department = target_dept_key
+    job.current_department = target_dept_key
+    job.current_workflow_status = "Pending Acceptance"
     job.handover_submitted_at = func.now()
     job.handover_checklist = checklist_data
     flag_modified(job, "handover_checklist")
     job.handover_notes = notes
 
-    valid_to_worker_id = await _resolve_valid_user_id(db, to_worker_id)
-    # Create immutable handover history record
+    if target_assigned_name:
+        if hasattr(job, "target_assigned_user_name"):
+            job.target_assigned_user_name = target_assigned_name
+        engs_map = dict(getattr(job, "engineers", None) or {})
+        existing_list = engs_map.get(target_dept_key)
+        if not isinstance(existing_list, list):
+            existing_list = [existing_list] if existing_list else []
+        if not any(str(x or "").strip().lower() == target_assigned_name.lower() for x in existing_list):
+            existing_list = [target_assigned_name, *[x for x in existing_list if x]]
+        engs_map[target_dept_key] = existing_list
+        job.engineers = engs_map
+        flag_modified(job, "engineers")
+
+    # Create immutable handover history record marked as current pending for incoming/list
     handover_record = JobHandover(
         job_id=job.id,
-        handover_type="PLANNING" if target_dept.lower() == "planning" else "DEPARTMENT",
+        handover_type="PLANNING" if target_dept_key == "planning" else "DEPARTMENT",
         from_department=from_dept,
-        to_department=target_dept.lower(),
+        to_department=target_dept_key,
         to_worker_id=valid_to_worker_id,
+        responsible_engg_name=target_assigned_name or job.responsible_engg_name or "",
+        target_assigned_user_name=target_assigned_name or None,
+        target_assigned_user_id=valid_to_worker_id,
+        is_current_pending=True,
         reason=f"Handover from {from_dept.capitalize()} to {target_dept.capitalize()}",
         notes=notes,
-        work_completed_summary=f"Handover submitted by {user.name or user.username} with checklist verified.",
+        work_completed_summary=f"Handover submitted by {user.name or user.username} to {target_assigned_name or target_dept.capitalize()}.",
         checklist_snapshot=checklist,
         performed_by=user.name or user.username,
-        status_at_handover=new_status,
+        status_at_handover="Pending Acceptance",
         progress_at_handover=job.progress_percentage or 0.0
     )
     db.add(handover_record)

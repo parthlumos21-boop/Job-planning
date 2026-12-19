@@ -1612,16 +1612,18 @@ export default function DepartmentDashboard({ departmentKey }) {
         </section>
         </div>
 
-        <div className="xl:col-span-5 min-w-0">
-          <ProjectJobTree
-            jobs={baseFilteredJobs}
-            onOpenJob={(j) => {
-              const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || meta.key || 'marketing').toLowerCase());
-              navigate(showAdminInsights ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
-            }}
-            onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
-          />
-        </div>
+        {meta.key !== 'design' && (
+          <div className="xl:col-span-5 min-w-0">
+            <ProjectJobTree
+              jobs={baseFilteredJobs}
+              onOpenJob={(j) => {
+                const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || meta.key || 'marketing').toLowerCase());
+                navigate(showAdminInsights ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
+              }}
+              onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
+            />
+          </div>
+        )}
       </div>
 
       {/* ROW 4 — Full-Width Project-wise Cards Grid */}

@@ -15,6 +15,10 @@ import ProjectJobTree from '../dashboard/components/job-planning/ProjectJobTree'
 import AddJobsToProjectModal from '../dashboard/components/job-planning/AddJobsToProjectModal';
 import DepartmentHandoverModal from './DepartmentHandoverModal';
 import {
+  isMarketingHandoverSource,
+  submitDirectMarketingToRohitHandover,
+} from './utils/directMarketingHandover';
+import {
   formatActivityTimestamp,
   formatActivitySummary,
   matchesDepartmentActivity,
@@ -268,6 +272,7 @@ export default function DepartmentMyTasksPage() {
       setAcceptingJobId(card.jobId);
       await api.post(`/jobs/${card.jobId}/incoming/accept`, {});
       await fetchTasks();
+      alert(`Accepted job ${card.jobNo ? `#${card.jobNo}` : ''}. It is now in My Active Tasks.`);
     } catch (err) {
       alert('Failed to accept job: ' + (err.response?.data?.detail || err.message));
     } finally {
@@ -381,7 +386,19 @@ export default function DepartmentMyTasksPage() {
           <IncomingHandoverCardsSection
             incomingJobs={incomingJobs}
             jobs={filteredJobs}
-            onReview={(job) => setActiveHandoverJob(job)}
+            onReview={async (job) => {
+              if (isMarketingHandoverSource(user)) {
+                try {
+                  const { rohitName } = await submitDirectMarketingToRohitHandover(job);
+                  alert(`Handed over to ${rohitName} (Electrical Design).`);
+                  await fetchTasks();
+                } catch (err) {
+                  alert(err?.response?.data?.detail || 'Failed to handover job to Rohit.');
+                }
+                return;
+              }
+              setActiveHandoverJob(job);
+            }}
             onAccept={handleAcceptIncoming}
             acceptingJobId={acceptingJobId}
             onViewAll={() => setActiveTab('all')}
@@ -428,15 +445,17 @@ export default function DepartmentMyTasksPage() {
             </div>
           </section>
 
-          {/* Preserved Project & Job Structure (ProjectJobTree unchanged) */}
-          <ProjectJobTree
-            jobs={filteredJobs}
-            onOpenJob={(j) => {
-              const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || 'marketing').toLowerCase());
-              navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
-            }}
-            onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
-          />
+          {/* Preserved Project & Job Structure (hidden for Electrical Design) */}
+          {effectiveDept !== 'design' && !String(effectiveDept || '').toLowerCase().includes('elect') && (
+            <ProjectJobTree
+              jobs={filteredJobs}
+              onOpenJob={(j) => {
+                const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || 'marketing').toLowerCase());
+                navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
+              }}
+              onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
+            />
+          )}
 
           {/* Preserved My Jobs List */}
           {viewMode !== 'tasks' && (

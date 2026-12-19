@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { History, X } from 'lucide-react';
+import { formatActivityFieldLine } from '../../../utils/formatActivityValue';
 
 export function ActivityEventItem({ evt }) {
   const isHandover =
@@ -36,9 +37,24 @@ export function ActivityEventItem({ evt }) {
           : ''
       }`
     : '';
+  let sanitizedNotes = '';
+  if (typeof evt.notes === 'string' && evt.notes.trim()) {
+    const trimmedNotes = evt.notes.trim();
+    const fieldPrefixMatch = trimmedNotes.match(/^([a-zA-Z0-9_ -]+):\s*(\[[\s\S]*|\{[\s\S]*)$/);
+    if (fieldPrefixMatch) {
+      sanitizedNotes = formatActivityFieldLine(fieldPrefixMatch[1].trim(), fieldPrefixMatch[2].trim());
+    } else if (/^excelpanelschedule\s*:/i.test(trimmedNotes)) {
+      sanitizedNotes = formatActivityFieldLine(
+        'excelPanelSchedule',
+        trimmedNotes.replace(/^excelpanelschedule\s*:\s*/i, '')
+      );
+    } else {
+      sanitizedNotes = trimmedNotes;
+    }
+  }
   const detailText =
-    evt.notes ||
-    (evt.newValue?.field ? `${evt.newValue.field}: ${evt.newValue.value || '—'}` : '') ||
+    (evt.newValue?.field ? formatActivityFieldLine(evt.newValue.field, evt.newValue.value) : '') ||
+    sanitizedNotes ||
     (evt.toDepartment ? `To ${evt.toDepartment}` : '') ||
     evt.reason ||
     '';

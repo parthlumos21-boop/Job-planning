@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
-import { ArrowLeft, Save, Loader2, Plus, Minus, CheckSquare, X, FolderKanban, Briefcase, CalendarCheck2, Clock, ChevronDown, ChevronRight, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Save, Loader2, Plus, Minus, CheckSquare, X, FolderKanban, Briefcase, CalendarCheck2, Clock, ChevronDown, ChevronRight, CheckCircle2, Building2, Eye } from 'lucide-react';
 import ProjectJobTree from '../dashboard/components/job-planning/ProjectJobTree';
 import JobPlanningDetailsPanel from '../dashboard/components/job-planning/JobPlanningDetailsPanel';
 import JobPlanningListTable from '../dashboard/components/job-planning/JobPlanningListTable';
@@ -21,6 +21,8 @@ import SearchableCreatableSelect from '../components/common/SearchableCreatableS
 import useMasterOptions, { clearMasterOptionsCache } from '../hooks/useMasterOptions';
 import { getAssociatedDateField } from './jobProgress';
 import SimpleHandoverModal from './SimpleHandoverModal';
+import JobExcelImportCard from './components/JobExcelImportCard';
+import ElectricalDesignPriorityModal from './components/ElectricalDesignPriorityModal';
 
 const getAllYearWeekOptions = (year = new Date().getFullYear()) => {
   const options = [];
@@ -198,10 +200,16 @@ const EMPTY_CORE = {
   contactPerson: ''
 };
 
-const buildDefaultCore = () => {
+const MARKETING_TRANSPORT_OPTIONS = ['Ex.works', 'FOR(Free On Road)'];
+
+const buildDefaultCore = (currentUser = null) => {
   const today = getTodayIsoDate();
+  const defaultEnggName = currentUser ? formatUserDisplayName(currentUser) : '';
+  const defaultEnggId = currentUser?.id ? String(currentUser.id) : '';
   return {
     ...EMPTY_CORE,
+    responsibleEnggName: defaultEnggName,
+    assignedEngineerId: defaultEnggId,
     poDate: today,
     dataGivenToDesign: today
   };
@@ -445,7 +453,22 @@ export default function NewJobForm() {
     }
   };
 
-  const [core, setCore] = useState(() => (id ? EMPTY_CORE : buildDefaultCore()));
+  const [core, setCore] = useState(() => (id ? EMPTY_CORE : buildDefaultCore(user)));
+
+  // Ensure Responsible Engineer auto-fills once if user loads asynchronously on a new job
+  useEffect(() => {
+    if (id || !user) return;
+    const displayName = formatUserDisplayName(user);
+    if (!displayName || displayName === 'User') return;
+    setCore((prev) => {
+      if (prev.responsibleEnggName) return prev;
+      return {
+        ...prev,
+        responsibleEnggName: displayName,
+        assignedEngineerId: prev.assignedEngineerId || (user.id ? String(user.id) : ''),
+      };
+    });
+  }, [id, user]);
   const [deptFields, setDeptFields] = useState(() => (id ? {} : buildDefaultDeptFields()));
   const [docRevisions, setDocRevisions] = useState({
     GA: [0],
@@ -464,6 +487,29 @@ export default function NewJobForm() {
   const [showProjectModal, setShowProjectModal] = useState(false);
   const [editingProjectData, setEditingProjectData] = useState(null);
   const [viewingProject, setViewingProject] = useState(null);
+  const [projectPriorityMap, setProjectPriorityMap] = useState(() => {
+    try {
+      const raw = localStorage.getItem('project_priority_map_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const updateProjectPriority = (projName, updater) => {
+    const key = String(projName || '').trim().toLowerCase();
+    if (!key) return;
+    setProjectPriorityMap((prev) => {
+      const current = prev[key] || { priorities: [], basis: '' };
+      const next = { ...prev, [key]: updater(current) };
+      try {
+        localStorage.setItem('project_priority_map_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
   const [viewingJobDetail, setViewingJobDetail] = useState(null);
   const [successMessage, setSuccessMessage] = useState('');
   const [addJobsProject, setAddJobsProject] = useState('');
@@ -525,6 +571,26 @@ export default function NewJobForm() {
   });
   const [taskModalError, setTaskModalError] = useState('');
   const [isTaskConfigured, setIsTaskConfigured] = useState(Boolean(id));
+  const [pendingPdfFile, setPendingPdfFile] = useState(null);
+  const [excelPanelRows, setExcelPanelRows] = useState([]);
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [isPriorityModalOpen, setIsPriorityModalOpen] = useState(false);
+  const [priorityInitialProject, setPriorityInitialProject] = useState('');
+  const [excelAutoFilled, setExcelAutoFilled] = useState(false);
+
+  const handleImportExcelRow = (row) => {
+    if (!row) return;
+    setCore((prev) => ({
+      ...prev,
+      ...(row.jobNo ? { jobNo: row.jobNo } : {}),
+      ...(row.panelName ? { panelName: row.panelName } : {}),
+      ...(Number.isFinite(Number(row.qty)) ? { qty: Number(row.qty) } : {}),
+      ...(row.customerName ? { clientName: row.customerName } : {}),
+      ...(row.projectName ? { projectName: row.projectName } : {}),
+    }));
+    setExcelAutoFilled(true);
+    setIsUploadModalOpen(false);
+  };
 
   useEffect(() => {
     if (!isTaskModalOpen) return undefined;
@@ -760,7 +826,21 @@ export default function NewJobForm() {
           assignedEngineerId: core.assignedEngineerId ? Number(core.assignedEngineerId) : null,
           date: new Date().toISOString().split('T')[0],
           targetDepartment,
-          allDepartmentsData,
+          allDepartmentsData: excelPanelRows.length > 0
+            ? {
+                ...allDepartmentsData,
+                marketing: {
+                  ...(allDepartmentsData.marketing || {}),
+                  excelPanelSchedule: excelPanelRows.map((r) => ({
+                    jobNo: String(r.jobNo || '').trim(),
+                    panelName: String(r.panelName || '').trim(),
+                    qty: Number.isFinite(Number(r.qty)) ? Number(r.qty) : 0,
+                    projectName: String(r.projectName || '').trim(),
+                    customerName: String(r.customerName || '').trim(),
+                  })),
+                },
+              }
+            : allDepartmentsData,
           myTask: (myTask.taskStartDate || myTask.taskEndDate || myTask.taskTargetCompletionDate || myTask.estimatedEffortHours) ? myTask : undefined
         };
 
@@ -781,6 +861,18 @@ export default function NewJobForm() {
       }
 
       clearMasterOptionsCache();
+
+      if (pendingPdfFile && savedJobId) {
+        try {
+          const pdfFormData = new FormData();
+          pdfFormData.append('file', pendingPdfFile);
+          await api.post(`/jobs/${savedJobId}/attachments`, pdfFormData, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+          });
+        } catch (pdfErr) {
+          console.error('Failed to attach uploaded PDF:', pdfErr);
+        }
+      }
 
       if (shouldSubmitHandover && savedJobId) {
         await api.post(`/jobs/${savedJobId}/handover/submit`, {
@@ -826,7 +918,7 @@ export default function NewJobForm() {
     const jobId = jobOrId?.id || jobOrId;
     setSelectedJobId(jobId);
     if (!jobId) {
-      setCore(buildDefaultCore());
+      setCore(buildDefaultCore(user));
       setDeptFields(buildDefaultDeptFields());
       setCurrentJob(null);
       return;
@@ -1152,8 +1244,7 @@ export default function NewJobForm() {
         </div>
       )}
 
-      {/* Existing Project Master & Job Selection Card (Marketing Only) */}
-      {showMarketingSelection && (
+      {/* Project Master & Job Selection Card (Visible for All Users, Departments & Admins) */}
       <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-visible relative z-30">
         <div className={`px-4 py-2.5 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
           showExistingProjectSelection ? 'border-b border-slate-200 rounded-t-[9px]' : 'rounded-[9px]'
@@ -1175,6 +1266,19 @@ export default function NewJobForm() {
             </div>
           </label>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!id && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPriorityInitialProject('');
+                  setIsPriorityModalOpen(true);
+                }}
+                className="h-7 px-2.5 rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <CheckSquare size={12} />
+                <span>Electrical Design Priority</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowPlanningModal(true)}
@@ -1188,7 +1292,7 @@ export default function NewJobForm() {
                 type="button"
                 onClick={() => {
                   setSelectedJobId('');
-                  setCore(buildDefaultCore());
+                  setCore(buildDefaultCore(user));
                   setDeptFields(buildDefaultDeptFields());
                   setCurrentJob(null);
                   setShowExistingProjectSelection(false);
@@ -1211,30 +1315,113 @@ export default function NewJobForm() {
                   );
                   const isActiveProj =
                     (core.projectName || '').trim().toLowerCase() === (proj.name || '').trim().toLowerCase();
+                  const pKey = (proj.name || '').trim().toLowerCase();
+                  const pInfo = projectPriorityMap[pKey] || { priorities: [], basis: '' };
+                  const togglePriority = (label) => {
+                    updateProjectPriority(proj.name, (curr) => {
+                      const exists = curr.priorities.includes(label);
+                      return {
+                        ...curr,
+                        priorities: exists
+                          ? curr.priorities.filter((x) => x !== label)
+                          : [...curr.priorities, label],
+                      };
+                    });
+                  };
+                  const toggleBasis = (label) => {
+                    updateProjectPriority(proj.name, (curr) => ({
+                      ...curr,
+                      basis: curr.basis === label ? '' : label,
+                    }));
+                  };
                   return (
                     <div
                       key={proj.name}
-                      className={`w-full rounded-lg border p-3 flex flex-col justify-between gap-2.5 transition-colors ${
+                      className={`w-full rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-all shadow-2xs ${
                         isActiveProj
-                          ? 'border-[#C8102E] bg-[#F8FAFC]/60 ring-1 ring-[#C8102E]/30'
-                          : 'border-slate-200 bg-slate-50/70'
+                          ? 'border-[#C8102E] bg-red-50/20 ring-1 ring-[#C8102E]/25'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900 truncate" title={proj.name}>
-                          {proj.name}
-                        </p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          {childJobs.length} Job{childJobs.length === 1 ? '' : 's'} &bull; {proj.status || 'Active'}
-                        </p>
+                      {/* Top Header: Icon + Name + Job Count & Status */}
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span className="w-9 h-9 rounded-full bg-red-50 text-[#C8102E] border border-red-100 flex items-center justify-center shrink-0">
+                          <Building2 size={16} strokeWidth={2} />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-bold text-slate-900 truncate leading-tight" title={proj.name}>
+                            {proj.name}
+                          </p>
+                          <div className="flex items-center gap-1.5 mt-1 text-[11px] text-slate-500 flex-wrap">
+                            <span className="font-medium">
+                              {childJobs.length} Job{childJobs.length === 1 ? '' : 's'}
+                            </span>
+                            <span>&bull;</span>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold leading-none">
+                              {proj.status || 'Active'}
+                            </span>
+                          </div>
+                        </div>
                       </div>
+
+                      {/* Project Priority (1, 2, 3) & Priority Basis (As per Plan only) */}
+                      <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 divide-y divide-slate-200/70 text-[11px]">
+                        <div className="p-2.5 space-y-1.5">
+                          <span className="block font-bold text-slate-800 text-[11px]">
+                            Project Priority
+                          </span>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            {['Priority 1', 'Priority 2', 'Priority 3'].map((pLabel) => {
+                              const checked = pInfo.priorities.includes(pLabel);
+                              return (
+                                <label
+                                  key={pLabel}
+                                  className="inline-flex items-center gap-1.5 cursor-pointer select-none font-medium text-slate-700"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => togglePriority(pLabel)}
+                                    className="w-3.5 h-3.5 rounded border-red-300 text-[#C8102E] accent-[#C8102E] cursor-pointer"
+                                  />
+                                  <span className={checked ? 'text-[#C8102E] font-semibold' : ''}>
+                                    {pLabel}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 space-y-1.5">
+                          <span className="block font-bold text-slate-800 text-[11px]">
+                            Priority Basis
+                          </span>
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer select-none font-medium text-slate-700">
+                            <input
+                              type="radio"
+                              name={`priority-basis-${pKey}`}
+                              checked={pInfo.basis === 'As per Plan'}
+                              onClick={() => toggleBasis('As per Plan')}
+                              onChange={() => {}}
+                              className="w-3.5 h-3.5 text-[#C8102E] accent-[#C8102E] cursor-pointer"
+                            />
+                            <span className={pInfo.basis === 'As per Plan' ? 'text-[#C8102E] font-semibold' : ''}>
+                              As per Plan
+                            </span>
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* Bottom Actions: Single View Details + Add Job */}
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => setViewingProject(proj)}
-                          className="flex-1 min-w-[96px] h-7 px-2.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                          className="flex-1 min-w-[100px] h-8 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                         >
-                          View Details
+                          <Eye size={12} />
+                          <span>View Details</span>
                         </button>
                         <button
                           type="button"
@@ -1242,9 +1429,10 @@ export default function NewJobForm() {
                             setModalSelectedJob(childJobs[0] || null);
                             setShowPlanningModal(true);
                           }}
-                          className="flex-1 min-w-[96px] h-7 px-2.5 rounded bg-[#C8102E] hover:bg-[#9E0B22] text-white text-[11px] font-bold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                          className="flex-1 min-w-[100px] h-8 px-2.5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
                         >
-                          Add Job
+                          <Plus size={12} />
+                          <span>Add Job</span>
                         </button>
                       </div>
                     </div>
@@ -1256,7 +1444,6 @@ export default function NewJobForm() {
           </div>
         )}
       </div>
-      )}
 
       {/* Universal Existing Job Pre-Fill Selector (All Users & Departments) */}
       <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 p-4 overflow-visible relative z-20">
@@ -1266,10 +1453,14 @@ export default function NewJobForm() {
           onSelectJob={(job) => {
             handleJobSelect(job.id);
             setShowExistingProjectSelection(false);
+            if (!id) {
+              setPriorityInitialProject(getProjectName(job) || '');
+              setIsPriorityModalOpen(true);
+            }
           }}
           onClear={() => {
             setSelectedJobId('');
-            setCore(buildDefaultCore());
+            setCore(buildDefaultCore(user));
             setDeptFields(buildDefaultDeptFields());
             setCurrentJob(null);
           }}
@@ -1341,16 +1532,13 @@ export default function NewJobForm() {
                   <strong className="text-slate-800">Start Date:</strong> {myTask.taskStartDate || '-'}
                 </span>
                 <span>
-                  <strong className="text-slate-800">End Date:</strong> {myTask.taskEndDate || '-'}
-                </span>
-                <span>
                   <strong className="text-slate-800">{getNextTargetCompletionLabel(isAdmin ? activeFormDept : primaryDept)}:</strong>{' '}
                   {myTask.taskTargetCompletionDate || '-'}
                 </span>
               </div>
             ) : (
               <p className="text-[11px] text-slate-500">
-                Complete Planning / Task first (Start Date, End Date &amp; Target Completion) to unlock and start the form.
+                Complete Planning / Task first (Start Date &amp; Target Completion) to unlock and start the form.
               </p>
             )}
           </div>
@@ -1370,19 +1558,38 @@ export default function NewJobForm() {
 
         {isTaskConfigured && (
         <>
-        {/* Marketing New Form (First Priority — hidden when Existing Project/Job checkbox is checked) */}
+        {/* Marketing New Form (Full Width — Upload Excel / PDF opens in Pop-Up) */}
         {(isAdmin ? activeFormDept === 'marketing' : isMarketing) && !showExistingProjectSelection && (
         <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-visible">
-          <button
-            type="button"
-            onClick={() => setMarketingExpanded((p) => !p)}
-            className="w-full px-4 py-2.5 border-b border-slate-200 bg-slate-50 rounded-t-[9px] flex items-center justify-between cursor-pointer"
-          >
-            <div className="flex items-center gap-2">
-              {marketingExpanded ? <ChevronDown size={15} className="text-slate-600" /> : <ChevronRight size={15} className="text-slate-600" />}
-              <h3 className="text-sm font-bold text-slate-900">Marketing New Form</h3>
-            </div>
-          </button>
+          <div className="w-full px-4 py-2.5 border-b border-slate-200 bg-slate-50 rounded-t-[9px] flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setMarketingExpanded((p) => !p)}
+              className="flex items-center gap-2 min-w-0 cursor-pointer"
+            >
+              {marketingExpanded ? <ChevronDown size={15} className="text-slate-600 shrink-0" /> : <ChevronRight size={15} className="text-slate-600 shrink-0" />}
+              <h3 className="text-sm font-bold text-slate-900 truncate">Marketing New Form</h3>
+              {excelAutoFilled && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
+                  <CheckCircle2 size={10} />
+                  <span>Auto-filled from Excel</span>
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsUploadModalOpen(true)}
+              className="h-8 px-3 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 shadow-2xs"
+            >
+              <Plus size={13} />
+              <span>Upload Excel / PDF</span>
+              {(excelPanelRows.length > 0 || pendingPdfFile) && (
+                <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-white text-[#C8102E] text-[10px] font-black leading-none">
+                  {excelPanelRows.length > 0 ? excelPanelRows.length : 'PDF'}
+                </span>
+              )}
+            </button>
+          </div>
 
           {marketingExpanded && (
           <div className="p-4 sm:p-5">
@@ -1410,13 +1617,24 @@ export default function NewJobForm() {
                 </div>
                 <div>
                   <label className={labelClass}>Transportation Details</label>
-                  <SearchableCreatableSelect
+                  <select
                     value={deptFields['Transportation'] || ''}
-                    onChange={val => handleDeptChange('Transportation', val)}
-                    options={TRANSPORT_OPTIONS}
-                    placeholder="Select or type transportation..."
-                    className={inputClass}
-                  />
+                    onChange={e => handleDeptChange('Transportation', e.target.value)}
+                    className={selectClass}
+                  >
+                    <option value="">Select transportation...</option>
+                    {deptFields['Transportation'] &&
+                      !MARKETING_TRANSPORT_OPTIONS.includes(deptFields['Transportation']) && (
+                        <option value={deptFields['Transportation']}>
+                          {deptFields['Transportation']}
+                        </option>
+                      )}
+                    {MARKETING_TRANSPORT_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className={labelClass}>Packing Requirements</label>
@@ -1472,7 +1690,7 @@ export default function NewJobForm() {
           <div className="space-y-4">
             <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
               <div className="px-4 py-2.5 border-b border-slate-200 bg-emerald-50">
-                <h3 className="text-sm font-bold text-emerald-900">Design - Electrical</h3>
+                <h3 className="text-sm font-bold text-emerald-900">Electrical Form</h3>
               </div>
               <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 [&>*]:min-w-0">
               <div>
@@ -2044,6 +2262,74 @@ export default function NewJobForm() {
       )}
 
       {/* Planning / Task Pop-Up Modal */}
+      {/* Electrical Design Priority Popup (New Job Registration only) */}
+      {!id && (
+        <ElectricalDesignPriorityModal
+          isOpen={isPriorityModalOpen}
+          onClose={() => setIsPriorityModalOpen(false)}
+          projects={projects}
+          jobs={existingJobs.length > 0 ? existingJobs : jobs}
+          initialProjectName={priorityInitialProject}
+          onSaved={(updatedMap) => {
+            if (!updatedMap || Object.keys(updatedMap).length === 0) return;
+            setExistingJobs((prev) =>
+              prev.map((j) => updatedMap[String(j.id ?? j.externalId)] || j)
+            );
+            setJobs((prev) =>
+              prev.map((j) => updatedMap[String(j.id ?? j.externalId)] || j)
+            );
+          }}
+        />
+      )}
+
+      {/* Upload Excel / PDF Pop-Up Modal (after filling New Job form) */}
+      {isUploadModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-3 sm:p-5"
+          onClick={() => setIsUploadModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Upload Excel or PDF"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[88vh] flex flex-col bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50 border-b border-slate-200 shrink-0">
+              <h3 className="text-sm font-bold text-slate-900">
+                Upload Excel / PDF Schedule
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsUploadModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 cursor-pointer"
+                aria-label="Close upload modal"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-3 sm:p-4 overflow-y-auto">
+              <JobExcelImportCard
+                onImportRow={handleImportExcelRow}
+                onRowsChange={setExcelPanelRows}
+                pdfFile={pendingPdfFile}
+                onPdfChange={setPendingPdfFile}
+              />
+            </div>
+            <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsUploadModalOpen(false)}
+                className="h-8 px-4 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Upload / Task Modal Backdrop */}
       {isTaskModalOpen && (
         <div
           role="dialog"
@@ -2090,8 +2376,8 @@ export default function NewJobForm() {
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 [&>*]:min-w-0">
-                {/* 1. Start Date */}
-                <div>
+                {/* 1. Start Date (Date Picker) */}
+                <div className="sm:col-span-2">
                   <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                     Start Date <span className="text-rose-500">*</span>
                   </label>
@@ -2101,24 +2387,6 @@ export default function NewJobForm() {
                     onChange={(e) => setTaskModalDraft(prev => ({ ...prev, taskStartDate: e.target.value }))}
                     className="w-full h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-[#C8102E]"
                   />
-                </div>
-
-                {/* 2. End Date (Date Picker) */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    End Date <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    value={/^\d{4}-\d{2}-\d{2}/.test(taskModalDraft.taskEndDate || '') ? taskModalDraft.taskEndDate.slice(0, 10) : (getIsoDateFromWeekLabel(taskModalDraft.taskEndDate) || '')}
-                    onChange={(e) => setTaskModalDraft(prev => ({ ...prev, taskEndDate: e.target.value }))}
-                    className="w-full h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-[#C8102E]"
-                  />
-                  {taskModalDraft.taskEndDate && /^\d{4}-\d{2}-\d{2}/.test(taskModalDraft.taskEndDate) && taskModalDraft.taskEndDate.slice(0, 10) < getTodayIsoDate() && (
-                    <span className="text-[10.5px] font-semibold text-rose-600 mt-1 block">
-                      End Date is before today — job will be marked Overdue
-                    </span>
-                  )}
                 </div>
               </div>
 
@@ -2160,17 +2428,15 @@ export default function NewJobForm() {
                     setTaskModalError('Start Date is required.');
                     return;
                   }
-                  if (!taskModalDraft.taskEndDate) {
-                    setTaskModalError('End Date is required.');
-                    return;
-                  }
                   if (!taskModalDraft.taskTargetCompletionDate) {
                     setTaskModalError('Target Completion week is required.');
                     return;
                   }
-                  const normalizedEnd = /^\d{4}-\d{2}-\d{2}/.test(taskModalDraft.taskEndDate)
-                    ? taskModalDraft.taskEndDate.slice(0, 10)
-                    : (getIsoDateFromWeekLabel(taskModalDraft.taskEndDate) || taskModalDraft.taskEndDate);
+                  const normalizedEnd = taskModalDraft.taskEndDate
+                    ? (/^\d{4}-\d{2}-\d{2}/.test(taskModalDraft.taskEndDate)
+                        ? taskModalDraft.taskEndDate.slice(0, 10)
+                        : (getIsoDateFromWeekLabel(taskModalDraft.taskEndDate) || taskModalDraft.taskEndDate))
+                    : '';
                   const nextTask = { ...taskModalDraft, taskEndDate: normalizedEnd };
                   setMyTask(nextTask);
                   if (showMarketingSelection && normalizedEnd && /^\d{4}-\d{2}-\d{2}$/.test(normalizedEnd)) {
@@ -2295,6 +2561,11 @@ export default function NewJobForm() {
         isOpen={Boolean(viewingProject)}
         onClose={() => setViewingProject(null)}
         project={viewingProject}
+        priorityInfo={
+          viewingProject
+            ? projectPriorityMap[(viewingProject.name || '').trim().toLowerCase()] || null
+            : null
+        }
         projectJobs={
           viewingProject
             ? (existingJobs.length > 0 ? existingJobs : jobs).filter(

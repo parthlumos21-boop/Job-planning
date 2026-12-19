@@ -29,14 +29,31 @@ export default function HandoverInfoBar({ job, activeDepartment = '' }) {
     : null;
 
   const activeHandover = deptHandover || job.latestHandover || history[0] || null;
-  const senderName = (activeHandover?.senderName || job.handoverSubmittedBy || '').trim();
+  const latestSummary = job.handoverSummary?.latestHandover || null;
+  const senderName = (
+    activeHandover?.senderName ||
+    activeHandover?.handedOverBy ||
+    latestSummary?.handedOverBy ||
+    job.handoverSubmittedBy ||
+    ''
+  ).trim();
   const senderDept = formatDeptName(activeHandover?.senderDepartment || (senderName ? 'marketing' : ''));
-  const targetDeptKey = String(activeHandover?.toDepartment || job.targetDepartment || '').trim().toLowerCase();
+  const targetDeptKey = String(activeHandover?.toDepartment || latestSummary?.toDepartment || job.targetDepartment || '').trim().toLowerCase();
   const targetDeptDisplay = formatDeptName(targetDeptKey);
   const targetEngs = targetDeptKey ? job.engineers?.[targetDeptKey] : null;
   const fallbackTargetEng = Array.isArray(targetEngs) ? targetEngs.filter(Boolean).join(', ') : (targetEngs || '');
-  const receiverName = (activeHandover?.receiverName || fallbackTargetEng || '').trim();
-  const handoverDate = activeHandover?.handoverDate || job.handoverSubmittedAt || job.lastHandoverAt || null;
+  const receiverName = (
+    activeHandover?.receiverName ||
+    activeHandover?.targetAssignedUserName ||
+    activeHandover?.responsibleEngineer ||
+    activeHandover?.acceptedBy ||
+    latestSummary?.responsibleEngineer ||
+    latestSummary?.acceptedBy ||
+    job.targetAssignedUserName ||
+    fallbackTargetEng ||
+    ''
+  ).trim();
+  const handoverDate = activeHandover?.handoverDate || latestSummary?.timestamp || job.handoverSubmittedAt || job.lastHandoverAt || null;
 
   if (!senderName && !handoverDate) return null;
 

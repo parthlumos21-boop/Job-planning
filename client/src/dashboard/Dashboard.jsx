@@ -9,6 +9,10 @@ import {
 } from 'lucide-react';
 import WorkflowRoadmap from '../components/WorkflowRoadmap';
 import DepartmentHandoverModal from '../jobs/DepartmentHandoverModal';
+import {
+  isMarketingHandoverSource,
+  submitDirectMarketingToRohitHandover,
+} from '../jobs/utils/directMarketingHandover';
 import { isMarketingUser, cleanJobNo } from '../config/marketingFormConfig';
 import { isAdminUser, isKevalUser } from '../config/authUtils';
 import { formatDateDMY } from '../utils/dateFormat';
@@ -347,7 +351,19 @@ export default function Dashboard() {
                   overdueItems={overdueItems}
                   activeTab={isElectricalDesignUser ? 'all' : handoverTab}
                   onTabChange={setHandoverTab}
-                  onReviewHandover={(job) => setActiveHandoverJob(job)}
+                  onReviewHandover={async (job) => {
+                    if (isMarketingHandoverSource(user)) {
+                      try {
+                        const { rohitName } = await submitDirectMarketingToRohitHandover(job);
+                        alert(`Handed over to ${rohitName} (Electrical Design).`);
+                        await fetchData();
+                      } catch (err) {
+                        alert(err?.response?.data?.detail || 'Failed to handover job to Rohit.');
+                      }
+                      return;
+                    }
+                    setActiveHandoverJob(job);
+                  }}
                   onApproveHandover={async (job) => {
                     const targetId = job?.id ?? job?.externalId;
                     if (!targetId) return;

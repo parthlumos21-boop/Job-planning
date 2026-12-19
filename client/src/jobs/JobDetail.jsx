@@ -14,6 +14,10 @@ import {
   CorrectionModal, ReleaseModal
 } from './ControlCenterModals';
 import SimpleHandoverModal from './SimpleHandoverModal';
+import {
+  isMarketingHandoverSource,
+  submitDirectMarketingToRohitHandover,
+} from './utils/directMarketingHandover';
 import ReturnJobModal from './components/ReturnJobModal';
 import DocumentPreviewModal from '../components/DocumentPreviewModal';
 import DelayEventModal from '../components/timeline/DelayEventModal';
@@ -27,7 +31,6 @@ import {
 import { jsPDF } from 'jspdf';
 import 'jspdf-autotable';
 import JobHeaderBar from './components/job-detail/JobHeaderBar';
-import CoreCommercialSpecs from './components/job-detail/CoreCommercialSpecs';
 import RegisterFieldEditor from './components/job-detail/RegisterFieldEditor';
 import ElectricalDesignPanel from './components/job-detail/ElectricalDesignPanel';
 import { getDepartmentRegisters } from './components/job-detail/jobDetailConfig';
@@ -37,6 +40,7 @@ import ClarificationCommentsCard from './components/job-detail/ClarificationComm
 import JobDocumentsSection from './components/job-detail/JobDocumentsSection';
 import DesignPlanningSection from './components/job-detail/DesignPlanningSection';
 import ProjectJobTree from '../dashboard/components/job-planning/ProjectJobTree';
+import ExcelPanelScheduleCard from './components/ExcelPanelScheduleCard';
 import AddJobsToProjectModal from '../dashboard/components/job-planning/AddJobsToProjectModal';
 
 const safeFileName = (name) => String(name || '').replace(/[^a-z0-9]/gi, '_').toLowerCase();
@@ -187,9 +191,19 @@ export default function JobDetail() {
     return getMissingDepartmentFields(job, activeDeptKey, activeRequiredFields);
   }, [activeDeptKey, job, activeRequiredFields]);
 
-  const handleOpenHandover = () => {
+  const handleOpenHandover = async () => {
     if (missingDepartmentFields.length > 0) {
       setModalState(prev => ({ ...prev, clarificationOpen: true }));
+      return;
+    }
+    if (activeDeptKey === 'marketing' || isMarketingHandoverSource(user, activeDeptKey)) {
+      try {
+        const { rohitName } = await submitDirectMarketingToRohitHandover(job);
+        await Promise.allSettled([fetchJob(), fetchTimeline()]);
+        alert(`Handed over to ${rohitName} (Electrical Design).`);
+      } catch (err) {
+        alert(err?.response?.data?.detail || 'Failed to handover job to Rohit.');
+      }
       return;
     }
     setSimpleHandoverOpen(true);
@@ -820,7 +834,6 @@ export default function JobDetail() {
               {[
                 { key: 'details', label: 'Job Details' },
                 ...(isDesignDept ? [{ key: 'design_plan', label: 'Design Plan' }] : []),
-                { key: 'documents', label: 'Documents' },
               ].map((t) => {
                 const isActive = activeTab === t.key;
                 return (
@@ -840,6 +853,12 @@ export default function JobDetail() {
               })}
             </div>
           </div>
+
+          {/* Marketing Details (Shown Before Job Details for All Jobs) */}
+          <ExcelPanelScheduleCard
+            job={job}
+            onJobUpdated={(updatedJob) => setJob(updatedJob)}
+          />
 
           {/* TAB CONTENT: JOB DETAILS */}
           {activeTab === 'details' && (
@@ -898,14 +917,7 @@ export default function JobDetail() {
                     />
                   ))}
                 </div>
-              ) : (
-                <CoreCommercialSpecs
-                  job={job}
-                  canEdit={canEditMarketing}
-                  onJobUpdated={handleJobUpdated}
-                  requiredFields={activeRequiredFields}
-                />
-              )}
+              ) : null}
 
               <div className="flex justify-end pt-1">
                 <button
@@ -933,32 +945,33 @@ export default function JobDetail() {
             />
           )}
 
-          {/* TAB CONTENT: DOCUMENTS */}
-          {activeTab === 'documents' && (
-            <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4">
-              <JobDocumentsSection
-                job={job}
-                uploadingFile={uploadingFile}
-                onFileUpload={handleFileUpload}
-                onPreviewFile={(file) => setPreviewFile(file)}
-              />
-            </div>
-          )}
         </div>
 
-        {/* RIGHT (~28%): Project & Job Structure, Quick Actions, Related Documents, Activity Timeline */}
+        {/* RIGHT (~28%): Project & Job Structure (hidden for Electrical Design & Marketing), Quick Actions, Activity Timeline */}
         <aside className="space-y-4 min-w-0">
-          <ProjectJobTree
-            jobs={allJobs.length > 0 ? allJobs : (job ? [job] : [])}
-            selectedJobId={job?.id}
-            onOpenJob={(j) => {
-              const dept = isStrictMarketingUser
-                ? 'marketing'
-                : encodeURIComponent((j.currentDepartment || j.targetDepartment || activeDeptKey || 'marketing').toLowerCase());
-              navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
-            }}
-            onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
-          />
+          {(() => {
+            const rawUrlDept = String(searchParams.get('department') || '').trim().toLowerCase();
+            const hideProjectTree =
+              activeDeptKey === 'design' ||
+              activeDeptKey === 'marketing' ||
+              rawUrlDept === 'design' ||
+              rawUrlDept.includes('elect') ||
+              rawUrlDept.includes('market');
+            if (hideProjectTree) return null;
+            return (
+              <ProjectJobTree
+                jobs={allJobs.length > 0 ? allJobs : (job ? [job] : [])}
+                selectedJobId={job?.id}
+                onOpenJob={(j) => {
+                  const dept = isStrictMarketingUser
+                    ? 'marketing'
+                    : encodeURIComponent((j.currentDepartment || j.targetDepartment || activeDeptKey || 'marketing').toLowerCase());
+                  navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
+                }}
+                onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
+              />
+            );
+          })()}
 
           {/* Quick Actions Card (Right Sidebar — Design-Specific for Electrical & Mechanical Only) */}
           <section className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
@@ -975,23 +988,14 @@ export default function JobDetail() {
                   >
                     Design Plan
                   </button>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('documents')}
-                      className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center transition-colors cursor-pointer"
-                    >
-                      View Drawings
-                    </button>
-                    <button
-                      type="button"
-                      onClick={downloadProgressPDF}
-                      className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <Download size={12} />
-                      <span className="truncate">Download Design</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={downloadProgressPDF}
+                    className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <Download size={12} />
+                    <span className="truncate">Download Design</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => document.getElementById('job-comments-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
@@ -1004,15 +1008,6 @@ export default function JobDetail() {
               ) : (
                 <>
                   <div className="grid grid-cols-2 gap-2">
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('documents')}
-                        className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center transition-colors cursor-pointer"
-                      >
-                        View Drawings
-                      </button>
-                    )}
                     <button
                       type="button"
                       onClick={downloadProgressPDF}
@@ -1033,7 +1028,7 @@ export default function JobDetail() {
                       type="button"
                       onClick={() => quickUploadRef.current?.click()}
                       disabled={uploadingFile}
-                      className={`h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-60 ${!isAdmin ? 'col-span-2' : ''}`}
+                      className="col-span-2 h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
                     >
                       <Upload size={12} />
                       <span>{uploadingFile ? 'Uploading...' : 'Upload Doc'}</span>
@@ -1090,57 +1085,6 @@ export default function JobDetail() {
                 className="hidden"
                 onChange={handleFileUpload}
               />
-            </div>
-          </section>
-
-          {/* Related Documents */}
-          <section className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-            <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-white truncate">Related Documents</h3>
-              <button
-                type="button"
-                onClick={() => setActiveTab('documents')}
-                className="text-[11.5px] font-semibold text-white/95 hover:text-white hover:underline cursor-pointer shrink-0"
-              >
-                View All →
-              </button>
-            </div>
-            <div className="p-3.5">
-              {!job.attachments || job.attachments.length === 0 ? (
-                <p className="text-xs text-slate-400 text-center py-3">No documents attached.</p>
-              ) : (
-                <ul className="space-y-2">
-                  {job.attachments.slice(0, 4).map((file, i) => (
-                    <li
-                      key={i}
-                      className="flex items-center justify-between gap-2 p-2 rounded-lg border border-slate-200 bg-slate-50/50 text-xs"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => file.url && setPreviewFile(file)}
-                        className="flex items-center gap-2 min-w-0 text-left hover:text-[#C8102E] cursor-pointer"
-                      >
-                        <FileText size={14} className="text-[#C8102E] shrink-0" />
-                        <span className="truncate font-semibold text-slate-800">
-                          {file.name || file.originalName || `Attachment #${i + 1}`}
-                        </span>
-                      </button>
-                      {file.url && (
-                        <a
-                          href={file.url}
-                          download={file.name || file.originalName}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-slate-500 hover:text-[#C8102E] shrink-0"
-                          title="Download"
-                        >
-                          <Download size={13} />
-                        </a>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
             </div>
           </section>
 

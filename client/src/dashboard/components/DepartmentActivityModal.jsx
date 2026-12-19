@@ -57,6 +57,8 @@ export function matchesDepartmentActivity(act, deptKey) {
   return Boolean(toRaw && normalizeDepartment(toRaw) === deptKey);
 }
 
+import { formatActivityFieldLine } from '../../utils/formatActivityValue';
+
 export function formatActivitySummary(act) {
   if (!act) return '';
   const actionKey = String(act.action || '').toUpperCase();
@@ -64,8 +66,7 @@ export function formatActivitySummary(act) {
   const performer = String(nv.senderName || act.performedBy || act.performed_by || act.updated_by || 'System').trim();
 
   if (actionKey === 'FIELD_UPDATED' && nv.field) {
-    const val = nv.value !== undefined && nv.value !== null && String(nv.value).trim() !== '' ? nv.value : '—';
-    return `${performer} — ${nv.field}: ${val}`;
+    return `${performer} — ${formatActivityFieldLine(nv.field, nv.value)}`;
   }
 
   if (actionKey === 'DELAY_REPORTED') {

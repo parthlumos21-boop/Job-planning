@@ -16,7 +16,8 @@ export default function ProjectDetailsModal({
   isOpen,
   onClose,
   project = null,
-  projectJobs = []
+  projectJobs = [],
+  priorityInfo = null,
 }) {
   const [selectedJobId, setSelectedJobId] = useState(null);
 
@@ -89,9 +90,28 @@ export default function ProjectDetailsModal({
         <div className="p-3 sm:p-4 space-y-3 overflow-y-auto overscroll-contain">
           {/* 1. Project Master Summary */}
           <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-2.5 sm:p-3 space-y-2">
-            <h3 className="text-[10.5px] font-bold uppercase tracking-wider text-slate-600">
-              Project Master Information
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[10.5px] font-bold uppercase tracking-wider text-slate-600">
+                Project Master Information
+              </h3>
+              {(priorityInfo?.priorities?.length > 0 || priorityInfo?.basis) && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(priorityInfo?.priorities || []).map((p) => (
+                    <span
+                      key={p}
+                      className="px-2 py-0.5 rounded-full bg-red-50 border border-[#C8102E]/30 text-[#C8102E] text-[10px] font-bold"
+                    >
+                      {p}
+                    </span>
+                  ))}
+                  {priorityInfo?.basis && (
+                    <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold">
+                      {priorityInfo.basis}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 [&>*]:min-w-0">
               <DetailField label="Project Name" value={project.name} />
               <DetailField label="Project Status" value={project.status || 'Active'} />

@@ -325,6 +325,8 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
   const isClarification = currentStatus === 'Needs Clarification';
   const userDepts = (user?.departments || []).map(normalizeDept);
   const userPrimaryDept = userDepts[0] || 'marketing';
+  const isElectricalDesignView =
+    userPrimaryDept === 'design' || userPrimaryDept.includes('elect');
   const isOwnDepartment = isAdmin || userDepts.includes(currentDeptKey);
   const isCallerDept = isOwnDepartment;
 
@@ -341,7 +343,7 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
   return (
     <div className="max-w-7xl mx-auto pb-16">
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        <div className="xl:col-span-8 space-y-6 min-w-0">
+        <div className={`${isElectricalDesignView ? 'xl:col-span-12' : 'xl:col-span-8'} space-y-6 min-w-0`}>
       
       {/* ========================================================================= */}
       {/* 1. JOB HEADER */}
@@ -1202,18 +1204,20 @@ export default function UserJobDetail({ onSwitchToAdmin }) {
       </div>
         </div>
 
-        {/* Right Sidebar: Project & Job Structure */}
-        <aside className="xl:col-span-4 min-w-0">
-          <ProjectJobTree
-            jobs={allJobs.length > 0 ? allJobs : (job ? [job] : [])}
-            selectedJobId={job?.id}
-            onOpenJob={(j) => {
-              const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || userPrimaryDept || 'marketing').toLowerCase());
-              navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
-            }}
-            onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
-          />
-        </aside>
+        {/* Right Sidebar: Project & Job Structure (hidden for Electrical Design) */}
+        {!isElectricalDesignView && (
+          <aside className="xl:col-span-4 min-w-0">
+            <ProjectJobTree
+              jobs={allJobs.length > 0 ? allJobs : (job ? [job] : [])}
+              selectedJobId={job?.id}
+              onOpenJob={(j) => {
+                const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || userPrimaryDept || 'marketing').toLowerCase());
+                navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
+              }}
+              onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
+            />
+          </aside>
+        )}
       </div>
 
       {/* ========================================================================= */}
