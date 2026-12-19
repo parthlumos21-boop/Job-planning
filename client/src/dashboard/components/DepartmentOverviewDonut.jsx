@@ -33,23 +33,55 @@ export default function DepartmentOverviewDonut({ jobs = [], onViewAll }) {
     unique.forEach((j) => {
       const ds = j?.departmentStatus || {};
       const stage = String(j?.currentStage || '').toUpperCase();
-      if (ds.marketing === 'in_progress' || String(j?.handoverStatus || '').toLowerCase() === 'submitted') {
-        counts.marketing += 1;
-      }
-      if (stage.includes('PLANNING') || (!j?.responsibleEnggName && ds.marketing === 'completed')) {
-        counts.planning += 1;
-      }
-      if (ds.design === 'in_progress' || ds.mechanical === 'in_progress' || ds.design === 'completed' || ds.mechanical === 'completed') {
-        counts.design += 1;
-      }
-      if (ds.production === 'in_progress' || ds.production === 'completed' || stage.includes('PROD')) {
-        counts.production += 1;
-      }
-      if (ds.qc === 'in_progress' || ds.qc === 'completed' || stage.includes('QC')) {
-        counts.testing += 1;
-      }
-      if (ds.dispatch === 'in_progress' || ds.dispatch === 'completed' || stage.includes('DISPATCH')) {
+      const curDept = String(j?.currentDepartment || '').toLowerCase();
+      const targetDept = String(j?.targetDepartment || '').toLowerCase();
+      const hStatus = String(j?.handoverStatus || '').toLowerCase();
+      const lifecycle = String(j?.lifecycleStatus || '').toLowerCase();
+
+      if (
+        lifecycle === 'completed' ||
+        ds.dispatch === 'in_progress' ||
+        ds.dispatch === 'completed' ||
+        curDept === 'dispatch' ||
+        stage.includes('DISPATCH')
+      ) {
         counts.dispatch += 1;
+      } else if (
+        ds.qc === 'in_progress' ||
+        ds.qc === 'completed' ||
+        curDept === 'qc' ||
+        curDept === 'testing' ||
+        stage.includes('QC') ||
+        stage.includes('TEST')
+      ) {
+        counts.testing += 1;
+      } else if (
+        ds.production === 'in_progress' ||
+        ds.production === 'completed' ||
+        curDept === 'production' ||
+        stage.includes('PROD')
+      ) {
+        counts.production += 1;
+      } else if (
+        ds.design === 'in_progress' ||
+        ds.mechanical === 'in_progress' ||
+        ds.design === 'completed' ||
+        ds.mechanical === 'completed' ||
+        curDept === 'design' ||
+        curDept === 'mechanical' ||
+        curDept === 'purchase' ||
+        stage.includes('DESIGN') ||
+        stage.includes('MECH')
+      ) {
+        counts.design += 1;
+      } else if (
+        curDept === 'planning' ||
+        stage.includes('PLANNING') ||
+        (ds.marketing === 'completed' && !j?.responsibleEnggName)
+      ) {
+        counts.planning += 1;
+      } else {
+        counts.marketing += 1;
       }
     });
 

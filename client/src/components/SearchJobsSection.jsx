@@ -2,20 +2,15 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search, X, RefreshCw, Clock, AlertTriangle, CheckCircle2,
-  ArrowRightLeft, ChevronLeft, ChevronRight, Filter, Building2, Eye, Trash2
+  ArrowRightLeft, ChevronLeft, ChevronRight, Building2, Eye, Trash2
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import { cleanJobNo, isMarketingUser } from '../config/marketingFormConfig';
-import { TRACKED_DEPARTMENTS, buildJobDetailPath } from '../config/workflowConfig';
+import { buildJobDetailPath } from '../config/workflowConfig';
 import { isAdminUser, isKevalUser } from '../config/authUtils';
 
 const ITEMS_PER_PAGE = 10;
-
-const DEPARTMENT_OPTIONS = [
-  { value: 'all', label: 'All Departments' },
-  ...TRACKED_DEPARTMENTS.map((d) => ({ value: d.key, label: d.label }))
-];
 
 const getUserHandoverEntry = (job, user) => {
   const summary = job?.handoverSummary;
@@ -116,9 +111,14 @@ const getJobRowMeta = (job, user = null) => {
     hStatus.includes('design') ||
     Boolean(designEngs) ||
     Boolean((job.departmentStatus || {}).design && (job.departmentStatus || {}).design !== 'pending' && (job.departmentStatus || {}).design !== 'not_started');
+  const hasAccepted =
+    hStatus.includes('accepted') ||
+    Boolean(job.handoverSummary?.latestHandover?.acceptedBy) ||
+    String(job.clientStatus || '').trim().toLowerCase() === 'approved';
   const isPendingAcceptance =
-    String(job.currentWorkflowStatus || '').toLowerCase() === 'pending acceptance' ||
-    (isHandedOver && !hStatus.includes('accepted'));
+    !hasAccepted &&
+    (String(job.currentWorkflowStatus || '').toLowerCase() === 'pending acceptance' ||
+      isHandedOver);
   const isDesignApproved =
     isDesignTarget &&
     !isPendingAcceptance &&
@@ -127,9 +127,9 @@ const getJobRowMeta = (job, user = null) => {
       String(job.currentWorkflowStatus || '').toLowerCase() === 'in progress');
 
   const handoverToName =
-    designEnggName ||
     job.handoverSummary?.latestHandover?.responsibleEngineer ||
     job.targetAssignedUserName ||
+    designEnggName ||
     '';
 
   const statusPill = isCompleted
@@ -165,6 +165,8 @@ const getJobRowMeta = (job, user = null) => {
   ).trim();
   const handoverStatusBy = String(
     (latestFromDept && job.fields?.[latestFromDept]?.handoverStatusBy) ||
+    (latestFromDept && job.allDepartmentsData?.[latestFromDept]?.handoverStatusBy) ||
+    job.handoverSummary?.latestHandover?.handedOverBy ||
     job.fields?.marketing?.handoverStatusBy ||
     job.allDepartmentsData?.marketing?.handoverStatusBy ||
     (handoverStatusOption.toLowerCase() === 'approved' ? designApprovedBy : '') ||
@@ -175,8 +177,26 @@ const getJobRowMeta = (job, user = null) => {
     ? (handoverStatusBy ? `${handoverStatusOption} by ${handoverStatusBy}` : handoverStatusOption)
     : '';
 
+  const isJobCompleted =
+    String(job.lifecycleStatus || '').toLowerCase() === 'completed' ||
+    job.departmentStatus?.dispatch === 'completed';
+  let delayDays = Number(job.delayDays || 0);
+  if (delayDays <= 0 && !isJobCompleted && formattedExpDate && formattedExpDate !== '—') {
+    const expIso = String(formattedExpDate).slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(expIso)) {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      if (expIso < todayIso) {
+        const diffMs = new Date(`${todayIso}T00:00:00Z`).getTime() - new Date(`${expIso}T00:00:00Z`).getTime();
+        delayDays = Math.max(0, Math.floor(diffMs / 86400000));
+      }
+    }
+  }
+  const delayReason = String(job.latestDelayReason || '').trim();
+
   return {
     formattedExpDate,
+    delayDays,
+    delayReason,
     statusPill,
     userHandover,
     designEnggName,
@@ -205,11 +225,19 @@ export default function SearchJobsSection({
   const canUseAdminRoute = isAdminUser(user);
   const isStrictMarketing = isMarketingUser(user) && !canUseAdminRoute;
   const userDeptsLower = (user?.departments || []).map((d) => String(d || '').toLowerCase().trim());
+  const showDesignClientCols =
+    canUseAdminRoute ||
+    isStrictMarketing ||
+    userDeptsLower.some((d) => d === 'design' || d.includes('elect'));
   const userIdentityTokens = [user?.name, user?.username]
     .map((v) => String(v || '').trim().toLowerCase())
     .filter(Boolean);
 
-  const canUserApproveJob = (job, isPendingAcceptance) => {
+  const canUserApproveJob = (job, isPendingAcceptance, handoverStatusOption = '') => {
+    const optLower = String(handoverStatusOption || '').trim().toLowerCase();
+    if (optLower === 'approved' || optLower === 'na' || optLower === 'n/a') {
+      return false;
+    }
     if (!isPendingAcceptance) return false;
     if (canUseAdminRoute) return true;
     const curDept = String(job.currentDepartment || '').toLowerCase().trim();
@@ -314,7 +342,7 @@ export default function SearchJobsSection({
   };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 sm:p-5 space-y-3.5">
+    <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3.5 sm:p-4 space-y-3.5">
       
       {/* 1. TOP HEADER & SEARCH BAR */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
@@ -327,30 +355,13 @@ export default function SearchJobsSection({
           </span>
         </div>
 
-        {/* Search Input & Compact Department Filter */}
+        {/* Search Input & Department Badge (Non-Admin Only) */}
         <div className="flex flex-wrap items-center gap-2">
-          {isAdmin ? (
-            <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#F8FAFC] border border-[#C8102E]/20 rounded-full text-[11.5px] font-medium text-slate-800 shrink-0">
-              <Filter size={12} className="text-[#C8102E] shrink-0" />
-              <select
-                value={selectedDept}
-                onChange={(e) => onDeptChange && onDeptChange(e.target.value)}
-                className="bg-transparent text-[11.5px] font-semibold text-slate-800 focus:outline-none cursor-pointer pr-1"
-              >
-                {DEPARTMENT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value} className="bg-white text-slate-800">
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+          {!canUseAdminRoute && userDeptName && (
+            <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#F8FAFC] text-[#C8102E] rounded-full text-[11.5px] font-semibold border border-[#C8102E]/20 shrink-0">
+              <Building2 size={12} />
+              <span>{userDeptName}</span>
             </div>
-          ) : (
-            userDeptName && (
-              <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#F8FAFC] text-[#C8102E] rounded-full text-[11.5px] font-semibold border border-[#C8102E]/20 shrink-0">
-                <Building2 size={12} />
-                <span>{userDeptName}</span>
-              </div>
-            )
           )}
 
           {/* Compact Global Search Input */}
@@ -387,8 +398,8 @@ export default function SearchJobsSection({
         </div>
       )}
 
-      {/* 2. STRICTLY READ-ONLY RESULTS TABLE (EXACT 9 COLUMNS) */}
-      <div className="border border-slate-200 rounded-xl overflow-hidden">
+      {/* 2. STRICTLY READ-ONLY RESULTS TABLE (No inner box border; outer card border stays) */}
+      <div className="overflow-hidden">
         {loading ? (
           <div className="py-20 text-center text-slate-400 text-sm">
             <RefreshCw size={26} className="animate-spin mx-auto mb-2 text-[#C8102E]" />
@@ -416,8 +427,9 @@ export default function SearchJobsSection({
             {/* Phone & Tablet Card View (< lg) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 lg:hidden">
               {paginatedJobs.map((job) => {
-                const { formattedExpDate, statusPill, userHandover, designEnggName, designApprovedBy, isDesignTarget, isPendingAcceptance, handoverStatusActorLabel } = getJobRowMeta(job, user);
+                const { formattedExpDate, delayDays, delayReason, statusPill, userHandover, designEnggName, designApprovedBy, isDesignTarget, isPendingAcceptance, handoverStatusOption, handoverStatusActorLabel } = getJobRowMeta(job, user);
                 const StatusIcon = statusPill.Icon;
+                const canApprove = canUserApproveJob(job, isPendingAcceptance, handoverStatusOption);
 
                 return (
                   <div
@@ -460,21 +472,30 @@ export default function SearchJobsSection({
                         </span>
                       </div>
                       <div className="min-w-0">
-                        <span className="text-slate-400 block">Expected Date</span>
-                        <span className="font-semibold text-slate-800 truncate block">{formattedExpDate}</span>
-                      </div>
-                      <div className="min-w-0 col-span-2">
-                        <span className="text-slate-400 block">Electrical Design</span>
-                        <span className="font-semibold text-slate-800 truncate block">
-                          {designEnggName || designApprovedBy || '—'}
+                        <span className="text-slate-400 block">Delay</span>
+                        <span
+                          className={`font-bold truncate block ${delayDays > 0 ? 'text-[#C8102E]' : 'text-slate-400'}`}
+                          title={delayReason || undefined}
+                        >
+                          {delayDays > 0 ? `${delayDays}d` : '—'}
                         </span>
                       </div>
-                      <div className="min-w-0 col-span-2">
-                        <span className="text-slate-400 block">Client Status</span>
-                        <span className="font-semibold text-indigo-700 truncate block">
-                          {handoverStatusActorLabel || '—'}
-                        </span>
-                      </div>
+                      {showDesignClientCols && (
+                        <>
+                          <div className="min-w-0 col-span-2">
+                            <span className="text-slate-400 block">Electrical Design</span>
+                            <span className="font-semibold text-slate-800 truncate block">
+                              {designEnggName || designApprovedBy || '—'}
+                            </span>
+                          </div>
+                          <div className="min-w-0 col-span-2">
+                            <span className="text-slate-400 block">Client Status</span>
+                            <span className="font-semibold text-indigo-700 truncate block">
+                              {handoverStatusActorLabel || '—'}
+                            </span>
+                          </div>
+                        </>
+                      )}
                     </div>
 
                     <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
@@ -509,24 +530,28 @@ export default function SearchJobsSection({
             <div className="hidden lg:block overflow-x-hidden">
               <table className="w-full table-fixed text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
-                    <th className="py-2.5 px-2 w-[8%]">Job No</th>
-                    <th className="py-2.5 px-2 w-[11%]">Project Name</th>
-                    <th className="py-2.5 px-2 w-[11%]">Customer</th>
-                    <th className="py-2.5 px-2 w-[12%]">Panel Name</th>
-                    <th className="py-2.5 px-2 w-[11%]">Engineer</th>
-                    <th className="py-2.5 px-2 w-[8%]">Exp. Date</th>
-                    <th className="py-2.5 px-2 w-[10%]">Electrical Design</th>
-                    <th className="py-2.5 px-2 w-[9%]">Client Status</th>
-                    <th className="py-2.5 px-2 w-[10%]">Handover Status</th>
-                    <th className="py-2.5 px-2 text-right w-[10%]">Action</th>
+                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-normal text-[9.5px] leading-tight">
+                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[8%]' : 'w-[10%]'}`}>Job No</th>
+                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[10%]' : 'w-[14%]'}`}>Project Name</th>
+                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[10%]' : 'w-[14%]'}`}>Customer</th>
+                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[10%]' : 'w-[15%]'}`}>Panel Name</th>
+                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[9%]' : 'w-[12%]'}`}>Engineer</th>
+                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[5%]' : 'w-[7%]'}`}>Delay</th>
+                    {showDesignClientCols && (
+                      <>
+                        <th className="py-2 px-1.5 w-[10%]">Electrical Design</th>
+                        <th className="py-2 px-1.5 w-[10%]">Client Status</th>
+                      </>
+                    )}
+                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[12%]' : 'w-[15%]'}`}>Handover Status</th>
+                    <th className={`py-2 px-1.5 text-center ${showDesignClientCols ? 'w-[16%]' : 'w-[13%]'}`}>Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {paginatedJobs.map((job) => {
-                    const { formattedExpDate, statusPill, userHandover, designEnggName, designApprovedBy, isPendingAcceptance, handoverStatusActorLabel } = getJobRowMeta(job, user);
+                    const { delayDays, delayReason, statusPill, userHandover, designEnggName, designApprovedBy, isPendingAcceptance, handoverStatusOption, handoverStatusActorLabel } = getJobRowMeta(job, user);
                     const StatusIcon = statusPill.Icon;
-                    const canApprove = canUserApproveJob(job, isPendingAcceptance);
+                    const canApprove = canUserApproveJob(job, isPendingAcceptance, handoverStatusOption);
 
                     return (
                       <tr
@@ -534,19 +559,19 @@ export default function SearchJobsSection({
                         onClick={(e) => openJob(e, job)}
                         className="hover:bg-red-50/40 transition-colors cursor-pointer"
                       >
-                        <td className="py-2.5 px-2 font-black text-[#C8102E] hover:text-[#9E0B22] text-xs truncate overflow-hidden" title={cleanJobNo(job.jobNo)}>
+                        <td className="py-2.5 px-1.5 font-black text-[#C8102E] hover:text-[#9E0B22] text-xs truncate overflow-hidden" title={cleanJobNo(job.jobNo)}>
                           {cleanJobNo(job.jobNo)}
                         </td>
-                        <td className="py-2.5 px-2 text-slate-700 truncate overflow-hidden" title={job.projectName}>
+                        <td className="py-2.5 px-1.5 text-slate-700 truncate overflow-hidden" title={job.projectName}>
                           {job.projectName || '—'}
                         </td>
-                        <td className="py-2.5 px-2 font-bold text-slate-900 truncate overflow-hidden" title={job.clientName}>
+                        <td className="py-2.5 px-1.5 font-bold text-slate-900 truncate overflow-hidden" title={job.clientName}>
                           {job.clientName || 'General Client'}
                         </td>
-                        <td className="py-2.5 px-2 font-semibold text-slate-800 truncate overflow-hidden" title={job.panelName}>
+                        <td className="py-2.5 px-1.5 font-semibold text-slate-800 truncate overflow-hidden" title={job.panelName}>
                           {job.panelName || 'Standard Panel'}
                         </td>
-                        <td className="py-2.5 px-2 text-slate-700 font-medium truncate overflow-hidden" title={job.createdBy || job.creator || job.responsibleEnggName || 'Not Assigned'}>
+                        <td className="py-2.5 px-1.5 text-slate-700 font-medium truncate overflow-hidden" title={job.createdBy || job.creator || job.responsibleEnggName || 'Not Assigned'}>
                           {job.createdBy || job.creator || job.responsibleEnggName ? (
                             <span className="inline-flex items-center gap-1 max-w-full">
                               <span className="w-1.5 h-1.5 rounded-full bg-[#C8102E] shrink-0"></span>
@@ -563,28 +588,36 @@ export default function SearchJobsSection({
                               </span>
                             )}
                         </td>
-                        <td className="py-2.5 px-2 text-slate-900 font-bold truncate overflow-hidden" title={formattedExpDate}>
-                          {formattedExpDate}
-                        </td>
-                        <td className="py-2.5 px-2 text-slate-700 font-medium truncate overflow-hidden" title={designEnggName || designApprovedBy || '—'}>
-                          {designEnggName || designApprovedBy ? (
-                            <span className="block font-semibold text-slate-800 truncate">
-                              {designEnggName || designApprovedBy}
-                            </span>
+                        <td className="py-2.5 px-1.5 whitespace-nowrap tabular-nums" title={delayReason || undefined}>
+                          {delayDays > 0 ? (
+                            <span className="font-bold text-[#C8102E]">{delayDays}d</span>
                           ) : (
                             <span className="text-slate-400">—</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-2 overflow-hidden">
-                          {handoverStatusActorLabel ? (
-                            <span className="inline-block max-w-full truncate px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200" title={handoverStatusActorLabel}>
-                              {handoverStatusActorLabel}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-2 overflow-hidden">
+                        {showDesignClientCols && (
+                          <>
+                            <td className="py-2.5 px-1.5 text-slate-700 font-medium truncate overflow-hidden" title={designEnggName || designApprovedBy || '—'}>
+                              {designEnggName || designApprovedBy ? (
+                                <span className="block font-semibold text-slate-800 truncate">
+                                  {designEnggName || designApprovedBy}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-1.5 overflow-hidden">
+                              {handoverStatusActorLabel ? (
+                                <span className="inline-block max-w-full truncate px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200" title={handoverStatusActorLabel}>
+                                  {handoverStatusActorLabel}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                          </>
+                        )}
+                        <td className="py-2.5 px-1.5 overflow-hidden">
                           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black max-w-full truncate ${statusPill.cls}`}>
                             <StatusIcon size={11} className="shrink-0" />
                             <span className="truncate">{statusPill.label}</span>
@@ -600,27 +633,27 @@ export default function SearchJobsSection({
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-2 text-right whitespace-nowrap relative z-10">
-                          <div className="inline-flex items-center justify-end gap-1.5">
+                        <td className="py-2.5 px-1.5 text-center relative z-10 align-middle">
+                          <div className="inline-flex flex-wrap items-center justify-center gap-1 max-w-full">
                             {canApprove && (
                               <button
                                 type="button"
                                 onClick={(e) => handleApproveHandover(e, job)}
                                 disabled={approvingJobId === (job.id ?? job.externalId)}
-                                className="px-2 py-1 rounded-[7px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition-all text-[11px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                className="px-1.5 py-1 rounded-[7px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition-all text-[10.5px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                                 title="Approve / Accept Handover"
                               >
-                                <CheckCircle2 size={11} />
+                                <CheckCircle2 size={10} />
                                 <span>Approve</span>
                               </button>
                             )}
                             <button
                               type="button"
                               onClick={(e) => openJob(e, job)}
-                              className="px-3 py-1 rounded-[7px] bg-[#C8102E] hover:bg-[#9E0B22] text-white font-bold transition-all text-xs shadow-2xs hover:shadow-xs inline-flex items-center gap-1 cursor-pointer"
+                              className="px-2 py-1 rounded-[7px] bg-[#C8102E] hover:bg-[#9E0B22] text-white font-bold transition-all text-[11px] shadow-2xs hover:shadow-xs inline-flex items-center gap-1 cursor-pointer"
                               title="View Full Job Detail"
                             >
-                              <Eye size={12} />
+                              <Eye size={11} />
                               <span>View</span>
                             </button>
                             {canDeleteJobs && (

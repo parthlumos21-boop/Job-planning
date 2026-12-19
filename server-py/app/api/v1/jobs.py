@@ -561,6 +561,70 @@ async def _attach_handover_summaries(db: AsyncSession, jobs: list[Job], rows: li
     return rows
 
 
+async def _attach_delay_summaries(db: AsyncSession, jobs: list[Job], rows: list[dict]) -> list[dict]:
+    if not jobs or not rows:
+        return rows
+    from datetime import date as _date
+    from app.models import JobDepartmentSchedule, JobDepartmentDelayEvent
+
+    all_ids: list[int] = []
+    job_id_to_idx: dict[int, int] = {}
+    for idx, j in enumerate(jobs):
+        if j.id is not None:
+            all_ids.append(j.id)
+            job_id_to_idx[j.id] = idx
+        if getattr(j, "external_id", None) is not None:
+            all_ids.append(j.external_id)
+            job_id_to_idx.setdefault(j.external_id, idx)
+
+    if not all_ids:
+        return rows
+
+    today_dt = _date.today()
+    sched_res = await db.execute(
+        select(JobDepartmentSchedule).where(JobDepartmentSchedule.job_id.in_(all_ids))
+    )
+    scheds = list(sched_res.scalars().all())
+
+    de_res = await db.execute(
+        select(JobDepartmentDelayEvent)
+        .where(JobDepartmentDelayEvent.job_id.in_(all_ids))
+        .order_by(JobDepartmentDelayEvent.reported_at.desc(), JobDepartmentDelayEvent.id.desc())
+    )
+    delay_events = list(de_res.scalars().all())
+
+    delay_by_job_idx: dict[int, int] = {}
+    notes_by_job_idx: dict[int, str] = {}
+    for s in scheds:
+        idx = job_id_to_idx.get(s.job_id)
+        if idx is None:
+            continue
+        is_done = str(s.status or "").lower() == "completed" or s.actual_completion_date is not None
+        target_dt = s.current_target_date or s.approved_target_date or s.original_target_date
+        live_days = max(0, (today_dt - target_dt).days) if (not is_done and target_dt and target_dt < today_dt) else 0
+        eff_days = max(live_days, int(s.total_delay_days or 0), int(s.raw_delay_days or 0)) if (not is_done or live_days > 0) else int(s.total_delay_days or 0)
+        if eff_days > delay_by_job_idx.get(idx, 0):
+            delay_by_job_idx[idx] = eff_days
+        if not notes_by_job_idx.get(idx) and getattr(s, "notes", None):
+            notes_by_job_idx[idx] = str(s.notes).strip()
+
+    reason_by_job_idx: dict[int, str] = {}
+    for ev in delay_events:
+        idx = job_id_to_idx.get(ev.job_id)
+        if idx is None or idx in reason_by_job_idx:
+            continue
+        parts = [str(ev.delay_reason_label or "").strip(), str(ev.remarks or "").strip()]
+        combined = " — ".join(p for p in parts if p)
+        if combined:
+            reason_by_job_idx[idx] = combined
+
+    for idx, row in enumerate(rows):
+        row["delayDays"] = delay_by_job_idx.get(idx, 0)
+        row["latestDelayReason"] = reason_by_job_idx.get(idx) or notes_by_job_idx.get(idx) or ""
+
+    return rows
+
+
 # GET /api/jobs
 @router.get("")
 async def list_jobs(
@@ -691,6 +755,7 @@ async def list_jobs(
 
     rows = [format_job_row(j, effective_dept) for j in jobs]
     rows = await _attach_handover_summaries(db, jobs, rows)
+    rows = await _attach_delay_summaries(db, jobs, rows)
     return {"count": len(rows), "jobs": rows}
 
 # GET /api/jobs/marketing-dashboard
@@ -1411,14 +1476,22 @@ async def create_job(
             est_hours = 0.0
 
         s_date_str = str(my_task.get("taskStartDate") or "").strip()[:10]
-        t_date_str = str(my_task.get("taskTargetCompletionDate") or "").strip()[:10]
+        e_date_str = str(my_task.get("taskEndDate") or "").strip()[:10]
+        t_date_raw = str(my_task.get("taskTargetCompletionDate") or "").strip()
+        t_date_str = t_date_raw[:10]
 
-        from datetime import datetime, date
+        from datetime import datetime, date, timezone
         s_date = None
+        e_date = None
         t_date = None
         if s_date_str:
             try:
                 s_date = datetime.strptime(s_date_str, "%Y-%m-%d").date()
+            except Exception:
+                pass
+        if e_date_str:
+            try:
+                e_date = datetime.strptime(e_date_str, "%Y-%m-%d").date()
             except Exception:
                 pass
         if t_date_str:
@@ -1429,8 +1502,18 @@ async def create_job(
 
         if not s_date:
             s_date = date.today()
+        if not e_date:
+            e_date = t_date or s_date
         if not t_date:
-            t_date = s_date
+            t_date = e_date
+
+        # Persist planned start/end and stage due date on the Job record
+        if not getattr(new_job, "planned_start_at", None):
+            new_job.planned_start_at = datetime(s_date.year, s_date.month, s_date.day, tzinfo=timezone.utc)
+        if not getattr(new_job, "planned_end_at", None):
+            new_job.planned_end_at = datetime(e_date.year, e_date.month, e_date.day, tzinfo=timezone.utc)
+        if not getattr(new_job, "stage_due_date", None):
+            new_job.stage_due_date = datetime(e_date.year, e_date.month, e_date.day, tzinfo=timezone.utc)
 
         verified_account_id = (
             await db.execute(
@@ -1453,13 +1536,44 @@ async def create_job(
             created_by_user_id=verified_account_id,
             created_by_name=user.name or user.username,
             start_date=s_date,
-            target_date=t_date,
+            target_date=e_date,
             estimated_effort_hours=est_hours,
             actual_effort_hours=0.0,
             progress_percentage=0,
-            status="In Progress"
+            status="Overdue" if e_date < date.today() else "In Progress"
         )
         db.add(dept_task)
+
+        # Ensure a JobDepartmentSchedule exists so overdue & timeline tracking work immediately
+        from app.models import JobDepartmentSchedule
+        existing_sched = (
+            await db.execute(
+                select(JobDepartmentSchedule).where(
+                    JobDepartmentSchedule.job_id == new_job.id,
+                    JobDepartmentSchedule.department == u_dept,
+                )
+            )
+        ).scalar_one_or_none()
+        today_dt = date.today()
+        overdue_days_cnt = max(0, (today_dt - e_date).days) if e_date < today_dt else 0
+        sched_status = "Overdue" if overdue_days_cnt > 0 else "In Progress"
+        if existing_sched is None:
+            db.add(
+                JobDepartmentSchedule(
+                    job_id=new_job.id,
+                    department=u_dept,
+                    planned_start_date=s_date,
+                    original_target_date=e_date,
+                    calculated_target_date=e_date,
+                    approved_target_date=e_date,
+                    current_target_date=e_date,
+                    actual_start_date=s_date,
+                    planned_duration_days=max(1, (e_date - s_date).days + 1),
+                    raw_delay_days=overdue_days_cnt,
+                    total_delay_days=overdue_days_cnt,
+                    status=sched_status,
+                )
+            )
 
         # Audit Activity: TASK_CREATED
         act = DepartmentActivity(
@@ -1470,7 +1584,10 @@ async def create_job(
                 "task_name": dept_task.task_name,
                 "estimated_effort_hours": est_hours,
                 "start_date": str(s_date),
-                "target_date": str(t_date),
+                "end_date": str(e_date),
+                "target_date": str(e_date),
+                "target_week": t_date_raw,
+                "overdue_days": overdue_days_cnt,
                 "assigned_user": user.name or user.username
             },
             updated_by=user.username
@@ -1482,7 +1599,8 @@ async def create_job(
         curr_fields["myTask"] = {
             "estimatedEffortHours": est_hours,
             "taskStartDate": str(s_date),
-            "taskTargetCompletionDate": str(t_date)
+            "taskEndDate": str(e_date),
+            "taskTargetCompletionDate": t_date_raw or str(e_date)
         }
         setattr(new_job, "fields", curr_fields)
         flag_modified(new_job, "fields")

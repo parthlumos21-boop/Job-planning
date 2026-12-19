@@ -17,11 +17,10 @@ export default function Sidebar({
   isMobileOpen = false,
   onCloseMobile
 }) {
-  const [isHovered, setIsHovered] = useState(false);
   const [hoveredItemKey, setHoveredItemKey] = useState(null);
 
-  // Expanded visually if not collapsed, or if currently being hovered in collapsed peek mode, or open on mobile
-  const isExpanded = isMobileOpen || !isCollapsed || isHovered;
+  // Stable width: expanded unless collapsed on desktop (no hover-peek jumping)
+  const isExpanded = isMobileOpen || !isCollapsed;
 
   return (
     <>
@@ -34,7 +33,7 @@ export default function Sidebar({
         />
       )}
 
-      {/* Spacer div in flex layout (desktop only): maintains layout width so main content does not jump on hover peek */}
+      {/* Spacer div in flex layout (desktop only): maintains layout width */}
       <div
         className={`hidden md:block shrink-0 transition-all duration-200 ease-in-out ${
           isCollapsed ? 'w-[4rem]' : 'w-[13.5rem]'
@@ -44,21 +43,10 @@ export default function Sidebar({
 
       {/* Actual Sidebar: fixed position on left, drawer on mobile */}
       <aside
-        onMouseEnter={() => isCollapsed && setIsHovered(true)}
-        onMouseLeave={() => {
-          if (isCollapsed) {
-            setIsHovered(false);
-            setHoveredItemKey(null);
-          }
-        }}
-        className={`fixed top-0 left-0 h-screen flex flex-col bg-white border-r border-[#E5E7EB] text-[#0F172A] z-40 transition-all duration-200 ease-in-out ${
+        className={`fixed top-0 left-0 h-screen flex flex-col bg-white border-r border-[#E5E7EB] text-[#0F172A] z-40 transition-all duration-200 ease-in-out shadow-2xs ${
           isExpanded ? 'w-[13.5rem]' : 'w-[4rem]'
         } ${
           isMobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'
-        } ${
-          isCollapsed && isHovered
-            ? 'shadow-xl shadow-slate-900/10'
-            : 'shadow-2xs'
         }`}
       >
         {/* Top Header: Brand Logo & Collapse Toggle (Prominent & Balanced) */}

@@ -615,7 +615,80 @@ export default function JobGanttTimeline({
               No departments match the active filters.
             </div>
           ) : (
-            <div className="w-full">
+            <>
+              {/* Phone Timeline Card View (< md) */}
+              <div className="md:hidden divide-y divide-slate-100">
+                {displayRows.map((s) => {
+                  const deptKey = (s.department || '').toLowerCase();
+                  const rowKey = String(s.id || `${s.job_id || s.jobId || 'j'}-${deptKey}`);
+                  const deptLabel = DEPT_LABELS[deptKey] || s.department;
+                  const status = s.overdue_status || (s.actual_completion_date ? 'Completed' : 'Pending Deadline');
+                  const style = STATUS_STYLE[status] || STATUS_STYLE['Pending Deadline'];
+                  const delayDays = Number(s.overdue_days || 0);
+                  const isRowOverdue = style.bucket === 'overdue' || delayDays > 0;
+                  const reasonLabel = String(s.latest_delay_reason || s.latestDelayReason || '').trim();
+                  const explanationText = String(s.remarks || s.latest_delay_remarks || '').trim();
+                  const reasonText = [reasonLabel, explanationText].filter(Boolean).join(' — ');
+
+                  return (
+                    <div
+                      key={`mob-${rowKey}`}
+                      onClick={() => handleRowClick(s)}
+                      className="p-3 space-y-2 hover:bg-slate-50/70 active:bg-slate-100/70 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          {(s.job_no || s.jobNo || s.project_name || s.projectName) && (
+                            <div className="text-[10.5px] font-semibold text-slate-500 truncate">
+                              <span className="font-mono font-bold text-[#C8102E]">#{s.job_no || s.jobNo || '—'}</span>
+                              {(s.project_name || s.projectName) ? ` · ${s.project_name || s.projectName}` : ''}
+                            </div>
+                          )}
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${isRowOverdue ? 'bg-[#C8102E]' : style.dot}`} />
+                            <span className="text-xs font-bold text-slate-900 truncate">{deptLabel}</span>
+                          </div>
+                        </div>
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${style.badge}`}>
+                          {isRowOverdue ? <AlertTriangle size={10} /> : style.bucket === 'on_time' ? <CheckCircle2 size={10} /> : <Clock size={10} />}
+                          <span>{isRowOverdue ? `Overdue${delayDays > 0 ? ` (${delayDays}d)` : ''}` : style.pillLabel}</span>
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between text-[10.5px] text-slate-600 tabular-nums">
+                        <span>Start: <strong className="text-slate-800">{formatDateDMY(s.actual_start_date || s.planned_start_date, '—')}</strong></span>
+                        <span>End: <strong className="text-slate-800">{formatDateDMY(s.original_target_date, '—')}</strong></span>
+                      </div>
+
+                      {/* Mobile Timeline Bar (Red when Overdue) */}
+                      <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${isRowOverdue ? 'bg-[#C8102E]' : style.bar}`}
+                          style={{ width: isRowOverdue ? '100%' : style.bucket === 'on_time' ? '100%' : '60%' }}
+                        />
+                      </div>
+
+                      {(reasonText || isRowOverdue) && (
+                        <div className={`rounded-lg px-2.5 py-1.5 text-[10.5px] border ${
+                          isRowOverdue ? 'bg-red-50/70 border-red-200 text-slate-700' : 'bg-slate-50 border-slate-200 text-slate-600'
+                        }`}>
+                          {reasonText ? (
+                            <>
+                              <span className="font-bold text-[#C8102E]">Reason: </span>
+                              <span className="break-words">{reasonText}</span>
+                            </>
+                          ) : (
+                            <span className="font-semibold text-[#C8102E]">Tap to view / add delay reason</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop 4-Column Timeline (md+) */}
+              <div className="hidden md:block w-full">
               {/* Clean 4-Column Header */}
               <div className="flex items-stretch border-b border-slate-200 bg-slate-50/90 text-[11px] font-bold text-slate-700">
                 <div className="w-[165px] shrink-0 border-r border-slate-200 px-3 py-2.5 flex items-center">
@@ -749,9 +822,7 @@ export default function JobGanttTimeline({
                         {/* Planned / Main Pill Bar */}
                         <div
                           className={`relative h-3.5 rounded-full transition-opacity ${
-                            isRowOverdue
-                              ? (overdueWidth > 0 ? 'bg-[#2B6CB0]' : 'bg-[#C8102E]')
-                              : style.bar
+                            isRowOverdue ? 'bg-[#C8102E]' : style.bar
                           }`}
                           style={{ left: `${plannedLeft}%`, width: `${plannedWidth}%` }}
                         />
@@ -759,7 +830,7 @@ export default function JobGanttTimeline({
                         {/* Overdue Red Extension Cap */}
                         {overdueWidth > 0 && (
                           <div
-                            className="absolute h-3.5 rounded-r-full bg-[#C8102E]"
+                            className="absolute h-3.5 rounded-r-full bg-[#9E0B22]"
                             style={{ left: `${overdueStart}%`, width: `${overdueWidth}%` }}
                           />
                         )}
@@ -858,6 +929,7 @@ export default function JobGanttTimeline({
                 })}
               </div>
             </div>
+            </>
           )}
         </div>
 

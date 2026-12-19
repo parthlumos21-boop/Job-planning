@@ -509,18 +509,18 @@ export default function NewJobForm() {
   }, [id]);
 
   // My Task Planning State (Regular Department Users & Admin)
-  const defaultEndWeek = id ? '' : getWeekLabelForDate(getTodayIsoDate());
+  const defaultEndDate = id ? '' : getTodayIsoDate();
   const [myTask, setMyTask] = useState({
     estimatedEffortHours: '',
     taskStartDate: new Date().toISOString().split('T')[0],
-    taskEndDate: defaultEndWeek,
+    taskEndDate: defaultEndDate,
     taskTargetCompletionDate: ''
   });
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [taskModalDraft, setTaskModalDraft] = useState({
     estimatedEffortHours: '',
     taskStartDate: new Date().toISOString().split('T')[0],
-    taskEndDate: defaultEndWeek,
+    taskEndDate: defaultEndDate,
     taskTargetCompletionDate: ''
   });
   const [taskModalError, setTaskModalError] = useState('');
@@ -605,11 +605,9 @@ export default function NewJobForm() {
       return next;
     });
     if (field === 'dataGivenToDesign' && cleanVal) {
-      const weekLabel = getWeekLabelForDate(cleanVal);
-      if (weekLabel) {
-        setMyTask(prev => ({ ...prev, taskEndDate: weekLabel }));
-        setTaskModalDraft(prev => ({ ...prev, taskEndDate: weekLabel }));
-      }
+      const isoEnd = /^\d{4}-\d{2}-\d{2}/.test(cleanVal) ? cleanVal.slice(0, 10) : cleanVal;
+      setMyTask(prev => ({ ...prev, taskEndDate: isoEnd }));
+      setTaskModalDraft(prev => ({ ...prev, taskEndDate: isoEnd }));
     }
   };
 
@@ -884,6 +882,7 @@ export default function NewJobForm() {
           taskTargetCompletionDate: job.fields.myTask.taskTargetCompletionDate || ''
         });
       }
+      setIsTaskConfigured(true);
     } catch (err) {
       console.error('Failed to load selected job details:', err);
       setError('Could not load existing job details from database. Please try again.');
@@ -1254,27 +1253,29 @@ export default function NewJobForm() {
               </div>
             )}
 
-            <div className="pt-2 border-t border-slate-100 space-y-2">
-              <SearchableJobSelect
-                jobs={jobs}
-                selectedJobId={selectedJobId}
-                onSelectJob={(job) => {
-                  handleJobSelect(job.id);
-                  setShowExistingProjectSelection(false);
-                }}
-                onClear={() => {
-                  setSelectedJobId('');
-                  setCore(buildDefaultCore());
-                  setDeptFields(buildDefaultDeptFields());
-                  setCurrentJob(null);
-                }}
-                loading={loading}
-              />
-            </div>
           </div>
         )}
       </div>
       )}
+
+      {/* Universal Existing Job Pre-Fill Selector (All Users & Departments) */}
+      <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 p-4 overflow-visible relative z-20">
+        <SearchableJobSelect
+          jobs={jobs}
+          selectedJobId={selectedJobId}
+          onSelectJob={(job) => {
+            handleJobSelect(job.id);
+            setShowExistingProjectSelection(false);
+          }}
+          onClear={() => {
+            setSelectedJobId('');
+            setCore(buildDefaultCore());
+            setDeptFields(buildDefaultDeptFields());
+            setCurrentJob(null);
+          }}
+          loading={loading}
+        />
+      </div>
 
       <form ref={formTopRef} onSubmit={handleSubmit} className="space-y-4">
 
@@ -2102,24 +2103,22 @@ export default function NewJobForm() {
                   />
                 </div>
 
-                {/* 2. End Date (Week Dropdown) */}
+                {/* 2. End Date (Date Picker) */}
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                     End Date <span className="text-rose-500">*</span>
                   </label>
-                  <select
-                    value={taskModalDraft.taskEndDate || ''}
+                  <input
+                    type="date"
+                    value={/^\d{4}-\d{2}-\d{2}/.test(taskModalDraft.taskEndDate || '') ? taskModalDraft.taskEndDate.slice(0, 10) : (getIsoDateFromWeekLabel(taskModalDraft.taskEndDate) || '')}
                     onChange={(e) => setTaskModalDraft(prev => ({ ...prev, taskEndDate: e.target.value }))}
                     className="w-full h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-[#C8102E]"
-                  >
-                    <option value="">Select end week...</option>
-                    {taskModalDraft.taskEndDate && !ALL_YEAR_WEEK_OPTIONS.includes(taskModalDraft.taskEndDate) && (
-                      <option value={taskModalDraft.taskEndDate}>{taskModalDraft.taskEndDate}</option>
-                    )}
-                    {ALL_YEAR_WEEK_OPTIONS.map((wLabel) => (
-                      <option key={wLabel} value={wLabel}>{wLabel}</option>
-                    ))}
-                  </select>
+                  />
+                  {taskModalDraft.taskEndDate && /^\d{4}-\d{2}-\d{2}/.test(taskModalDraft.taskEndDate) && taskModalDraft.taskEndDate.slice(0, 10) < getTodayIsoDate() && (
+                    <span className="text-[10.5px] font-semibold text-rose-600 mt-1 block">
+                      End Date is before today — job will be marked Overdue
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -2162,19 +2161,20 @@ export default function NewJobForm() {
                     return;
                   }
                   if (!taskModalDraft.taskEndDate) {
-                    setTaskModalError('End Date week is required.');
+                    setTaskModalError('End Date is required.');
                     return;
                   }
                   if (!taskModalDraft.taskTargetCompletionDate) {
                     setTaskModalError('Target Completion week is required.');
                     return;
                   }
-                  setMyTask({ ...taskModalDraft });
-                  if (showMarketingSelection && taskModalDraft.taskEndDate) {
-                    const syncedIso = getIsoDateFromWeekLabel(taskModalDraft.taskEndDate);
-                    if (syncedIso) {
-                      setCore(prev => ({ ...prev, dataGivenToDesign: syncedIso }));
-                    }
+                  const normalizedEnd = /^\d{4}-\d{2}-\d{2}/.test(taskModalDraft.taskEndDate)
+                    ? taskModalDraft.taskEndDate.slice(0, 10)
+                    : (getIsoDateFromWeekLabel(taskModalDraft.taskEndDate) || taskModalDraft.taskEndDate);
+                  const nextTask = { ...taskModalDraft, taskEndDate: normalizedEnd };
+                  setMyTask(nextTask);
+                  if (showMarketingSelection && normalizedEnd && /^\d{4}-\d{2}-\d{2}$/.test(normalizedEnd)) {
+                    setCore(prev => ({ ...prev, dataGivenToDesign: normalizedEnd }));
                   }
                   setIsTaskConfigured(true);
                   setIsTaskModalOpen(false);

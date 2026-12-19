@@ -5,9 +5,10 @@ import api from '../services/api';
 import {
   Briefcase, Clock, AlertTriangle, ArrowRightLeft, PlusCircle, Search,
   RefreshCw, CheckCircle2, ChevronRight, ChevronLeft, FileSpreadsheet,
-  FileText, UserCheck, Shield, Sparkles, Filter, X, ArrowUpRight
+  FileText, UserCheck, Shield, Sparkles, Filter, X, ArrowUpRight, FolderTree
 } from 'lucide-react';
 import { cleanJobNo, getHandoverAccountability, isMarketingLead } from '../config/marketingFormConfig';
+import { isAdminUser } from '../config/authUtils';
 import SimpleHandoverModal from '../jobs/SimpleHandoverModal';
 import ReHandoverModal from '../jobs/modals/ReHandoverModal';
 import ReassignEngineerModal from '../jobs/modals/ReassignEngineerModal';
@@ -52,10 +53,12 @@ export default function MarketingJobDashboard() {
   const [reassignModalJob, setReassignModalJob] = useState(null);
   const [reHandoverModalJob, setReHandoverModalJob] = useState(null);
   const [showActivityFeed, setShowActivityFeed] = useState(false);
+  const [showProjectStructure, setShowProjectStructure] = useState(false);
   const [addJobsProject, setAddJobsProject] = useState('');
   const [lastUpdated, setLastUpdated] = useState(new Date());
 
   const isLead = isMarketingLead(user);
+  const isAdmin = isAdminUser(user);
   // Exclusively allow Keval V Shah to access & download the Marketing report
   const isKeval = user?.username?.trim().toLowerCase() === 'keval v shah';
 
@@ -305,6 +308,21 @@ export default function MarketingJobDashboard() {
             </button>
           )}
 
+          {/* Pill Button: Toggle Project & Job Structure (Right Side) */}
+          <button
+            type="button"
+            onClick={() => setShowProjectStructure((prev) => !prev)}
+            className={`h-[34px] px-3 sm:px-3.5 rounded-full flex items-center gap-1.5 text-xs font-semibold border shadow-2xs transition-all cursor-pointer shrink-0 ${
+              showProjectStructure
+                ? 'bg-[#C8102E] text-white border-[#C8102E]'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+            title={showProjectStructure ? 'Hide Project & Job Structure' : 'Show Project & Job Structure'}
+          >
+            <FolderTree size={13} strokeWidth={2} />
+            <span className="whitespace-nowrap">Project &amp; Job Structure</span>
+          </button>
+
           {/* Pill Button: Refresh Data */}
           <button
             onClick={fetchDashboardData}
@@ -435,31 +453,33 @@ export default function MarketingJobDashboard() {
 
 
 
-      {/* Main Split: Search Jobs Table (Left) + Project & Job Structure (Right) */}
+      {/* Main Split: Search Jobs Table (Full width when toggled off, 8/12 when Project & Job Structure is open on Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        <div className="xl:col-span-8 min-w-0">
+        <div className={`${showProjectStructure ? 'xl:col-span-8' : 'xl:col-span-12'} min-w-0`}>
           <SearchJobsSection
             jobs={globalJobs}
             loading={globalLoading}
             onRefresh={fetchGlobalJobs}
-            isAdmin={true}
+            isAdmin={isAdmin}
             selectedDept={selectedGlobalDept}
             onDeptChange={(newDept) => setSelectedGlobalDept(newDept)}
-            userDeptName="Global Master"
+            userDeptName={isAdmin ? 'Global Master' : 'Marketing'}
             onHandoverClick={(job) => setHandoverModalJob(job)}
           />
         </div>
 
-        <div className="xl:col-span-4 min-w-0">
-          <ProjectJobTree
-            jobs={globalJobs.length > 0 ? globalJobs : jobs}
-            onOpenJob={(j) => {
-              const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || 'marketing').toLowerCase());
-              navigate(`/jobs/${j.id}?department=${dept}`);
-            }}
-            onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
-          />
-        </div>
+        {showProjectStructure && (
+          <div className="xl:col-span-4 min-w-0">
+            <ProjectJobTree
+              jobs={globalJobs.length > 0 ? globalJobs : jobs}
+              onOpenJob={(j) => {
+                const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || 'marketing').toLowerCase());
+                navigate(`/jobs/${j.id}?department=${dept}`);
+              }}
+              onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
+            />
+          </div>
+        )}
       </div>
 
 

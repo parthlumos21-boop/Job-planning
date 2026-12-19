@@ -68,6 +68,14 @@ export function formatActivitySummary(act) {
     return `${performer} — ${nv.field}: ${val}`;
   }
 
+  if (actionKey === 'DELAY_REPORTED') {
+    const dDays = Number(nv.delayDays || 0);
+    const reason = String(nv.reason || '').trim();
+    const remarks = String(nv.remarks || '').trim();
+    const detail = [reason, remarks].filter(Boolean).join(' — ');
+    return `Overdue reason${dDays > 0 ? ` (${dDays}d)` : ''}${detail ? `: ${detail}` : ''}`;
+  }
+
   if (actionKey.includes('HAND') || actionKey.includes('RETURN') || actionKey.includes('ACCEPT')) {
     const receiver = String(nv.receiverName || nv.responsible_engg || nv.responsibleEngineer || '').trim();
     const toRaw = nv.toDepartment || nv.to_department || act.toDepartment || '';

@@ -11,7 +11,8 @@ from app.models import (
     Job, Account, JobDepartmentSchedule, DepartmentFormulaRule, 
     DepartmentExtensionRequest, JobTargetDateRevision, CompanyWorkingCalendar,
     JobFieldDefinition, JobFieldOption, DepartmentPlanningRuleCondition,
-    DelayReason, JobDepartmentDelayEvent, JobDepartmentScheduleRevision
+    DelayReason, JobDepartmentDelayEvent, JobDepartmentScheduleRevision,
+    DepartmentActivity
 )
 from app.schemas import UserPayload
 from app.services.planning_engine import (
@@ -922,9 +923,28 @@ async def create_delay_event(
             status="Recorded"
         ))
 
-    # Update schedule delay tracking
+    # Update schedule delay tracking (persisted in PostgreSQL job_department_schedules)
+    sched.raw_delay_days = max(sched.raw_delay_days or 0, eff_delay_days)
     sched.total_delay_days = max(sched.total_delay_days or 0, eff_delay_days)
-    sched.delay_status = "DELAYED"
+    if sched.status != "Completed":
+        sched.status = "Overdue"
+    if full_remarks or reason_label:
+        sched.notes = full_remarks or reason_label
+
+    # Log to DepartmentActivity so the Delay Reason appears in Activity Timeline
+    db.add(DepartmentActivity(
+        job_id=sched.job_id,
+        department=sched.department,
+        action="DELAY_REPORTED",
+        new_value={
+            "delayDays": eff_delay_days,
+            "reason": reason_label or "Delay Reported",
+            "remarks": full_remarks,
+            "reportedBy": user.name or user.username,
+            "senderName": user.name or user.username,
+        },
+        updated_by=user.username
+    ))
 
     await db.commit()
     await db.refresh(delay_event)

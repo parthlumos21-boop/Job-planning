@@ -17,6 +17,7 @@ import DeptProjectCardsGrid from './components/DeptProjectCardsGrid';
 import JobGanttTimeline from '../components/timeline/JobGanttTimeline';
 import ProjectJobTree from './components/job-planning/ProjectJobTree';
 import AddJobsToProjectModal from './components/job-planning/AddJobsToProjectModal';
+import SearchJobsSection from '../components/SearchJobsSection';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
@@ -89,6 +90,38 @@ export function resolveDepartmentKey(rawSlug) {
   if (s === 'electrical') return 'design';
   if (s === 'procurement') return 'purchase';
   return DEPARTMENT_DASHBOARD_META[s] ? s : null;
+}
+
+function getDepartmentEngineerName(job, deptKey) {
+  const key = String(deptKey || '').trim().toLowerCase();
+  const rawEngList = job?.engineers?.[key];
+  const deptEng = Array.isArray(rawEngList)
+    ? rawEngList.map((v) => String(v || '').trim()).filter(Boolean).join(', ')
+    : String(rawEngList || '').trim();
+
+  if (key === 'marketing') {
+    return job?.createdBy || job?.creator || deptEng || job?.responsibleEnggName || 'Unassigned';
+  }
+
+  if (deptEng) return deptEng;
+
+  const latestHo = job?.handoverSummary?.latestHandover;
+  const hoTo = String(latestHo?.toDepartment || '').trim().toLowerCase();
+  if (hoTo === key) {
+    const hoName = String(latestHo?.responsibleEngineer || latestHo?.handedOverTo || '').trim();
+    if (hoName) return hoName;
+  }
+
+  const curDept = String(job?.currentDepartment || '').trim().toLowerCase();
+  const targetDept = String(job?.targetDepartment || '').trim().toLowerCase();
+  if (curDept === key || targetDept === key) {
+    const targetName = String(
+      job?.targetAssignedUserName || job?.assignedToName || job?.responsibleEnggName || ''
+    ).trim();
+    if (targetName) return targetName;
+  }
+
+  return 'Unassigned';
 }
 
 const ITEMS_PER_PAGE = 4;
@@ -176,7 +209,7 @@ function getJobTargetDate(job, deptKey) {
   );
 }
 
-function getJobStatusInfo(job, deptKey) {
+export function getJobStatusInfo(job, deptKey) {
   const deptStatus = String(job?.departmentStatus?.[deptKey] || '').toLowerCase();
   const lifecycle = String(job?.lifecycleStatus || '').toLowerCase();
   const stage = String(job?.currentStage || '').toUpperCase();
@@ -245,7 +278,7 @@ function getJobStatusInfo(job, deptKey) {
   };
 }
 
-function getJobProgressPct(job, deptKey) {
+export function getJobProgressPct(job, deptKey) {
   const explicit = Number(job?.progress ?? job?.completionPercentage ?? job?.departmentProgress?.[deptKey]);
   if (Number.isFinite(explicit) && explicit >= 0 && explicit <= 100 && (job?.progress !== undefined || job?.completionPercentage !== undefined || job?.departmentProgress?.[deptKey] !== undefined)) {
     return Math.round(explicit);
@@ -940,9 +973,22 @@ export default function DepartmentDashboard({ departmentKey }) {
         </div>
       </div>
 
-      {/* ROW 2 — 9/3 Split Grid: Jobs Table + Red-Dot Activity Timeline */}
+      {/* ROW 2 — 9/3 Split Grid: Jobs Table (or Jobs Register for Admin Marketing) + Red-Dot Activity Timeline */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
         {/* Left (xl:col-span-9): Department Jobs */}
+        {meta.key === 'marketing' && showAdminInsights ? (
+          <div className="xl:col-span-9 min-w-0">
+            <SearchJobsSection
+              jobs={filteredAndSortedJobs}
+              loading={loading}
+              onRefresh={() => fetchDepartmentData()}
+              isAdmin={showAdminInsights}
+              userDeptName={meta.name}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+            />
+          </div>
+        ) : (
         <section className="xl:col-span-9 bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0">
           {/* Solid #C8102E Header Bar */}
           <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
@@ -1051,7 +1097,7 @@ export default function DepartmentDashboard({ departmentKey }) {
             </div>
 
             {/* Table / Cards Container */}
-            <div className="border border-slate-200 rounded-xl overflow-hidden min-w-0 flex-1">
+            <div className="overflow-hidden min-w-0 flex-1">
               {loading ? (
                 <div className="py-10 text-center text-xs text-slate-400">
                   <RefreshCw size={20} className="animate-spin text-[#C8102E] mx-auto mb-2" />
@@ -1087,29 +1133,78 @@ export default function DepartmentDashboard({ departmentKey }) {
                 </div>
               ) : jobsViewMode === 'timeline' ? (
                 (() => {
+                  const toIsoDay = (raw) => {
+                    const ms = toDayUtcMs(raw);
+                    return ms !== null ? new Date(ms).toISOString().slice(0, 10) : null;
+                  };
+                  const nowDt = new Date();
+                  const todayUtcMs = Date.UTC(nowDt.getFullYear(), nowDt.getMonth(), nowDt.getDate());
                   const allSchedules = [];
                   filteredAndSortedJobs.forEach((j) => {
                     const jNo = cleanJobNo(j.jobNo);
+                    const jobStatus = getJobStatusInfo(j, meta.key);
+                    const jobDelayReason =
+                      delayReasonByJob[String(j.id)] ||
+                      (jNo ? delayReasonByJob[`no:${jNo.toLowerCase()}`] : '') ||
+                      '';
+                    const startIso = toIsoDay(getJobStartDate(j, meta.key));
+                    const endIso = toIsoDay(getJobTargetDate(j, meta.key));
+                    const endMs = toDayUtcMs(getJobTargetDate(j, meta.key));
+                    const fallbackOverdueDays =
+                      endMs !== null && todayUtcMs > endMs
+                        ? Math.max(1, Math.floor((todayUtcMs - endMs) / 86400000))
+                        : 0;
+
                     const matched = ganttJobs.find(
                       (gj) =>
                         gj.jobId === j.id ||
                         (jNo && String(gj.jobNo || '').toLowerCase() === jNo.toLowerCase())
                     );
                     const list = Array.isArray(matched?.schedules) ? matched.schedules : [];
-                    list.forEach((s) => {
+                    if (list.length > 0) {
+                      list.forEach((s) => {
+                        const isOverdueRow = jobStatus.statusKey === 'overdue' || String(s.overdue_status || '').toLowerCase().includes('overdue');
+                        allSchedules.push({
+                          ...s,
+                          job_id: s.job_id || j.id,
+                          job_no: s.job_no || jNo,
+                          project_name: s.project_name || j.projectName || j.panelName || '',
+                          assigned_user: s.assigned_user || j.assignedToName || j.responsibleEnggName || '',
+                          jobResponsibleEngg: j.responsibleEnggName || '',
+                          departmentEngineers: j.engineers || null,
+                          planned_start_date: s.planned_start_date || startIso || endIso,
+                          original_target_date: s.original_target_date || endIso || startIso,
+                          overdue_status: isOverdueRow ? 'Overdue' : s.overdue_status,
+                          overdue_days: Number(s.overdue_days || 0) || (isOverdueRow ? fallbackOverdueDays : 0),
+                          latest_delay_reason: s.latest_delay_reason || s.latestDelayReason || jobDelayReason,
+                        });
+                      });
+                    } else if (startIso || endIso) {
                       allSchedules.push({
-                        ...s,
-                        job_id: s.job_id || j.id,
-                        job_no: s.job_no || jNo,
-                        project_name: s.project_name || j.projectName || j.panelName || '',
-                        assigned_user: s.assigned_user || j.assignedToName || j.responsibleEnggName || '',
+                        job_id: j.id,
+                        job_no: jNo,
+                        department: meta.key,
+                        project_name: j.projectName || j.panelName || '',
+                        assigned_user: getDepartmentEngineerName(j, meta.key),
                         jobResponsibleEngg: j.responsibleEnggName || '',
                         departmentEngineers: j.engineers || null,
+                        planned_start_date: startIso || endIso,
+                        original_target_date: endIso || startIso,
+                        overdue_status:
+                          jobStatus.statusKey === 'overdue'
+                            ? 'Overdue'
+                            : jobStatus.bucket === 'completed'
+                              ? 'Completed'
+                              : jobStatus.bucket === 'inProgress'
+                                ? 'On Time'
+                                : 'Pending Deadline',
+                        overdue_days: jobStatus.statusKey === 'overdue' ? Math.max(1, fallbackOverdueDays) : 0,
+                        latest_delay_reason: jobDelayReason,
                       });
-                    });
+                    }
                   });
                   return (
-                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="overflow-hidden">
                       <JobGanttTimeline
                         schedules={allSchedules}
                         jobTitle={`${meta.name} — All Projects`}
@@ -1126,6 +1221,11 @@ export default function DepartmentDashboard({ departmentKey }) {
                     {paginatedJobs.map((job) => {
                       const status = getJobStatusInfo(job, meta.key);
                       const pct = getJobProgressPct(job, meta.key);
+                      const jNo = cleanJobNo(job.jobNo);
+                      const jobDelayReason =
+                        delayReasonByJob[String(job.id)] ||
+                        (jNo ? delayReasonByJob[`no:${jNo.toLowerCase()}`] : '') ||
+                        '';
                       const barColor = status.statusKey === 'overdue'
                         ? 'bg-[#C8102E]'
                         : status.bucket === 'completed'
@@ -1134,7 +1234,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                       return (
                         <div
                           key={job.id}
-                          onClick={() => navigate(`/admin/jobs/${job.id}?department=${meta.key}`)}
+                          onClick={() => navigate(showAdminInsights ? `/admin/jobs/${job.id}?department=${meta.key}` : `/jobs/${job.id}?department=${meta.key}`)}
                           className="rounded-xl border border-slate-200 bg-white p-3 space-y-2 hover:border-[#C8102E]/40 cursor-pointer"
                         >
                           <div className="flex items-start justify-between gap-2">
@@ -1151,9 +1251,15 @@ export default function DepartmentDashboard({ departmentKey }) {
                           <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600">
                             <div className="truncate"><span className="text-slate-400">Customer: </span>{job.clientName || '—'}</div>
                             <div className="truncate"><span className="text-slate-400">Project: </span>{job.projectName || '—'}</div>
-                            <div className="truncate"><span className="text-slate-400">Assigned: </span>{job.createdBy || job.creator || job.responsibleEnggName || 'Unassigned'}</div>
+                            <div className="truncate"><span className="text-slate-400">Assigned: </span>{getDepartmentEngineerName(job, meta.key)}</div>
                             <div className="truncate"><span className="text-slate-400">End: </span>{formatDate(getJobTargetDate(job, meta.key))}</div>
                           </div>
+                          {jobDelayReason && (
+                            <div className="rounded-lg bg-red-50/70 border border-red-200/80 px-2 py-1 text-[10.5px] text-slate-700 break-words">
+                              <span className="font-bold text-[#C8102E]">Reason: </span>
+                              {jobDelayReason}
+                            </div>
+                          )}
                           <div className="flex items-center gap-2 pt-1">
                             <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
                               <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
@@ -1231,8 +1337,8 @@ export default function DepartmentDashboard({ departmentKey }) {
                               <td className="py-2 px-1.5 text-slate-600 truncate" title={job.projectName}>
                                 {job.projectName || '—'}
                               </td>
-                              <td className="py-2 px-1.5 text-slate-600 truncate" title={job.createdBy || job.creator || job.responsibleEnggName || 'Unassigned'}>
-                                {job.createdBy || job.creator || job.responsibleEnggName || 'Unassigned'}
+                              <td className="py-2 px-1.5 text-slate-600 truncate" title={getDepartmentEngineerName(job, meta.key)}>
+                                {getDepartmentEngineerName(job, meta.key)}
                               </td>
                               <td className="py-2 px-1.5 text-slate-600 truncate tabular-nums" title={formatDate(getJobStartDate(job, meta.key))}>
                                 {formatDate(getJobStartDate(job, meta.key))}
@@ -1327,6 +1433,7 @@ export default function DepartmentDashboard({ departmentKey }) {
             )}
           </div>
         </section>
+        )}
 
         {/* Right (xl:col-span-3): Red-Dot Activity Timeline */}
         <aside className="xl:col-span-3 bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0">
@@ -1434,7 +1541,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                 No tracked deadlines or overdue items in {meta.name}.
               </div>
             ) : (
-              <div className="border border-slate-200 rounded-xl overflow-x-auto">
+              <div className="overflow-x-auto">
                 <table className="w-full min-w-[540px] text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">

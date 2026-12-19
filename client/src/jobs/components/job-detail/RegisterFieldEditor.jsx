@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Lock, Pencil, Check, Loader2 } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Lock, Pencil, Check, Loader2, Calendar } from 'lucide-react';
 import { getAssociatedDateField } from '../../jobProgress';
 import {
   CUSTOMER_NAME_OPTIONS,
@@ -16,9 +16,20 @@ import api from '../../../services/api';
 import { getDeptFieldValue } from './jobDetailConfig';
 import { isDepartmentFieldRequired } from '../../../config/departmentRequiredFields';
 
-const isDateField = (fieldLabel) =>
+const isDateField = (fieldLabel, fieldKey = '') =>
+  fieldKey === 'dataGivenToDesign' ||
+  /data given to design/i.test(fieldLabel) ||
   /date|submission|received|recived|release|complete|start|end|inspection|dispatch|packing/i.test(fieldLabel) ||
   /^Rev R\d+ PDF$/i.test(fieldLabel);
+
+const toIsoDateInputValue = (value) => {
+  const val = String(value || '').trim();
+  if (!val) return '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(val)) return val.slice(0, 10);
+  const dmy = val.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+  return val;
+};
 
 const isDepartmentUserField = (field, label = '') => {
   const key = `${field} ${label}`.toLowerCase();
@@ -59,10 +70,10 @@ const optionsForField = (field, label, department = '', dynamicUsers = {}) => {
   return null;
 };
 
-const displayFieldValue = (value, fieldLabel) => {
+const displayFieldValue = (value, fieldLabel, fieldKey = '') => {
   const val = String(value || '').trim();
-  if (!val || !isDateField(fieldLabel)) return val;
-  const isoMatch = val.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!val || !isDateField(fieldLabel, fieldKey)) return val;
+  const isoMatch = val.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (isoMatch) {
     const [, year, month, day] = isoMatch;
     return `${day}-${month}-${year}`;
@@ -85,6 +96,7 @@ export default function RegisterFieldEditor({
   const [savingField, setSavingField] = useState(null);
   const [savedField, setSavedField] = useState(null);
   const [dynamicUsers, setDynamicUsers] = useState({ mechanical: [], production: [] });
+  const openPickerForFieldRef = useRef(null);
 
   useEffect(() => {
     if (department !== 'mechanical' && department !== 'production') return;
@@ -118,7 +130,8 @@ export default function RegisterFieldEditor({
     if (!editAll || !canEdit) return;
     const nextDrafts = {};
     fields.forEach((f) => {
-      nextDrafts[f.field] = getDeptFieldValue(job, department, f.field) ?? '';
+      const rawVal = getDeptFieldValue(job, department, f.field) ?? '';
+      nextDrafts[f.field] = isDateField(f.label, f.field) ? toIsoDateInputValue(rawVal) : rawVal;
     });
     setDraftValues(nextDrafts);
   }, [editAll, canEdit, job, department, fields]);
@@ -154,10 +167,12 @@ export default function RegisterFieldEditor({
     }
   };
 
-  const handleStartSingleEdit = (f) => {
+  const handleStartSingleEdit = (f, openDatePicker = false) => {
     if (!canEdit || savingField === f.field) return;
     const currentVal = getDeptFieldValue(job, department, f.field);
-    setDraftValues(prev => ({ ...prev, [f.field]: currentVal }));
+    const normalized = isDateField(f.label, f.field) ? toIsoDateInputValue(currentVal) : currentVal;
+    openPickerForFieldRef.current = openDatePicker ? f.field : null;
+    setDraftValues(prev => ({ ...prev, [f.field]: normalized }));
     setEditingField(f.field);
   };
 
@@ -213,7 +228,7 @@ export default function RegisterFieldEditor({
   const renderControl = (f) => {
     const val = draftValues[f.field] ?? '';
     const options = optionsForField(f.field, f.label, department, dynamicUsers);
-    const isDate = isDateField(f.label);
+    const isDate = isDateField(f.label, f.field);
 
     if (options) {
       return (
@@ -255,6 +270,19 @@ export default function RegisterFieldEditor({
       <div className="flex items-center gap-1.5">
         <input
           key={f.field}
+          ref={(el) => {
+            if (el && isDate && openPickerForFieldRef.current === f.field) {
+              openPickerForFieldRef.current = null;
+              requestAnimationFrame(() => {
+                try {
+                  if (typeof el.showPicker === 'function') el.showPicker();
+                  else el.focus();
+                } catch {
+                  el.focus();
+                }
+              });
+            }
+          }}
           autoFocus={!editAll}
           type={isDate ? 'date' : 'text'}
           value={val}
@@ -329,15 +357,18 @@ export default function RegisterFieldEditor({
           <tbody className="divide-y divide-slate-100">
             {fields.map(f => {
               const raw = getDeptFieldValue(job, department, f.field);
-              const formatted = displayFieldValue(raw, f.label);
+              const formatted = displayFieldValue(raw, f.label, f.field);
               const isRowEditing = (editAll && canEdit) || editingField === f.field;
               const isSavingRow = savingField === f.field;
               const isSavedRow = savedField === f.field;
+              const isMarketingCoreDate =
+                department === 'marketing' &&
+                (f.field === 'deliveryDate' || f.field === 'dataGivenToDesign');
 
               return (
                 <tr
                   key={f.field}
-                  onClick={() => !isRowEditing && handleStartSingleEdit(f)}
+                  onClick={() => !isRowEditing && handleStartSingleEdit(f, isMarketingCoreDate)}
                   className={`group transition-colors ${
                     canEdit ? 'hover:bg-[#F8FAFC]/40 cursor-pointer' : 'hover:bg-slate-50/60'
                   }`}
@@ -367,7 +398,20 @@ export default function RegisterFieldEditor({
                               <Check size={11} /> Saved
                             </span>
                           )}
-                          {canEdit && !isSavingRow && (
+                          {canEdit && !isSavingRow && isMarketingCoreDate && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleStartSingleEdit(f, true);
+                              }}
+                              className="inline-flex items-center justify-center p-1 rounded hover:bg-rose-50 text-[#C8102E] transition-colors cursor-pointer"
+                              title={`Select ${f.label}`}
+                            >
+                              <Calendar size={13} />
+                            </button>
+                          )}
+                          {canEdit && !isSavingRow && !isMarketingCoreDate && (
                             <Pencil
                               size={12}
                               className="text-[#C8102E] opacity-0 group-hover:opacity-100 transition-opacity"
@@ -389,15 +433,18 @@ export default function RegisterFieldEditor({
       <div className="md:hidden divide-y divide-slate-100">
         {fields.map(f => {
           const raw = getDeptFieldValue(job, department, f.field);
-          const formatted = displayFieldValue(raw, f.label);
+          const formatted = displayFieldValue(raw, f.label, f.field);
           const isRowEditing = (editAll && canEdit) || editingField === f.field;
           const isSavingRow = savingField === f.field;
           const isSavedRow = savedField === f.field;
+          const isMarketingCoreDate =
+            department === 'marketing' &&
+            (f.field === 'deliveryDate' || f.field === 'dataGivenToDesign');
 
           return (
             <div
               key={f.field}
-              onClick={() => !isRowEditing && handleStartSingleEdit(f)}
+              onClick={() => !isRowEditing && handleStartSingleEdit(f, isMarketingCoreDate)}
               className={`group p-2.5 space-y-1 ${canEdit ? 'cursor-pointer active:bg-[#F8FAFC]/40' : ''}`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -413,6 +460,18 @@ export default function RegisterFieldEditor({
                   <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-600 shrink-0">
                     <Check size={11} /> Saved
                   </span>
+                ) : canEdit && !isRowEditing && isMarketingCoreDate ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleStartSingleEdit(f, true);
+                    }}
+                    className="inline-flex items-center justify-center p-1 rounded hover:bg-rose-50 text-[#C8102E] shrink-0 cursor-pointer"
+                    title={`Select ${f.label}`}
+                  >
+                    <Calendar size={13} />
+                  </button>
                 ) : canEdit && !isRowEditing ? (
                   <Pencil size={12} className="text-[#C8102E] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                 ) : null}

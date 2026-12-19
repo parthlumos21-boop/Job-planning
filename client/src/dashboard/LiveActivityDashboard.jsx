@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { Fragment, useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -112,24 +112,12 @@ function formatLocalTimestamp(ts) {
   const d = new Date(ts);
   if (isNaN(d.getTime())) return '—';
 
-  const now = new Date();
-  const todayStr = now.toDateString();
-  const yesterday = new Date(now);
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = yesterday.toDateString();
-
   const timePart = d.toLocaleTimeString(undefined, {
     hour: 'numeric',
     minute: '2-digit',
     hour12: true
   });
 
-  if (d.toDateString() === todayStr) {
-    return `Today · ${timePart}`;
-  }
-  if (d.toDateString() === yesterdayStr) {
-    return `Yesterday · ${timePart}`;
-  }
   const datePart = d.toLocaleDateString('en-GB', {
     day: '2-digit',
     month: 'short',
@@ -186,7 +174,11 @@ function buildActivityDescription(act, deptLabelsMap) {
     const handoverOpt = String(nv.handoverStatus || '').trim();
     const handoverOptBy = String(nv.handoverStatusBy || senderName || '').trim();
     const handoverOptLabel = handoverOpt
-      ? (handoverOptBy ? `${handoverOpt} by ${handoverOptBy}` : handoverOpt)
+      ? (handoverOpt.toLowerCase() === 'approved' && handoverOptBy
+          ? `Approved by ${handoverOptBy}`
+          : handoverOptBy
+            ? `${handoverOpt} by ${handoverOptBy}`
+            : handoverOpt)
       : '';
     const note = String(act.notes || nv.remarks || nv.note || '').trim();
     const isGenericNote = note === 'Job successfully handed over to the responsible engineer.';
@@ -203,6 +195,28 @@ function buildActivityDescription(act, deptLabelsMap) {
   }
 
   return String(act.notes || nv.note || nv.explanation || '').trim();
+}
+
+function renderStyledDescription(description) {
+  if (!description) return null;
+  const parts = String(description).split(' · ');
+  return parts.map((seg, idx) => {
+    const trimmed = seg.trim();
+    let content = seg;
+    if (/^approved\s+by\b/i.test(trimmed) || /^approved$/i.test(trimmed)) {
+      content = <span className="font-bold text-emerald-700">{seg}</span>;
+    } else if (/^submitted\s+by\b/i.test(trimmed) || /^submitted$/i.test(trimmed)) {
+      content = <span className="font-bold text-slate-900">{seg}</span>;
+    } else if (/^(n\/?a)(\s+by\s+.+)?$/i.test(trimmed)) {
+      content = <span className="font-bold text-black">{seg}</span>;
+    }
+    return (
+      <Fragment key={idx}>
+        {idx > 0 ? ' · ' : ''}
+        {content}
+      </Fragment>
+    );
+  });
 }
 
 const getTimelineDotBorder = (deptKey) => {
@@ -556,7 +570,7 @@ export default function LiveActivityDashboard() {
                   {description && (
                     <div className="pt-0.5 text-xs text-slate-600">
                       <p className={isLongDesc && !isExpanded ? 'line-clamp-2' : 'whitespace-pre-wrap break-words'}>
-                        {description}
+                        {renderStyledDescription(description)}
                       </p>
                       {isLongDesc && (
                         <button

@@ -4,7 +4,7 @@ import api from '../services/api';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Briefcase, UserCheck, Pencil, Factory,
-  Plus, ChevronRight, ArrowRight, FileSpreadsheet,
+  ArrowRight, FileSpreadsheet,
   Clock, Activity, ShieldAlert
 } from 'lucide-react';
 import WorkflowRoadmap from '../components/WorkflowRoadmap';
@@ -16,8 +16,10 @@ import MarketingJobDashboard from './MarketingJobDashboard';
 import DepartmentDashboard, { resolveDepartmentKey } from './DepartmentDashboard';
 import IncomingHandoverPanel from './components/IncomingHandoverPanel';
 import DepartmentOverviewDonut from './components/DepartmentOverviewDonut';
+import AllDepartmentJobPlanningOverview from './components/AllDepartmentJobPlanningOverview';
 import ProjectJobTree from './components/job-planning/ProjectJobTree';
 import AddJobsToProjectModal from './components/job-planning/AddJobsToProjectModal';
+import SearchJobsSection from '../components/SearchJobsSection';
 import {
   formatActivityTimestamp,
   formatRelativeTime,
@@ -55,10 +57,25 @@ export default function Dashboard() {
   const [incomingItems, setIncomingItems] = useState([]);
   const [overdueItems, setOverdueItems] = useState([]);
   const [activities, setActivities] = useState([]);
+  const [departments, setDepartments] = useState([]);
   const [exporting, setExporting] = useState(false);
   const [activeHandoverJob, setActiveHandoverJob] = useState(null);
   const [handoverTab, setHandoverTab] = useState('pending');
   const [addJobsProject, setAddJobsProject] = useState('');
+  const [approvingHandoverJobId, setApprovingHandoverJobId] = useState(null);
+  const [registerDeptFilter, setRegisterDeptFilter] = useState('all');
+
+  const userDeptLabel = useMemo(() => {
+    const raw = String((Array.isArray(user?.departments) && user.departments[0]) || '').trim().toLowerCase();
+    if (!raw) return 'Department';
+    if (raw === 'design' || raw.includes('elect')) return 'Electrical Design';
+    if (raw.includes('mech')) return 'Mechanical Design';
+    if (raw.includes('purch') || raw.includes('proc')) return 'Purchase';
+    if (raw.includes('prod')) return 'Production';
+    if (raw === 'qc' || raw.includes('test')) return 'Testing / QC';
+    if (raw.includes('disp')) return 'Dispatch';
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  }, [user?.departments]);
 
   const handleExportExcel = async () => {
     try {
@@ -132,6 +149,17 @@ export default function Dashboard() {
       })
       .catch(() => {});
 
+    const deptsPromise = isAdmin
+      ? api
+          .get('/departments', { signal })
+          .then((res) => {
+            if (signal?.aborted) return;
+            const raw = res.data?.departments || (Array.isArray(res.data) ? res.data : []);
+            setDepartments(Array.isArray(raw) ? raw : []);
+          })
+          .catch(() => {})
+      : Promise.resolve();
+
     await Promise.allSettled([
       jobsPromise,
       statsPromise,
@@ -139,6 +167,7 @@ export default function Dashboard() {
       incomingPromise,
       overduePromise,
       actPromise,
+      deptsPromise,
     ]);
   }, [isMkt, isAdmin, isolatedDeptKey]);
 
@@ -180,6 +209,18 @@ export default function Dashboard() {
       return true;
     });
   }, [jobs]);
+
+  const isElectricalDesignUser = !isAdmin && userDeptLabel === 'Electrical Design';
+
+  const registerJobs = useMemo(() => {
+    if (!isAdmin || registerDeptFilter === 'all') return uniqueJobs;
+    return uniqueJobs.filter((j) => {
+      const cur = String(j?.currentDepartment || '').toLowerCase();
+      const tgt = String(j?.targetDepartment || '').toLowerCase();
+      const vis = Array.isArray(j?.visibleToDepartments) ? j.visibleToDepartments.map((d) => String(d).toLowerCase()) : [];
+      return cur === registerDeptFilter || tgt === registerDeptFilter || vis.includes(registerDeptFilter);
+    });
+  }, [uniqueJobs, isAdmin, registerDeptFilter]);
 
   // 3 Dynamic KPI Counts
   const totalJobsCount = stats?.overall?.total ?? uniqueJobs.length;
@@ -228,7 +269,6 @@ export default function Dashboard() {
       Icon: Briefcase,
       circleCls: 'bg-[#C8102E] text-white',
       bgCls: 'bg-gradient-to-br from-white via-white to-rose-50/70',
-      onClick: () => navigate(isAdmin ? '/admin/jobs' : '/jobs'),
     },
     {
       key: 'design',
@@ -237,7 +277,6 @@ export default function Dashboard() {
       Icon: Pencil,
       circleCls: 'bg-rose-700 text-white',
       bgCls: 'bg-gradient-to-br from-white via-white to-pink-50/70',
-      onClick: () => navigate('/admin/dashboard?department=design'),
     },
     {
       key: 'production',
@@ -246,194 +285,226 @@ export default function Dashboard() {
       Icon: Factory,
       circleCls: 'bg-emerald-500 text-white',
       bgCls: 'bg-gradient-to-br from-white via-white to-emerald-50/70',
-      onClick: () => navigate('/admin/dashboard?department=production'),
     },
   ];
 
+  const jobsRegisterNode = (
+    <SearchJobsSection
+      jobs={registerJobs}
+      onRefresh={() => fetchData()}
+      isAdmin={isAdmin}
+      selectedDept={registerDeptFilter}
+      onDeptChange={setRegisterDeptFilter}
+      userDeptName={isAdmin ? 'Global Master' : userDeptLabel}
+    />
+  );
+
   return (
     <div className="space-y-3.5 pb-6">
-      {/* Compact Right-Aligned Create Job + Button (Matches Screenshot) */}
-      <div className="flex items-center justify-end">
-        <button
-          type="button"
-          onClick={() => navigate(isAdmin ? '/admin/jobs/new' : '/jobs/new')}
-          className="h-8 px-3.5 rounded-lg inline-flex items-center gap-1.5 text-xs font-bold text-white bg-[#C8102E] hover:bg-[#9E0B22] shadow-xs transition-colors cursor-pointer"
-        >
-          <span>Create Job</span>
-          <Plus size={14} strokeWidth={2.5} />
-        </button>
-      </div>
-
-      {/* ROW 1 — 3 Colored-Circle KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        {kpiCards.map(({ key, label, value, Icon, circleCls, bgCls, onClick }) => (
-          <button
+      {/* ROW 1 — 3 Colored-Circle KPI Cards (Compact, Non-Clickable) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {kpiCards.map(({ key, label, value, Icon, circleCls, bgCls }) => (
+          <div
             key={key}
-            type="button"
-            onClick={onClick}
-            className={`group text-left rounded-xl border border-slate-200/90 hover:border-[#C8102E]/40 px-4 py-3.5 shadow-2xs hover:shadow-sm transition-all cursor-pointer flex items-center justify-between gap-3 min-w-0 ${bgCls}`}
+            className={`text-left rounded-xl border border-slate-200/90 px-3 py-1.5 shadow-2xs flex items-center gap-2.5 min-w-0 select-none ${bgCls}`}
           >
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 shadow-xs ${circleCls}`}>
-                <Icon size={20} strokeWidth={2} />
-              </div>
-              <div className="min-w-0">
-                <span className="text-2xl font-bold text-slate-900 tabular-nums leading-none block">
-                  {value}
-                </span>
-                <span className="text-xs font-semibold text-slate-600 block truncate mt-1">
-                  {label}
-                </span>
-              </div>
+            <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 shadow-xs ${circleCls}`}>
+              <Icon size={14} strokeWidth={2} />
             </div>
-            <ChevronRight size={16} className="text-slate-400 group-hover:text-[#C8102E] shrink-0 transition-colors" />
-          </button>
+            <div className="min-w-0">
+              <span className="text-base sm:text-lg font-bold text-slate-900 tabular-nums leading-none block">
+                {value}
+              </span>
+              <span className="text-[11px] font-semibold text-slate-600 block truncate mt-0.5">
+                {label}
+              </span>
+            </div>
+          </div>
         ))}
       </div>
 
-      {/* ROW 2 — Icon-Only Complete Job Workflow Strip (Non-Clickable, Compact) */}
-      <WorkflowRoadmap
-        mode="unified"
-        jobs={uniqueJobs}
-        stats={stats}
-      />
+      {/* ROW 2 — Icon-Only Complete Job Workflow Strip (Non-Clickable, Compact; Hidden for Keval V Shah) */}
+      {!isKeval && (
+        <WorkflowRoadmap
+          mode="unified"
+          jobs={uniqueJobs}
+          stats={stats}
+        />
+      )}
 
       {/* ROWS 3 & 4 — Main 9/3 Split Matching Uploaded Reference */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
         {/* LEFT 9 COLUMNS: (Handover + Dept Overview) over (Project & Job Structure + Overdue Monitoring) */}
         <div className="xl:col-span-9 space-y-4 min-w-0">
-          {/* Row 3 Left: Incoming Job Handover + Department Overview */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-            <div className="lg:col-span-7 min-w-0">
-              <IncomingHandoverPanel
-                jobs={uniqueJobs}
-                incomingItems={incomingItems}
-                activeTab={handoverTab}
-                onTabChange={setHandoverTab}
-                onReviewHandover={(job) => setActiveHandoverJob(job)}
-                onViewAll={() => navigate(isAdmin ? '/admin/my-tasks' : '/my-tasks')}
-              />
+          {/* Row 3 Left: Incoming Job (Department Users Only; Jobs Register removed for Admins on main dashboard) */}
+          {!isAdmin && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+              <div className="lg:col-span-12 min-w-0">
+                <IncomingHandoverPanel
+                  jobs={uniqueJobs}
+                  incomingItems={incomingItems}
+                  overdueItems={overdueItems}
+                  activeTab={isElectricalDesignUser ? 'all' : handoverTab}
+                  onTabChange={setHandoverTab}
+                  onReviewHandover={(job) => setActiveHandoverJob(job)}
+                  onApproveHandover={async (job) => {
+                    const targetId = job?.id ?? job?.externalId;
+                    if (!targetId) return;
+                    setApprovingHandoverJobId(targetId);
+                    try {
+                      await api.post(`/jobs/${targetId}/incoming/accept`, {});
+                      await fetchData();
+                    } catch (err) {
+                      alert(err.response?.data?.detail || 'Failed to approve handover.');
+                    } finally {
+                      setApprovingHandoverJobId(null);
+                    }
+                  }}
+                  approvingJobId={approvingHandoverJobId}
+                  showDesignClientCols={isAdmin || isElectricalDesignUser}
+                  isElectricalDesignUser={isElectricalDesignUser}
+                  currentUser={user}
+                  isAdmin={isAdmin}
+                  onViewAll={() => navigate(isAdmin ? '/admin/my-tasks' : '/my-tasks')}
+                />
+              </div>
             </div>
+          )}
 
-            <div className="lg:col-span-5 min-w-0">
-              <DepartmentOverviewDonut
-                jobs={uniqueJobs}
-                onViewAll={() => navigate('/admin/project-job-status')}
-              />
+          {/* Row 4 Left: Admin Control Center (All Dept Overview 7/12 + Donut 5/12) or Non-Admin (Overdue Monitoring + Project Tree) */}
+          {isAdmin ? (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+              <div className="lg:col-span-7 min-w-0">
+                <AllDepartmentJobPlanningOverview
+                  jobs={uniqueJobs}
+                  overdueItems={overdueOnly}
+                  departments={departments}
+                  onSelectDepartment={(deptKey) =>
+                    navigate(`/admin/dashboard?department=${encodeURIComponent(deptKey)}`)
+                  }
+                />
+              </div>
+              <div className="lg:col-span-5 min-w-0">
+                <DepartmentOverviewDonut
+                  jobs={uniqueJobs}
+                  onViewAll={() => navigate('/admin/project-job-status')}
+                />
+              </div>
             </div>
-          </div>
-
-          {/* Row 4 Left: Overdue Monitoring + Project & Job Structure (Right) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-            <div className="lg:col-span-7 min-w-0">
-              <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0 h-full">
-                {/* Solid #C8102E Header Bar */}
-                <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <ShieldAlert size={15} className="text-white shrink-0" />
-                    <h3 className="text-sm font-bold text-white truncate">
-                      Overdue Monitoring &amp; Department Timelines
-                    </h3>
-                  </div>
-                  <Link
-                    to="/admin/overdue-monitoring"
-                    className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-white/95 hover:text-white hover:underline shrink-0"
-                  >
-                    <span>View All ({overdueItems.length})</span>
-                    <ArrowRight size={13} />
-                  </Link>
-                </div>
-
-                {/* Big Overdue Callout */}
-                <div className="px-4 pt-3 pb-2 flex items-center gap-3 border-b border-slate-100">
-                  <div className="w-10 h-10 rounded-full bg-red-50 text-[#C8102E] flex items-center justify-center shrink-0">
-                    <Clock size={20} strokeWidth={2} />
-                  </div>
-                  <div>
-                    <div className="text-xl font-bold text-[#C8102E] tabular-nums leading-none">
-                      {overdueOnly.length}
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+              <div className={`${isElectricalDesignUser ? 'lg:col-span-12' : 'lg:col-span-7'} min-w-0`}>
+                <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0 h-full">
+                  {/* Solid #C8102E Header Bar */}
+                  <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ShieldAlert size={15} className="text-white shrink-0" />
+                      <h3 className="text-sm font-bold text-white truncate">
+                        Overdue Monitoring &amp; Department Timelines
+                      </h3>
                     </div>
-                    <div className="text-xs font-semibold text-slate-600 mt-0.5">
-                      Overdue Jobs
+                    <Link
+                      to="/admin/overdue-monitoring"
+                      className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-white/95 hover:text-white hover:underline shrink-0"
+                    >
+                      <span>View All ({overdueItems.length})</span>
+                      <ArrowRight size={13} />
+                    </Link>
+                  </div>
+
+                  {/* Big Overdue Callout */}
+                  <div className="px-4 pt-3 pb-2 flex items-center gap-3 border-b border-slate-100">
+                    <div className="w-10 h-10 rounded-full bg-red-50 text-[#C8102E] flex items-center justify-center shrink-0">
+                      <Clock size={20} strokeWidth={2} />
+                    </div>
+                    <div>
+                      <div className="text-xl font-bold text-[#C8102E] tabular-nums leading-none">
+                        {overdueOnly.length}
+                      </div>
+                      <div className="text-xs font-semibold text-slate-600 mt-0.5">
+                        Overdue Jobs
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Compact Overdue Table */}
-                <div className="p-3.5 flex-1 min-w-0">
-                  {overdueOnly.length === 0 ? (
-                    <div className="py-8 text-center text-xs text-slate-400">
-                      No overdue jobs right now.
-                    </div>
-                  ) : (
-                    <div className="border border-slate-200 rounded-xl overflow-x-auto">
-                      <table className="w-full min-w-[500px] text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
-                            <th className="py-2 px-2.5 whitespace-nowrap">Job No.</th>
-                            <th className="py-2 px-2.5 whitespace-nowrap">Project</th>
-                            <th className="py-2 px-2.5 whitespace-nowrap">Department</th>
-                            <th className="py-2 px-2.5 whitespace-nowrap">Engineer</th>
-                            <th className="py-2 px-2.5 whitespace-nowrap">Original End</th>
-                            <th className="py-2 px-2.5 whitespace-nowrap">Delay Reason</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {overdueOnly.slice(0, 5).map((item, idx) => (
-                            <tr
-                              key={item.scheduleId || `${item.jobId}-${idx}`}
-                              onClick={() => {
-                                if (!item.jobId) return;
-                                const deptQs = item.department ? `?department=${encodeURIComponent(String(item.department).toLowerCase())}` : '';
-                                navigate(`/admin/jobs/${item.jobId}${deptQs}`);
-                              }}
-                              className="hover:bg-slate-50/80 transition-colors cursor-pointer"
-                            >
-                              <td className="py-2 px-2.5 font-mono font-bold text-[#C8102E] whitespace-nowrap">
-                                {cleanJobNo(item.jobNo) || '—'}
-                              </td>
-                              <td className="py-2 px-2.5 text-slate-700 max-w-[115px] truncate" title={item.projectName}>
-                                {item.projectName || '—'}
-                              </td>
-                              <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap">
-                                {item.departmentLabel || item.department || '—'}
-                              </td>
-                              <td className="py-2 px-2.5 text-slate-600 max-w-[105px] truncate" title={item.responsibleEngineer}>
-                                {item.responsibleEngineer || 'Unassigned'}
-                              </td>
-                              <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap tabular-nums">
-                                {formatDateDMY(item.originalEndDate, '—')}
-                              </td>
-                              <td className="py-2 px-2.5 text-slate-600 max-w-[120px] truncate" title={item.latestDelayReason}>
-                                {item.latestDelayReason || 'Pending Reason'}
-                              </td>
+                  {/* Compact Overdue Table */}
+                  <div className="p-3.5 flex-1 min-w-0">
+                    {overdueOnly.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-slate-400">
+                        No overdue jobs right now.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[500px] text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                              <th className="py-2 px-2.5 whitespace-nowrap">Job No.</th>
+                              <th className="py-2 px-2.5 whitespace-nowrap">Project</th>
+                              <th className="py-2 px-2.5 whitespace-nowrap">Department</th>
+                              <th className="py-2 px-2.5 whitespace-nowrap">Engineer</th>
+                              <th className="py-2 px-2.5 whitespace-nowrap">Original End</th>
+                              <th className="py-2 px-2.5 whitespace-nowrap">Delay Reason</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              </section>
-            </div>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {overdueOnly.slice(0, 5).map((item, idx) => (
+                              <tr
+                                key={item.scheduleId || `${item.jobId}-${idx}`}
+                                onClick={() => {
+                                  if (!item.jobId) return;
+                                  const deptQs = item.department ? `?department=${encodeURIComponent(String(item.department).toLowerCase())}` : '';
+                                  navigate(`/admin/jobs/${item.jobId}${deptQs}`);
+                                }}
+                                className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                              >
+                                <td className="py-2 px-2.5 font-mono font-bold text-[#C8102E] whitespace-nowrap">
+                                  {cleanJobNo(item.jobNo) || '—'}
+                                </td>
+                                <td className="py-2 px-2.5 text-slate-700 max-w-[115px] truncate" title={item.projectName}>
+                                  {item.projectName || '—'}
+                                </td>
+                                <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap">
+                                  {item.departmentLabel || item.department || '—'}
+                                </td>
+                                <td className="py-2 px-2.5 text-slate-600 max-w-[105px] truncate" title={item.responsibleEngineer}>
+                                  {item.responsibleEngineer || 'Unassigned'}
+                                </td>
+                                <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap tabular-nums">
+                                  {formatDateDMY(item.originalEndDate, '—')}
+                                </td>
+                                <td className="py-2 px-2.5 text-slate-600 max-w-[120px] truncate" title={item.latestDelayReason}>
+                                  {item.latestDelayReason || 'Pending Reason'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              </div>
 
-            <div className="lg:col-span-5 min-w-0">
-              <ProjectJobTree
-                jobs={uniqueJobs}
-                onOpenJob={(j) => {
-                  const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || 'marketing').toLowerCase());
-                  navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
-                }}
-                onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
-              />
+              {!isElectricalDesignUser && (
+                <div className="lg:col-span-5 min-w-0">
+                  <ProjectJobTree
+                    jobs={uniqueJobs}
+                    onOpenJob={(j) => {
+                      const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || 'marketing').toLowerCase());
+                      navigate(`/jobs/${j.id}?department=${dept}`);
+                    }}
+                    onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
+                  />
+                </div>
+              )}
             </div>
-          </div>
+          )}
         </div>
 
         {/* RIGHT 3 COLUMNS: Live Activity + Reports & Export */}
-        <aside className="xl:col-span-3 flex flex-col gap-4 min-w-0">
+        <aside className={`xl:col-span-3 flex flex-col gap-4 min-w-0 ${isKeval ? 'self-start' : ''}`}>
           {/* Live Activity */}
-          <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col flex-1 min-w-0">
+          <section className={`bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0 ${isKeval ? '' : 'flex-1'}`}>
             <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Activity size={15} className="text-white shrink-0" />
@@ -448,7 +519,7 @@ export default function Dashboard() {
               </Link>
             </div>
 
-            <div className="p-3.5 flex-1 overflow-y-auto max-h-[520px]">
+            <div className={`p-3.5 overflow-y-auto max-h-[520px] ${isKeval ? '' : 'flex-1'}`}>
               {activities.length === 0 ? (
                 <p className="text-xs text-slate-400 py-8 text-center">No recent activity.</p>
               ) : (
@@ -528,6 +599,9 @@ export default function Dashboard() {
           </section>
         </aside>
       </div>
+
+      {/* Unified Jobs Register (Non-Admin Department Users, Excluding Electrical Design) */}
+      {!isAdmin && !isElectricalDesignUser && jobsRegisterNode}
 
       {/* Add Job(s) to Project Modal (reused unchanged for ProjectJobTree '+' button) */}
       <AddJobsToProjectModal

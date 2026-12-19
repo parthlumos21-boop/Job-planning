@@ -34,7 +34,6 @@ import { getDepartmentRegisters } from './components/job-detail/jobDetailConfig'
 import HandoverInfoBar from './components/job-detail/HandoverInfoBar';
 import ActivityHistoryModal, { ActivityEventItem } from './components/job-detail/ActivityHistoryModal';
 import ClarificationCommentsCard from './components/job-detail/ClarificationCommentsCard';
-import JobSummaryCard from './components/job-detail/JobSummaryCard';
 import JobDocumentsSection from './components/job-detail/JobDocumentsSection';
 import DesignPlanningSection from './components/job-detail/DesignPlanningSection';
 import ProjectJobTree from '../dashboard/components/job-planning/ProjectJobTree';
@@ -305,7 +304,8 @@ export default function JobDetail() {
             job_id: j.id,
             department: dept || activeDeptKey || 'marketing',
             original_target_date: origEnd,
-            overdue_days: Math.max(1, overdueDays)
+            overdue_days: Math.max(1, overdueDays),
+            latestDelayReason: s.latestDelayReason || s.latest_delay_reason || s.delayReason || ''
           };
         })
         .filter((item) => item && item.id);
@@ -946,15 +946,8 @@ export default function JobDetail() {
           )}
         </div>
 
-        {/* RIGHT (~28%): Job Summary, Project & Job Structure, Quick Actions, Related Documents, Activity Timeline */}
+        {/* RIGHT (~28%): Project & Job Structure, Quick Actions, Related Documents, Activity Timeline */}
         <aside className="space-y-4 min-w-0">
-          <JobSummaryCard
-            job={job}
-            currentStage={currentStage}
-            activeDeptLabel={activeDeptKey}
-            onViewAll={() => setActiveTab(isDesignDept ? 'design_plan' : 'details')}
-          />
-
           <ProjectJobTree
             jobs={allJobs.length > 0 ? allJobs : (job ? [job] : [])}
             selectedJobId={job?.id}
@@ -981,13 +974,6 @@ export default function JobDetail() {
                     className="w-full h-8.5 px-3 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold flex items-center justify-center transition-colors cursor-pointer"
                   >
                     Design Plan
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('design_plan')}
-                    className="w-full h-8 px-3 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center transition-colors cursor-pointer"
-                  >
-                    Update Design Progress
                   </button>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -1064,15 +1050,36 @@ export default function JobDetail() {
               )}
 
               {overdueSchedules.map((sched) => (
-                <button
+                <div
                   key={sched.id}
-                  type="button"
-                  onClick={() => handleOpenDelayModal(sched)}
-                  className="w-full h-8 px-2.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="rounded-lg border border-amber-300 bg-amber-50/70 p-2 space-y-1.5"
                 >
-                  <AlertCircle size={12} className="shrink-0" />
-                  <span className="truncate">Delay Reason ({sched.department})</span>
-                </button>
+                  <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                    <span className="font-bold text-rose-700">
+                      Overdue by {sched.overdue_days} {sched.overdue_days === 1 ? 'day' : 'days'}
+                    </span>
+                    {sched.original_target_date && (
+                      <span className="font-medium text-slate-600 tabular-nums">
+                        End: {formatDateDMY(sched.original_target_date)}
+                      </span>
+                    )}
+                  </div>
+                  {sched.latestDelayReason && (
+                    <p className="text-[11px] text-slate-700 bg-white/80 rounded px-2 py-1 border border-amber-200/80 break-words">
+                      <span className="font-semibold text-slate-900">Reason:</span> {sched.latestDelayReason}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDelayModal(sched)}
+                    className="w-full h-8 px-2.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <AlertCircle size={12} className="shrink-0" />
+                    <span className="truncate">
+                      {sched.latestDelayReason ? `Update Delay Reason (${sched.department})` : `Delay Reason (${sched.department})`}
+                    </span>
+                  </button>
+                </div>
               ))}
 
               <input

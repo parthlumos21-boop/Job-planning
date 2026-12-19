@@ -70,6 +70,39 @@ async def _resolve_valid_user_id(db: AsyncSession, user_id: Any, user_name: Any 
 
     return None
 
+
+async def _resolve_valid_account_id(db: AsyncSession, candidate_id: Any = None, username_or_name: Any = None) -> Any:
+    """
+    Safely resolves a valid Account.id that satisfies PostgreSQL foreign keys
+    referencing accounts(id) (e.g. jobs.assigned_user_id, department_tasks.assigned_user_id).
+    Returns None if no matching account row exists.
+    """
+    if candidate_id is not None and str(candidate_id).strip() != "":
+        try:
+            val = int(candidate_id)
+            res = await db.execute(select(Account.id).where(Account.id == val))
+            if res.scalar_one_or_none():
+                return val
+        except (ValueError, TypeError):
+            pass
+
+    if username_or_name and str(username_or_name).strip():
+        target = str(username_or_name).strip().lower()
+        compact_target = target.replace(" ", "")
+        res = await db.execute(
+            select(Account.id).where(
+                or_(
+                    func.lower(Account.username) == target,
+                    func.replace(func.lower(Account.username), " ", "") == compact_target,
+                )
+            )
+        )
+        matched_id = res.scalar_one_or_none()
+        if matched_id:
+            return matched_id
+
+    return None
+
 # 1. POST /api/jobs/{id}/handover/submit
 @router.post("/{id}/handover/submit")
 async def submit_job_handover(
@@ -248,14 +281,15 @@ async def accept_job_handover(
     )
     t_res = await db.execute(t_stmt)
     if not t_res.scalar_one_or_none():
+        actor_acc_id = await _resolve_valid_account_id(db, getattr(user, "id", None), user.username or user.name)
         new_task = DepartmentTask(
             job_id=job.id,
             department=user_dept,
             task_name=f"{user_dept.capitalize()} Milestone: {job.panel_name or 'Panel Execution'}",
             description=notes or f"Accepted by {user.name or user.username}. Technical review and execution underway.",
-            assigned_user_id=getattr(user, "id", None),
+            assigned_user_id=actor_acc_id,
             assigned_user_name=user.name or user.username,
-            created_by_user_id=getattr(user, "id", None),
+            created_by_user_id=actor_acc_id,
             created_by_name=user.name or user.username,
             start_date=date.today(),
             target_date=date.today() + timedelta(days=7),
@@ -1934,27 +1968,30 @@ async def get_all_department_activities(
     )
     if not is_admin_or_keval(user):
         user_name_lower = str(getattr(user, "username", "") or "").strip().lower()
+        user_display_lower = str(getattr(user, "name", "") or "").strip().lower()
+        identity_names = [n for n in {user_name_lower, user_display_lower} if n]
         task_job_rows = await db.execute(
             select(DepartmentTask.job_id).where(
                 or_(
                     DepartmentTask.assigned_user_id == user.id,
                     DepartmentTask.created_by_user_id == user.id,
-                    func.lower(DepartmentTask.assigned_user_name) == user_name_lower,
+                    func.lower(DepartmentTask.assigned_user_name).in_(identity_names),
                 )
             )
         )
         task_job_ids = [r[0] for r in task_job_rows.all() if r[0] is not None]
         own_job_filters = [
             Job.assigned_engineer_id == user.id,
-            func.lower(Job.responsible_engg_name) == user_name_lower,
-            func.lower(Job.createdBy) == user_name_lower,
+            func.lower(Job.responsible_engg_name).in_(identity_names),
+            func.lower(Job.assigned_user_name).in_(identity_names),
+            func.lower(Job.createdBy).in_(identity_names),
         ]
         if task_job_ids:
             own_job_filters.append(Job.id.in_(task_job_ids))
         stmt = stmt.where(
             or_(
                 *own_job_filters,
-                func.lower(DepartmentActivity.updated_by) == user_name_lower,
+                func.lower(DepartmentActivity.updated_by).in_(identity_names),
             )
         )
     if department and department.lower() != "all":
@@ -2510,8 +2547,9 @@ async def accept_job_workflow(
         setattr(pending_handover, "accepted_by", user_name)
         setattr(pending_handover, "accepted_at", now)
 
+    actor_account_id = await _resolve_valid_account_id(db, getattr(user, "id", None), user.username or user.name)
     job.current_workflow_status = "In Progress"
-    job.assigned_user_id = user.id
+    job.assigned_user_id = actor_account_id
     job.assigned_user_name = user_name
     job.current_stage = "PLANNING_ACTIVE"
     job.current_action = f"Working on {target_dept.capitalize()} stage"
@@ -2536,9 +2574,9 @@ async def accept_job_workflow(
             job_id=job.id,
             department=target_dept_norm,
             task_name=target_task_name,
-            assigned_user_id=user.id,
+            assigned_user_id=actor_account_id,
             assigned_user_name=user_name,
-            created_by_user_id=user.id,
+            created_by_user_id=actor_account_id,
             created_by_name=user_name,
             start_date=date.today(),
             target_date=date.today() + timedelta(days=target_days),
@@ -2842,7 +2880,9 @@ async def direct_assign_department_task(
         raise HTTPException(status_code=400, detail="Assigned user name is required")
 
     curr_dept = job.current_department or "marketing"
-    job.assigned_user_id = assigned_user_id
+    valid_assigned_acc_id = await _resolve_valid_account_id(db, assigned_user_id, assigned_user_name)
+    valid_creator_acc_id = await _resolve_valid_account_id(db, getattr(user, "id", None), user.username or user.name)
+    job.assigned_user_id = valid_assigned_acc_id
     job.assigned_user_name = assigned_user_name
 
     # Check for open task in this department
@@ -2856,7 +2896,7 @@ async def direct_assign_department_task(
 
     now_d = date.today()
     if task:
-        task.assigned_user_id = assigned_user_id
+        task.assigned_user_id = valid_assigned_acc_id
         task.assigned_user_name = assigned_user_name
         if task_name:
             task.task_name = task_name
@@ -2870,9 +2910,9 @@ async def direct_assign_department_task(
             job_id=job.id,
             department=curr_dept,
             task_name=task_name or DEFAULT_DEPARTMENT_TASKS.get(curr_dept, "Department Execution Task"),
-            assigned_user_id=assigned_user_id,
+            assigned_user_id=valid_assigned_acc_id,
             assigned_user_name=assigned_user_name,
-            created_by_user_id=user.id,
+            created_by_user_id=valid_creator_acc_id,
             created_by_name=user.name or user.username,
             start_date=now_d,
             target_date=now_d + timedelta(days=5),
@@ -3142,12 +3182,7 @@ async def handover_to_next_department(
     from_worker_id = await _resolve_valid_user_id(db, None, sender_name)
     primary_receiver = resp_engineers_list[0] if resp_engineers_list else resp_engg
     receiver_id = await _resolve_valid_user_id(db, None, primary_receiver)
-    target_account_id = None
-    if primary_receiver:
-        acc_res = await db.execute(
-            select(Account.id).where(func.lower(Account.username) == primary_receiver.strip().lower())
-        )
-        target_account_id = acc_res.scalar_one_or_none()
+    target_account_id = await _resolve_valid_account_id(db, None, primary_receiver)
 
     # Rule 1: Handover creates an incoming record for the next department (status = 'Pending Acceptance')
     try:
@@ -3294,7 +3329,7 @@ async def handover_to_next_department(
     # Update job stage & ownership (preserve Marketing's original responsible_engg_name; assign receiver to target_dept)
     job.current_department = target_dept
     job.current_workflow_status = "Pending Acceptance"
-    job.assigned_user_id = receiver_id
+    job.assigned_user_id = target_account_id
     job.assigned_user_name = resp_engg or ""
     vis_depts = [
         normalize_dept_key(d)
@@ -3708,6 +3743,17 @@ async def accept_incoming_job(
     job.current_workflow_status = "In Progress"
     job.handover_status = f"Accepted by {job.current_department.capitalize()}"
     job.current_action = f"Working on {job.current_department.capitalize()} stage"
+    curr_client_status = str(getattr(job, "client_status", "") or "").strip().lower()
+    if not curr_client_status or curr_client_status == "submitted":
+        job.client_status = "Approved"
+    fields_copy: dict[str, Any] = dict(getattr(job, "fields", None) or {})
+    from_dept_fields: dict[str, Any] = dict(fields_copy.get(from_dept_norm) or {})
+    if not str(from_dept_fields.get("handoverStatus") or "").strip() or str(from_dept_fields.get("handoverStatus") or "").strip().lower() == "submitted":
+        from_dept_fields["handoverStatus"] = "Approved"
+        from_dept_fields["handoverStatusBy"] = user_name
+        fields_copy[from_dept_norm] = from_dept_fields
+        job.fields = fields_copy
+        flag_modified(job, "fields")
 
     # Update tasks status to In Progress
     t_stmt = select(DepartmentTask).where(
