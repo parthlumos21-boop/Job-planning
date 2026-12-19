@@ -1004,13 +1004,15 @@ export default function JobDetail() {
               ) : (
                 <>
                   <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('documents')}
-                      className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center transition-colors cursor-pointer"
-                    >
-                      View Drawings
-                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('documents')}
+                        className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        View Drawings
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={downloadProgressPDF}
@@ -1031,7 +1033,7 @@ export default function JobDetail() {
                       type="button"
                       onClick={() => quickUploadRef.current?.click()}
                       disabled={uploadingFile}
-                      className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
+                      className={`h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-60 ${!isAdmin ? 'col-span-2' : ''}`}
                     >
                       <Upload size={12} />
                       <span>{uploadingFile ? 'Uploading...' : 'Upload Doc'}</span>

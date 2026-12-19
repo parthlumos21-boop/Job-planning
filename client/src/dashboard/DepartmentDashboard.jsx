@@ -1272,35 +1272,35 @@ export default function DepartmentDashboard({ departmentKey }) {
                   </div>
 
                   {/* Desktop Compact Table View (lg+) */}
-                  <div className="hidden lg:block w-full">
-                    <table className="w-full table-fixed text-left border-collapse text-[11px]">
+                  <div className="hidden lg:block w-full overflow-x-auto">
+                    <table className="w-full min-w-[880px] table-fixed text-left border-collapse text-[11px]">
                       <thead className="bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
                         <tr className="text-slate-500 font-bold uppercase tracking-wider text-[9.5px] leading-tight">
-                          <th className="py-2 px-1.5 w-[8%]">
+                          <th className="py-2.5 px-2 w-[9%] whitespace-nowrap align-middle">
                             <button type="button" onClick={() => handleSort('jobNo')} className="inline-flex items-center gap-0.5 cursor-pointer hover:text-slate-800 max-w-full">
                               <span className="truncate">Job No.</span>
                               <ArrowUpDown size={9} className="shrink-0" />
                             </button>
                           </th>
-                          <th className="py-2 px-1.5 w-[12%] truncate">Panel Name</th>
-                          <th className="py-2 px-1.5 w-[11%]">
+                          <th className="py-2.5 px-2 w-[12%] whitespace-nowrap align-middle truncate">Panel Name</th>
+                          <th className="py-2.5 px-2 w-[11%] whitespace-nowrap align-middle">
                             <button type="button" onClick={() => handleSort('clientName')} className="inline-flex items-center gap-0.5 cursor-pointer hover:text-slate-800 max-w-full">
                               <span className="truncate">Customer</span>
                               <ArrowUpDown size={9} className="shrink-0" />
                             </button>
                           </th>
-                          <th className="py-2 px-1.5 w-[11%] truncate">Project</th>
-                          <th className="py-2 px-1.5 w-[11%] truncate">Assigned To</th>
-                          <th className="py-2 px-1.5 w-[9%] truncate">Planned Start</th>
-                          <th className="py-2 px-1.5 w-[9%] truncate">Planned End</th>
-                          <th className="py-2 px-1.5 w-[10%] truncate">Progress</th>
-                          <th className="py-2 px-1.5 w-[10%]">
+                          <th className="py-2.5 px-2 w-[11%] whitespace-nowrap align-middle truncate">Project</th>
+                          <th className="py-2.5 px-2 w-[11%] whitespace-nowrap align-middle truncate">Assigned To</th>
+                          <th className="py-2.5 px-2 w-[9%] whitespace-nowrap align-middle truncate">Planned Start</th>
+                          <th className="py-2.5 px-2 w-[9%] whitespace-nowrap align-middle truncate">Planned End</th>
+                          <th className="py-2.5 px-2 w-[10%] whitespace-nowrap align-middle truncate">Progress</th>
+                          <th className="py-2.5 px-2 w-[10%] whitespace-nowrap align-middle">
                             <button type="button" onClick={() => handleSort('jobStatus')} className="inline-flex items-center gap-0.5 cursor-pointer hover:text-slate-800 max-w-full">
                               <span className="truncate">Status</span>
                               <ArrowUpDown size={9} className="shrink-0" />
                             </button>
                           </th>
-                          <th className="py-2 px-1.5 w-[72px] text-right truncate">Actions</th>
+                          <th className="py-2.5 px-2 w-[84px] text-center whitespace-nowrap align-middle">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1325,28 +1325,28 @@ export default function DepartmentDashboard({ departmentKey }) {
 
                           return (
                             <tr key={job.id} className="hover:bg-slate-50/80 transition-colors">
-                              <td className="py-2 px-1.5 font-mono font-bold text-[#C8102E] truncate" title={cleanJobNo(job.jobNo) || '—'}>
+                              <td className="py-2.5 px-2 align-middle font-mono font-bold text-[#C8102E] whitespace-nowrap truncate" title={cleanJobNo(job.jobNo) || '—'}>
                                 {cleanJobNo(job.jobNo) || '—'}
                               </td>
-                              <td className="py-2 px-1.5 font-medium text-slate-800 truncate" title={job.panelName}>
+                              <td className="py-2.5 px-2 align-middle font-medium text-slate-800 truncate" title={job.panelName}>
                                 {job.panelName || '—'}
                               </td>
-                              <td className="py-2 px-1.5 text-slate-700 truncate" title={job.clientName}>
+                              <td className="py-2.5 px-2 align-middle text-slate-700 truncate" title={job.clientName}>
                                 {job.clientName || '—'}
                               </td>
-                              <td className="py-2 px-1.5 text-slate-600 truncate" title={job.projectName}>
+                              <td className="py-2.5 px-2 align-middle text-slate-600 truncate" title={job.projectName}>
                                 {job.projectName || '—'}
                               </td>
-                              <td className="py-2 px-1.5 text-slate-600 truncate" title={getDepartmentEngineerName(job, meta.key)}>
+                              <td className="py-2.5 px-2 align-middle text-slate-600 truncate" title={getDepartmentEngineerName(job, meta.key)}>
                                 {getDepartmentEngineerName(job, meta.key)}
                               </td>
-                              <td className="py-2 px-1.5 text-slate-600 truncate tabular-nums" title={formatDate(getJobStartDate(job, meta.key))}>
+                              <td className="py-2.5 px-2 align-middle text-slate-600 truncate tabular-nums" title={formatDate(getJobStartDate(job, meta.key))}>
                                 {formatDate(getJobStartDate(job, meta.key))}
                               </td>
-                              <td className="py-2 px-1.5 text-slate-600 truncate tabular-nums" title={formatDate(getJobTargetDate(job, meta.key))}>
+                              <td className="py-2.5 px-2 align-middle text-slate-600 truncate tabular-nums" title={formatDate(getJobTargetDate(job, meta.key))}>
                                 {formatDate(getJobTargetDate(job, meta.key))}
                               </td>
-                              <td className="py-2 px-1.5 whitespace-nowrap">
+                              <td className="py-2.5 px-2 align-middle whitespace-nowrap">
                                 <div className="flex items-center gap-1 min-w-0">
                                   <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden min-w-[24px]">
                                     <div
@@ -1359,7 +1359,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                                   </span>
                                 </div>
                               </td>
-                              <td className="py-2 px-1.5 min-w-0">
+                              <td className="py-2.5 px-2 align-middle min-w-0">
                                 <span className={`inline-block max-w-full truncate px-1.5 py-0.5 rounded-full text-[9.5px] font-bold border ${status.badge}`} title={status.label}>
                                   {status.label}
                                 </span>
@@ -1372,15 +1372,16 @@ export default function DepartmentDashboard({ departmentKey }) {
                                   </div>
                                 )}
                               </td>
-                              <td className="py-2 px-1.5 text-right whitespace-nowrap">
-                                <div className="inline-flex items-center justify-end gap-1">
+                              <td className="py-2.5 px-2 align-middle text-center whitespace-nowrap">
+                                <div className="inline-flex flex-nowrap items-center justify-center gap-1.5">
                                   <button
                                     type="button"
                                     onClick={() => navigate(jobDetailPath)}
                                     title="View Job Details"
-                                    className="w-6 h-6 rounded-md bg-red-50 hover:bg-[#C8102E] text-[#C8102E] hover:text-white border border-[#C8102E]/20 inline-flex items-center justify-center transition-colors cursor-pointer"
+                                    aria-label="View Job Details"
+                                    className="w-7 h-7 rounded-md bg-red-50 hover:bg-[#C8102E] text-[#C8102E] hover:text-white border border-[#C8102E]/20 hover:border-[#C8102E] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
                                   >
-                                    <Eye size={12} />
+                                    <Eye size={13} />
                                   </button>
                                   {isKeval && (
                                     <button
@@ -1388,9 +1389,10 @@ export default function DepartmentDashboard({ departmentKey }) {
                                       onClick={() => { setDeleteError(''); setDeleteTargetJob(job); }}
                                       disabled={deletingJobId === job.id}
                                       title="Delete Job"
-                                      className="w-6 h-6 rounded-md bg-slate-50 hover:bg-[#C8102E] text-slate-600 hover:text-white border border-slate-200 hover:border-[#C8102E] inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                                      aria-label="Delete Job"
+                                      className="w-7 h-7 rounded-md bg-slate-50 hover:bg-[#C8102E] text-slate-600 hover:text-white border border-slate-200 hover:border-[#C8102E] inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                                     >
-                                      <Trash2 size={12} />
+                                      <Trash2 size={13} />
                                     </button>
                                   )}
                                 </div>

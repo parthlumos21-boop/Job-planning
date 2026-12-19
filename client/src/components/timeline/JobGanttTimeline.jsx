@@ -479,7 +479,7 @@ export default function JobGanttTimeline({
             </div>
           </div>
         ) : (
-        <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-white">
+        <div className="px-4 py-3 border-b border-slate-200 border-l-4 border-l-[#C8102E] flex flex-wrap items-center justify-between gap-3 bg-white">
           <div className="flex items-center gap-2 min-w-0">
             <Calendar size={16} className="text-[#C8102E] shrink-0" />
             <h3 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
@@ -691,16 +691,21 @@ export default function JobGanttTimeline({
               <div className="hidden md:block w-full">
               {/* Clean 4-Column Header */}
               <div className="flex items-stretch border-b border-slate-200 bg-slate-50/90 text-[11px] font-bold text-slate-700">
-                <div className="w-[165px] shrink-0 border-r border-slate-200 px-3 py-2.5 flex items-center">
+                <div className="w-[228px] shrink-0 border-r border-slate-200 px-3 py-2.5 flex items-center">
                   Department / Activity
                 </div>
 
                 {/* Date Ticks Axis */}
                 <div className="flex-1 min-w-0 relative px-3 py-1.5">
-                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-700 mb-0.5">
-                    <span>{range.headerLabel}</span>
+                  <div className="relative h-4 mb-0.5 text-[10px] font-bold text-slate-700">
+                    <span className="absolute left-0 top-0">{range.headerLabel}</span>
                     {todayLeftPct >= 0 && todayLeftPct <= 100 && (
-                      <span className="text-[#C8102E]">Today</span>
+                      <span
+                        className="absolute top-0 -translate-x-1/2 text-[#C8102E] whitespace-nowrap"
+                        style={{ left: `${todayLeftPct}%` }}
+                      >
+                        Today
+                      </span>
                     )}
                   </div>
                   <div className="relative h-4 mx-2">
@@ -718,7 +723,7 @@ export default function JobGanttTimeline({
                   </div>
                 </div>
 
-                <div className="w-[88px] shrink-0 border-l border-slate-200 px-2 py-2.5 flex items-center justify-center">
+                <div className="w-[114px] shrink-0 border-l border-slate-200 px-2 py-2.5 flex items-center justify-center whitespace-nowrap">
                   Status
                 </div>
                 <div className="w-[155px] shrink-0 border-l border-slate-200 px-2.5 py-2.5 flex items-center">
@@ -764,7 +769,7 @@ export default function JobGanttTimeline({
                       className="flex items-stretch hover:bg-slate-50/70 transition-colors cursor-pointer group relative"
                     >
                       {/* Col 1: Department / Activity */}
-                      <div className="w-[165px] shrink-0 border-r border-slate-200 px-3 py-2.5 flex flex-col justify-center min-w-0">
+                      <div className={`w-[228px] shrink-0 border-r border-slate-200 px-3 flex flex-col justify-center min-w-0 ${embedded ? 'py-1.5' : 'py-2.5'}`}>
                         {hasMultipleProjects && (s.project_name || s.projectName || s.job_no || s.jobNo) && (
                           <div className="text-[10px] font-semibold text-slate-500 truncate mb-0.5">
                             <span className="font-mono font-bold text-[#C8102E]">#{s.job_no || s.jobNo || '—'}</span>
@@ -795,7 +800,7 @@ export default function JobGanttTimeline({
                           )}
                         </div>
 
-                        <div className="text-[10px] text-slate-500 mt-1 truncate tabular-nums">
+                        <div className="text-[10px] text-slate-500 mt-1 whitespace-nowrap tabular-nums">
                           {s.planned_start_date || s.actual_start_date
                             ? `Start: ${formatDateDMY(s.actual_start_date || s.planned_start_date)} `
                             : ''}
@@ -804,7 +809,7 @@ export default function JobGanttTimeline({
                       </div>
 
                       {/* Col 2: Date Grid & Clean Rounded Pill Bars + Hover Card */}
-                      <div className="flex-1 min-w-0 relative flex items-center px-3 py-2.5">
+                      <div className={`flex-1 min-w-0 relative flex items-center px-3 ${embedded ? 'py-1.5' : 'py-2.5'}`}>
                         {/* Vertical Date Gridlines */}
                         {range.ticks.map((t, idx) => (
                           <div
@@ -838,10 +843,10 @@ export default function JobGanttTimeline({
                         {/* Hover Card Popover (flips above on bottom rows to avoid clipping) */}
                         {isHovered && (
                           <div
-                            className={`absolute z-30 w-64 rounded-xl border border-slate-200 bg-white shadow-lg p-3 text-[11px] pointer-events-none ${
+                            className={`absolute z-30 w-72 rounded-xl border border-slate-200 bg-white shadow-lg p-3 text-[11px] pointer-events-none ${
                               rowIdx >= Math.max(1, displayRows.length - 2) ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
                             }`}
-                            style={{ left: `${Math.min(58, Math.max(2, plannedLeft))}%` }}
+                            style={{ left: `${Math.min(54, Math.max(2, plannedLeft))}%` }}
                           >
                             <div className="flex items-center gap-1.5 font-bold text-slate-900 mb-1.5">
                               <span className={`w-2 h-2 rounded-full ${style.dot}`} />
@@ -850,17 +855,17 @@ export default function JobGanttTimeline({
                             <div className="space-y-1 text-slate-600">
                               <div className="flex items-center gap-1.5">
                                 <Clock size={11} className="text-slate-400 shrink-0" />
-                                <span className="w-20 text-slate-500">Start Date</span>
-                                <span className="font-semibold text-slate-900">: {formatDateDMY(s.actual_start_date || s.planned_start_date, '—')}</span>
+                                <span className="w-[92px] shrink-0 whitespace-nowrap text-slate-500">Start Date</span>
+                                <span className="font-semibold text-slate-900 whitespace-nowrap">: {formatDateDMY(s.actual_start_date || s.planned_start_date, '—')}</span>
                               </div>
                               <div className="flex items-center gap-1.5">
                                 <Clock size={11} className="text-slate-400 shrink-0" />
-                                <span className="w-20 text-slate-500">End Date</span>
-                                <span className="font-semibold text-slate-900">: {formatDateDMY(s.original_target_date, '—')}</span>
+                                <span className="w-[92px] shrink-0 whitespace-nowrap text-slate-500">End Date</span>
+                                <span className="font-semibold text-slate-900 whitespace-nowrap">: {formatDateDMY(s.original_target_date, '—')}</span>
                               </div>
                               <div className="flex items-center gap-1.5">
                                 <User size={11} className="text-slate-400 shrink-0" />
-                                <span className="w-20 text-slate-500">Current Owner</span>
+                                <span className="w-[92px] shrink-0 whitespace-nowrap text-slate-500">Current Owner</span>
                                 <span className="font-bold text-slate-900 truncate">: {workingEngg}</span>
                               </div>
                               {(reasonLabel || explanationText) && (
@@ -868,14 +873,14 @@ export default function JobGanttTimeline({
                                   {reasonLabel && (
                                     <div className="flex items-start gap-1.5">
                                       <AlertTriangle size={11} className="text-[#C8102E] mt-0.5 shrink-0" />
-                                      <span className="w-20 text-slate-500 shrink-0">Reason</span>
+                                      <span className="w-[92px] shrink-0 whitespace-nowrap text-slate-500">Reason</span>
                                       <span className="font-semibold text-slate-800">: {reasonLabel}</span>
                                     </div>
                                   )}
                                   {explanationText && (
                                     <div className="flex items-start gap-1.5">
                                       <span className="w-[11px] shrink-0" />
-                                      <span className="w-20 text-slate-500 shrink-0">Explanation</span>
+                                      <span className="w-[92px] shrink-0 whitespace-nowrap text-slate-500">Explanation</span>
                                       <span className="text-slate-700 break-words">: {explanationText}</span>
                                     </div>
                                   )}
@@ -887,14 +892,14 @@ export default function JobGanttTimeline({
                       </div>
 
                       {/* Col 3: Status Pill */}
-                      <div className="w-[88px] shrink-0 border-l border-slate-200 px-1.5 py-2.5 flex items-center justify-center">
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${style.badge}`}>
+                      <div className={`w-[114px] shrink-0 border-l border-slate-200 px-2 flex items-center justify-center ${embedded ? 'py-1.5' : 'py-2.5'}`}>
+                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap shrink-0 ${style.badge}`}>
                           {style.bucket === 'overdue' ? (
-                            <AlertTriangle size={10} />
+                            <AlertTriangle size={10} className="shrink-0" />
                           ) : style.bucket === 'on_time' ? (
-                            <CheckCircle2 size={10} />
+                            <CheckCircle2 size={10} className="shrink-0" />
                           ) : (
-                            <Clock size={10} />
+                            <Clock size={10} className="shrink-0" />
                           )}
                           <span>{style.pillLabel}</span>
                         </span>

@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { X, Clock, ArrowRightLeft, AlertTriangle, CheckCircle2, FileText } from 'lucide-react';
+import { X, ArrowLeft, Clock, ArrowRightLeft, AlertTriangle, CheckCircle2, FileText } from 'lucide-react';
 import api from '../../services/api';
 import { formatDateDMY } from '../../utils/dateFormat';
 
@@ -20,6 +20,14 @@ function diffCalendarDays(startStr, endStr) {
   const e = new Date(`${String(endStr).slice(0, 10)}T00:00:00Z`).getTime();
   if (Number.isNaN(s) || Number.isNaN(e)) return null;
   return Math.max(0, Math.round((e - s) / 86400000));
+}
+
+function isFilled(val) {
+  if (val === null || val === undefined) return false;
+  const s = String(val).trim();
+  if (!s) return false;
+  const low = s.toLowerCase();
+  return low !== 'unassigned' && low !== '—' && low !== '-' && low !== 'n/a' && low !== 'na' && low !== 'null';
 }
 
 export default function TimelineDepartmentDetailPanel({
@@ -92,14 +100,44 @@ export default function TimelineDepartmentDetailPanel({
   const plannedDays = diffCalendarDays(origStart, origEnd);
   const actualDays = diffCalendarDays(actStart || origStart, actComp);
   const delayDays = Number(schedule.overdue_days ?? schedule.overdueDays ?? 0);
-  const respEngg = schedule.responsible_engineer || schedule.responsibleEngineer || 'Unassigned';
-  const workingEngg = schedule.current_working_engineer || schedule.currentWorkingEngineer || respEngg;
+  const latestHo = deptHandovers[0] || null;
+  const hoRespEngg = latestHo?.responsibleEngineer || latestHo?.responsible_engineer || latestHo?.acceptedBy || latestHo?.accepted_by || '';
+  const hoWorkingEngg = latestHo?.handedOverBy || latestHo?.handed_over_by || '';
+  const rawRespEngg = schedule.responsible_engineer || schedule.responsibleEngineer || hoRespEngg || '';
+  const rawWorkingEngg = schedule.current_working_engineer || schedule.currentWorkingEngineer || hoWorkingEngg || rawRespEngg;
+  const respEngg = isFilled(rawRespEngg) ? String(rawRespEngg).trim() : '';
+  const workingEngg = isFilled(rawWorkingEngg) ? String(rawWorkingEngg).trim() : '';
   const resolvedJobNo = jobNo || schedule.job_no || schedule.jobNo || '';
-  const resolvedAssignedUser = assignedUser || schedule.assigned_user || schedule.assignedUser || '';
-  const overdueAssignee = workingEngg !== 'Unassigned' ? workingEngg : (respEngg !== 'Unassigned' ? respEngg : resolvedAssignedUser);
-  const pct = Math.min(100, Math.max(0, Math.round(Number(schedule.progress_percentage ?? schedule.progressPercentage ?? (actComp ? 100 : 0)))));
+  const rawAssignedUser = assignedUser || schedule.assigned_user || schedule.assignedUser || '';
+  const resolvedAssignedUser = isFilled(rawAssignedUser) ? String(rawAssignedUser).trim() : '';
+  const overdueAssignee = workingEngg || respEngg || resolvedAssignedUser || 'Unassigned';
+  const rawPct = schedule.progress_percentage ?? schedule.progressPercentage ?? (actComp ? 100 : null);
+  const pct = rawPct !== null && rawPct !== undefined && !Number.isNaN(Number(rawPct))
+    ? Math.min(100, Math.max(0, Math.round(Number(rawPct))))
+    : null;
   const statusStr = schedule.overdue_status || schedule.overdueStatus || 'Pending Deadline';
   const isOverdue = statusStr === 'Overdue' || delayDays > 0;
+
+  const deptInfoFields = [
+    { label: 'Department', value: deptLabel, cls: 'font-bold text-slate-900' },
+    isFilled(resolvedJobNo) ? { label: 'Job Number', value: resolvedJobNo, cls: 'font-mono font-bold text-[#C8102E]' } : null,
+    isFilled(statusStr) ? { label: 'Current Status', value: statusStr, cls: isOverdue ? 'font-bold text-[#C8102E]' : 'font-semibold text-slate-800' } : null,
+    pct !== null ? { label: 'Progress', value: `${pct}%`, cls: 'font-bold text-slate-900 tabular-nums' } : null,
+    respEngg ? { label: 'Responsible Engineer', value: respEngg, cls: 'font-semibold text-slate-800' } : null,
+    workingEngg ? { label: 'Current Working Engineer', value: workingEngg, cls: 'font-bold text-blue-700' } : null,
+    resolvedAssignedUser ? { label: 'Assigned User', value: resolvedAssignedUser, cls: 'font-semibold text-slate-800' } : null,
+  ].filter(Boolean);
+
+  const timelineInfoFields = [
+    origStart ? { label: 'Original Start', value: formatDateDMY(origStart), cls: 'font-semibold text-slate-800 tabular-nums' } : null,
+    origEnd ? { label: 'Original End', value: formatDateDMY(origEnd), cls: 'font-semibold text-slate-800 tabular-nums' } : null,
+    actStart ? { label: 'Actual Start', value: formatDateDMY(actStart), cls: 'font-semibold text-slate-800 tabular-nums' } : null,
+    revEnd ? { label: 'Revised End', value: formatDateDMY(revEnd), cls: 'font-semibold text-slate-800 tabular-nums' } : null,
+    actComp ? { label: 'Actual Completion', value: formatDateDMY(actComp), cls: 'font-semibold text-emerald-700 tabular-nums' } : null,
+    plannedDays !== null ? { label: 'Planned Days', value: `${plannedDays}d`, cls: 'font-semibold text-slate-800 tabular-nums' } : null,
+    actualDays !== null ? { label: 'Working Days', value: `${actualDays}d`, cls: 'font-semibold text-slate-800 tabular-nums' } : null,
+    delayDays > 0 ? { label: 'Delay Days', value: `${delayDays}d`, cls: 'font-bold text-[#C8102E] tabular-nums' } : null,
+  ].filter(Boolean);
 
   const reasonOptions = delayReasons.length > 0
     ? delayReasons.map((r) => ({ id: r.id, code: r.code, label: r.label || r.name }))
@@ -129,7 +167,7 @@ export default function TimelineDepartmentDetailPanel({
         delay_days: delayDays,
         remarks: remarks.trim(),
         revised_end_date: revisedEndDate || null,
-        responsible_person: workingEngg,
+        responsible_person: workingEngg || respEngg || resolvedAssignedUser || 'Unassigned',
       });
       setSubmitMsg('Overdue details saved to PostgreSQL.');
       onDelaySubmitted?.();
@@ -142,7 +180,7 @@ export default function TimelineDepartmentDetailPanel({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex justify-end bg-slate-900/40"
+      className="fixed inset-0 z-[70] flex justify-end bg-slate-900/40 backdrop-blur-[1px]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -150,63 +188,88 @@ export default function TimelineDepartmentDetailPanel({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden"
+        className="w-full max-w-md bg-white h-[100dvh] shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden"
       >
-        {/* Header */}
-        <div className="bg-[#C8102E] px-4 py-3 flex items-center justify-between gap-2 shrink-0">
-          <div className="min-w-0">
-            <h3 className="text-sm font-bold text-white truncate">
-              {deptLabel} — Department Details
-            </h3>
-            <p className="text-[11px] text-white/85 truncate">
-              Job #{resolvedJobNo || '—'} · {statusStr}
-            </p>
+        {/* Header with Top-Left Back Icon */}
+        <div className="bg-[#C8102E] px-3.5 py-3 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-white/90 hover:text-white hover:bg-white/15 cursor-pointer shrink-0 transition-colors"
+              aria-label="Back to timeline"
+              title="Back"
+            >
+              <ArrowLeft size={16} />
+            </button>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-white truncate">
+                {deptLabel} — Department Details
+              </h3>
+              <p className="text-[11px] text-white/85 truncate">
+                {isFilled(resolvedJobNo) ? `Job #${resolvedJobNo} · ` : ''}{statusStr}
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-md text-white/85 hover:text-white hover:bg-white/15 cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg text-white/85 hover:text-white hover:bg-white/15 cursor-pointer shrink-0 transition-colors"
             aria-label="Close panel"
+            title="Close"
           >
             <X size={16} />
           </button>
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
-          {/* 1. Department Information */}
-          <section className="rounded-xl border border-slate-200 p-3.5 space-y-2">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3.5 text-xs">
+          {/* 1. Department Information (Dynamic — Only Filled Values) */}
+          <section className="rounded-xl border border-slate-200 p-3 space-y-2.5">
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Department Information
             </h4>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div><span className="text-slate-400 block text-[10.5px]">Department</span><span className="font-bold text-slate-900">{deptLabel}</span></div>
-              <div><span className="text-slate-400 block text-[10.5px]">Job Number</span><span className="font-mono font-bold text-[#C8102E]">{resolvedJobNo || '—'}</span></div>
-              <div><span className="text-slate-400 block text-[10.5px]">Current Status</span><span className="font-semibold text-slate-800">{statusStr}</span></div>
-              <div><span className="text-slate-400 block text-[10.5px]">Progress</span><span className="font-bold text-slate-900 tabular-nums">{pct}%</span></div>
-              <div><span className="text-slate-400 block text-[10.5px]">Responsible Engineer</span><span className="font-semibold text-slate-800">{respEngg}</span></div>
-              <div><span className="text-slate-400 block text-[10.5px]">Current Working Engineer</span><span className="font-bold text-blue-700">{workingEngg}</span></div>
-              <div className="col-span-2"><span className="text-slate-400 block text-[10.5px]">Assigned User</span><span className="font-semibold text-slate-800">{resolvedAssignedUser || '—'}</span></div>
+            <div className="grid grid-cols-2 gap-2">
+              {deptInfoFields.map((field) => (
+                <div
+                  key={field.label}
+                  className="bg-slate-50/80 rounded-lg px-2.5 py-2 border border-slate-100 min-w-0"
+                >
+                  <span className="text-slate-400 block text-[10px] font-medium leading-tight">
+                    {field.label}
+                  </span>
+                  <span className={`block mt-0.5 truncate text-xs ${field.cls}`} title={String(field.value)}>
+                    {field.value}
+                  </span>
+                </div>
+              ))}
             </div>
           </section>
 
-          {/* 2. Timeline Information */}
-          <section className="rounded-xl border border-slate-200 p-3.5 space-y-2">
-            <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <Clock size={12} className="text-[#C8102E]" />
-              <span>Timeline Information</span>
-            </h4>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div><span className="text-slate-400 block text-[10px]">Original Start</span><span className="font-semibold text-slate-800 tabular-nums">{formatDateDMY(origStart, '—')}</span></div>
-              <div><span className="text-slate-400 block text-[10px]">Original End</span><span className="font-semibold text-slate-800 tabular-nums">{formatDateDMY(origEnd, '—')}</span></div>
-              <div><span className="text-slate-400 block text-[10px]">Actual Start</span><span className="font-semibold text-slate-800 tabular-nums">{formatDateDMY(actStart, '—')}</span></div>
-              <div><span className="text-slate-400 block text-[10px]">Revised End</span><span className="font-semibold text-slate-800 tabular-nums">{formatDateDMY(revEnd, '—')}</span></div>
-              <div><span className="text-slate-400 block text-[10px]">Actual Completion</span><span className="font-semibold text-emerald-700 tabular-nums">{formatDateDMY(actComp, '—')}</span></div>
-              <div><span className="text-slate-400 block text-[10px]">Planned Days</span><span className="font-semibold text-slate-800 tabular-nums">{plannedDays !== null ? `${plannedDays}d` : '—'}</span></div>
-              <div><span className="text-slate-400 block text-[10px]">Working Days</span><span className="font-semibold text-slate-800 tabular-nums">{actualDays !== null ? `${actualDays}d` : '—'}</span></div>
-              <div><span className="text-slate-400 block text-[10px]">Delay Days</span><span className={`font-bold tabular-nums ${delayDays > 0 ? 'text-[#C8102E]' : 'text-slate-700'}`}>{delayDays > 0 ? `${delayDays}d` : '0d'}</span></div>
-            </div>
-          </section>
+          {/* 2. Timeline Information (Dynamic — Only Filled Dates/Durations) */}
+          {timelineInfoFields.length > 0 && (
+            <section className="rounded-xl border border-slate-200 p-3 space-y-2.5">
+              <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <Clock size={12} className="text-[#C8102E]" />
+                <span>Timeline Information</span>
+              </h4>
+              <div className="grid grid-cols-2 gap-2">
+                {timelineInfoFields.map((field) => (
+                  <div
+                    key={field.label}
+                    className="bg-slate-50/80 rounded-lg px-2.5 py-2 border border-slate-100 min-w-0"
+                  >
+                    <span className="text-slate-400 block text-[10px] font-medium leading-tight">
+                      {field.label}
+                    </span>
+                    <span className={`block mt-0.5 truncate text-xs ${field.cls}`}>
+                      {field.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* 3. Work Information */}
           <section className="rounded-xl border border-slate-200 p-3.5 space-y-2">

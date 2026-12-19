@@ -469,6 +469,27 @@ async def get_job_timeline(
     for rv in revisions:
         rev_by_dept.setdefault((rv.department or "").lower(), []).append(rv)
 
+    # Resolve real filled engineer / owner metadata from the Job record
+    job_resp_engg = (getattr(job, "responsible_engg_name", None) or "").strip() or None
+    job_assigned_user = (
+        (getattr(job, "planning_owner_name", None) or "").strip()
+        or (getattr(job, "created_by", None) or "").strip()
+        or None
+    )
+    job_progress = getattr(job, "progress_percentage", None)
+    engineers_map = getattr(job, "engineers", None) if isinstance(getattr(job, "engineers", None), dict) else {}
+
+    def _dept_engineer(dept_name: str | None) -> str | None:
+        dk = (dept_name or "").strip().lower()
+        val = engineers_map.get(dk)
+        if isinstance(val, list):
+            joined = ", ".join(str(x).strip() for x in val if str(x or "").strip())
+            if joined:
+                return joined
+        elif isinstance(val, str) and val.strip():
+            return val.strip()
+        return job_resp_engg
+
     output_schedules = []
     today = date.today()
 
@@ -490,6 +511,11 @@ async def get_job_timeline(
         dept_delays = delay_by_dept.get((s.department or "").lower(), [])
         dept_revs = rev_by_dept.get((s.department or "").lower(), [])
         latest_delay = dept_delays[0] if dept_delays else None
+        resolved_dept_engg = _dept_engineer(s.department)
+        resolved_progress = (
+            100 if is_completed
+            else (round(float(job_progress)) if job_progress is not None and float(job_progress) > 0 else None)
+        )
 
         output_schedules.append({
             "id": s.id,
@@ -517,15 +543,22 @@ async def get_job_timeline(
             "revisions_count": len(dept_revs),
             "status": s.status,
             "completion_status": s.completion_status or overdue_metrics["status"],
+            "responsible_engineer": resolved_dept_engg,
+            "current_working_engineer": resolved_dept_engg,
+            "assigned_user": job_assigned_user,
+            "progress_percentage": resolved_progress,
             "pending_request": ext_map.get(s.department) if ext_map.get(s.department) and ext_map[s.department].status == "Pending" else None
         })
 
     return {
         "job_id": job_id,
         "job_no": job.job_no,
+        "project_name": job.project_name,
         "client_name": job.client_name,
         "panel_name": job.panel_name,
         "delivery_date": job.delivery_date,
+        "responsible_engineer": job_resp_engg,
+        "assigned_user": job_assigned_user,
         "schedules": output_schedules
     }
 

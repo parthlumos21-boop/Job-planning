@@ -58,6 +58,7 @@ export default function Dashboard() {
   const [overdueItems, setOverdueItems] = useState([]);
   const [activities, setActivities] = useState([]);
   const [departments, setDepartments] = useState([]);
+  const [overviewViewMode, setOverviewViewMode] = useState('table');
   const [exporting, setExporting] = useState(false);
   const [activeHandoverJob, setActiveHandoverJob] = useState(null);
   const [handoverTab, setHandoverTab] = useState('pending');
@@ -374,17 +375,18 @@ export default function Dashboard() {
           {/* Row 4 Left: Admin Control Center (All Dept Overview 7/12 + Donut 5/12) or Non-Admin (Overdue Monitoring + Project Tree) */}
           {isAdmin ? (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-              <div className="lg:col-span-7 min-w-0">
+              <div className={`${overviewViewMode === 'timeline' ? 'lg:col-span-12' : 'lg:col-span-7'} min-w-0`}>
                 <AllDepartmentJobPlanningOverview
                   jobs={uniqueJobs}
                   overdueItems={overdueOnly}
                   departments={departments}
+                  onViewModeChange={setOverviewViewMode}
                   onSelectDepartment={(deptKey) =>
                     navigate(`/admin/dashboard?department=${encodeURIComponent(deptKey)}`)
                   }
                 />
               </div>
-              <div className="lg:col-span-5 min-w-0">
+              <div className={`${overviewViewMode === 'timeline' ? 'lg:col-span-12' : 'lg:col-span-5'} min-w-0`}>
                 <DepartmentOverviewDonut
                   jobs={uniqueJobs}
                   onViewAll={() => navigate('/admin/project-job-status')}

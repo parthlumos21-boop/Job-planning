@@ -498,25 +498,39 @@ export default function SearchJobsSection({
                       )}
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
-                      <div className="inline-flex items-center gap-1.5 shrink-0">
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-1.5">
+                      <div className="inline-flex flex-nowrap items-center gap-1.5 shrink-0">
+                        {canApprove && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleApproveHandover(e, job)}
+                            disabled={approvingJobId === (job.id ?? job.externalId)}
+                            className="w-7 h-7 rounded-md bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 hover:border-emerald-600 inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                            title="Approve / Accept Handover"
+                            aria-label="Approve / Accept Handover"
+                          >
+                            <CheckCircle2 size={13} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => openJob(e, job)}
-                          className="px-2.5 py-1 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                          className="w-7 h-7 rounded-md bg-red-50 hover:bg-[#C8102E] text-[#C8102E] hover:text-white border border-[#C8102E]/20 hover:border-[#C8102E] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                          title="View Job Details"
+                          aria-label="View Job Details"
                         >
-                          <Eye size={11} />
-                          <span>View</span>
+                          <Eye size={13} />
                         </button>
                         {canDeleteJobs && (
                           <button
                             type="button"
                             onClick={(e) => handleDeleteJob(e, job)}
                             disabled={deletingJobId === job.id}
-                            className="p-1.5 rounded-md bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 transition-all cursor-pointer disabled:opacity-50"
+                            className="w-7 h-7 rounded-md bg-slate-50 hover:bg-[#C8102E] text-slate-600 hover:text-white border border-slate-200 hover:border-[#C8102E] inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                             title="Delete Job"
+                            aria-label="Delete Job"
                           >
-                            <Trash2 size={12} />
+                            <Trash2 size={13} />
                           </button>
                         )}
                       </div>
@@ -527,24 +541,24 @@ export default function SearchJobsSection({
             </div>
 
             {/* Desktop Table View (lg+) */}
-            <div className="hidden lg:block overflow-x-hidden">
-              <table className="w-full table-fixed text-left border-collapse text-xs">
+            <div className="hidden lg:block overflow-x-auto">
+              <table className={`w-full table-fixed text-left border-collapse text-xs ${showDesignClientCols ? 'min-w-[920px]' : 'min-w-[760px]'}`}>
                 <thead>
                   <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-normal text-[9.5px] leading-tight">
-                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[8%]' : 'w-[10%]'}`}>Job No</th>
-                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[10%]' : 'w-[14%]'}`}>Project Name</th>
-                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[10%]' : 'w-[14%]'}`}>Customer</th>
-                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[10%]' : 'w-[15%]'}`}>Panel Name</th>
-                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[9%]' : 'w-[12%]'}`}>Engineer</th>
-                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[5%]' : 'w-[7%]'}`}>Delay</th>
+                    <th className={`py-2.5 px-2 whitespace-nowrap align-middle ${showDesignClientCols ? 'w-[9%] min-w-[82px]' : 'w-[11%] min-w-[86px]'}`}>Job No</th>
+                    <th className={`py-2.5 px-2 whitespace-nowrap align-middle ${showDesignClientCols ? 'w-[12%]' : 'w-[16%]'}`}>Project Name</th>
+                    <th className={`py-2.5 px-2 whitespace-nowrap align-middle ${showDesignClientCols ? 'w-[12%]' : 'w-[16%]'}`}>Customer</th>
+                    <th className={`py-2.5 px-2 whitespace-nowrap align-middle ${showDesignClientCols ? 'w-[12%]' : 'w-[16%]'}`}>Panel Name</th>
+                    <th className={`py-2.5 px-2 whitespace-nowrap align-middle ${showDesignClientCols ? 'w-[10%]' : 'w-[12%]'}`}>Engineer</th>
+                    <th className={`py-2.5 px-2 whitespace-nowrap text-center align-middle ${showDesignClientCols ? 'w-[6%] min-w-[56px]' : 'w-[7%] min-w-[56px]'}`}>Delay</th>
                     {showDesignClientCols && (
                       <>
-                        <th className="py-2 px-1.5 w-[10%]">Electrical Design</th>
-                        <th className="py-2 px-1.5 w-[10%]">Client Status</th>
+                        <th className="py-2.5 px-2 whitespace-nowrap align-middle w-[9%]">Electrical Design</th>
+                        <th className="py-2.5 px-2 whitespace-nowrap text-center align-middle w-[9%]">Client Status</th>
                       </>
                     )}
-                    <th className={`py-2 px-1.5 ${showDesignClientCols ? 'w-[12%]' : 'w-[15%]'}`}>Handover Status</th>
-                    <th className={`py-2 px-1.5 text-center ${showDesignClientCols ? 'w-[16%]' : 'w-[13%]'}`}>Action</th>
+                    <th className={`py-2.5 px-2 whitespace-nowrap align-middle ${showDesignClientCols ? 'w-[12%]' : 'w-[13%]'}`}>Handover Status</th>
+                    <th className={`py-2.5 px-2 whitespace-nowrap text-center align-middle ${showDesignClientCols ? 'w-[9%] min-w-[88px]' : 'w-[9%] min-w-[88px]'}`}>Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -559,19 +573,19 @@ export default function SearchJobsSection({
                         onClick={(e) => openJob(e, job)}
                         className="hover:bg-red-50/40 transition-colors cursor-pointer"
                       >
-                        <td className="py-2.5 px-1.5 font-black text-[#C8102E] hover:text-[#9E0B22] text-xs truncate overflow-hidden" title={cleanJobNo(job.jobNo)}>
+                        <td className="py-2.5 px-2 align-middle font-black text-[#C8102E] hover:text-[#9E0B22] text-xs whitespace-nowrap truncate overflow-hidden" title={cleanJobNo(job.jobNo)}>
                           {cleanJobNo(job.jobNo)}
                         </td>
-                        <td className="py-2.5 px-1.5 text-slate-700 truncate overflow-hidden" title={job.projectName}>
+                        <td className="py-2.5 px-2 align-middle text-slate-700 truncate overflow-hidden" title={job.projectName}>
                           {job.projectName || '—'}
                         </td>
-                        <td className="py-2.5 px-1.5 font-bold text-slate-900 truncate overflow-hidden" title={job.clientName}>
+                        <td className="py-2.5 px-2 align-middle font-bold text-slate-900 truncate overflow-hidden" title={job.clientName}>
                           {job.clientName || 'General Client'}
                         </td>
-                        <td className="py-2.5 px-1.5 font-semibold text-slate-800 truncate overflow-hidden" title={job.panelName}>
+                        <td className="py-2.5 px-2 align-middle font-semibold text-slate-800 truncate overflow-hidden" title={job.panelName}>
                           {job.panelName || 'Standard Panel'}
                         </td>
-                        <td className="py-2.5 px-1.5 text-slate-700 font-medium truncate overflow-hidden" title={job.createdBy || job.creator || job.responsibleEnggName || 'Not Assigned'}>
+                        <td className="py-2.5 px-2 align-middle text-slate-700 font-medium truncate overflow-hidden" title={job.createdBy || job.creator || job.responsibleEnggName || 'Not Assigned'}>
                           {job.createdBy || job.creator || job.responsibleEnggName ? (
                             <span className="inline-flex items-center gap-1 max-w-full">
                               <span className="w-1.5 h-1.5 rounded-full bg-[#C8102E] shrink-0"></span>
@@ -588,7 +602,7 @@ export default function SearchJobsSection({
                               </span>
                             )}
                         </td>
-                        <td className="py-2.5 px-1.5 whitespace-nowrap tabular-nums" title={delayReason || undefined}>
+                        <td className="py-2.5 px-2 align-middle text-center whitespace-nowrap tabular-nums" title={delayReason || undefined}>
                           {delayDays > 0 ? (
                             <span className="font-bold text-[#C8102E]">{delayDays}d</span>
                           ) : (
@@ -597,7 +611,7 @@ export default function SearchJobsSection({
                         </td>
                         {showDesignClientCols && (
                           <>
-                            <td className="py-2.5 px-1.5 text-slate-700 font-medium truncate overflow-hidden" title={designEnggName || designApprovedBy || '—'}>
+                            <td className="py-2.5 px-2 align-middle text-slate-700 font-medium truncate overflow-hidden" title={designEnggName || designApprovedBy || '—'}>
                               {designEnggName || designApprovedBy ? (
                                 <span className="block font-semibold text-slate-800 truncate">
                                   {designEnggName || designApprovedBy}
@@ -606,7 +620,7 @@ export default function SearchJobsSection({
                                 <span className="text-slate-400">—</span>
                               )}
                             </td>
-                            <td className="py-2.5 px-1.5 overflow-hidden">
+                            <td className="py-2.5 px-2 align-middle text-center overflow-hidden">
                               {handoverStatusActorLabel ? (
                                 <span className="inline-block max-w-full truncate px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200" title={handoverStatusActorLabel}>
                                   {handoverStatusActorLabel}
@@ -617,7 +631,7 @@ export default function SearchJobsSection({
                             </td>
                           </>
                         )}
-                        <td className="py-2.5 px-1.5 overflow-hidden">
+                        <td className="py-2.5 px-2 align-middle overflow-hidden">
                           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black max-w-full truncate ${statusPill.cls}`}>
                             <StatusIcon size={11} className="shrink-0" />
                             <span className="truncate">{statusPill.label}</span>
@@ -633,36 +647,37 @@ export default function SearchJobsSection({
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-1.5 text-center relative z-10 align-middle">
-                          <div className="inline-flex flex-wrap items-center justify-center gap-1 max-w-full">
+                        <td className="py-2.5 px-2 text-center relative z-10 align-middle whitespace-nowrap">
+                          <div className="inline-flex flex-nowrap items-center justify-center gap-1.5">
                             {canApprove && (
                               <button
                                 type="button"
                                 onClick={(e) => handleApproveHandover(e, job)}
                                 disabled={approvingJobId === (job.id ?? job.externalId)}
-                                className="px-1.5 py-1 rounded-[7px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition-all text-[10.5px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                className="w-7 h-7 rounded-md bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 hover:border-emerald-600 inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                                 title="Approve / Accept Handover"
+                                aria-label="Approve / Accept Handover"
                               >
-                                <CheckCircle2 size={10} />
-                                <span>Approve</span>
+                                <CheckCircle2 size={13} />
                               </button>
                             )}
                             <button
                               type="button"
                               onClick={(e) => openJob(e, job)}
-                              className="px-2 py-1 rounded-[7px] bg-[#C8102E] hover:bg-[#9E0B22] text-white font-bold transition-all text-[11px] shadow-2xs hover:shadow-xs inline-flex items-center gap-1 cursor-pointer"
-                              title="View Full Job Detail"
+                              className="w-7 h-7 rounded-md bg-red-50 hover:bg-[#C8102E] text-[#C8102E] hover:text-white border border-[#C8102E]/20 hover:border-[#C8102E] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                              title="View Job Details"
+                              aria-label="View Job Details"
                             >
-                              <Eye size={11} />
-                              <span>View</span>
+                              <Eye size={13} />
                             </button>
                             {canDeleteJobs && (
                               <button
                                 type="button"
                                 onClick={(e) => handleDeleteJob(e, job)}
                                 disabled={deletingJobId === job.id}
-                                className="p-1.5 rounded-[7px] bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 transition-all cursor-pointer disabled:opacity-50"
+                                className="w-7 h-7 rounded-md bg-slate-50 hover:bg-[#C8102E] text-slate-600 hover:text-white border border-slate-200 hover:border-[#C8102E] inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                                 title="Delete Job"
+                                aria-label="Delete Job"
                               >
                                 <Trash2 size={13} />
                               </button>
