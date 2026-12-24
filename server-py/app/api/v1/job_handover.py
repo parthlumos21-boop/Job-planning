@@ -148,6 +148,13 @@ async def submit_job_handover(
     checklist_data["submitted_at"] = datetime.now(timezone.utc).isoformat()
     target_dept_key = target_dept.lower()
     checklist_data["target_department"] = target_dept_key
+    if body.get("handedOverRows"):
+        checklist_data["handed_over_rows"] = body.get("handedOverRows")
+    if body.get("selectedJobNos"):
+        checklist_data["selected_job_nos"] = body.get("selectedJobNos")
+    deliverables_list = body.get("deliverables")
+    if isinstance(deliverables_list, list) and deliverables_list:
+        checklist_data["deliverables"] = [str(d).strip() for d in deliverables_list if str(d).strip()]
 
     target_assigned_name = str(
         body.get("targetAssignedUserName")
@@ -178,6 +185,13 @@ async def submit_job_handover(
     flag_modified(job, "handover_checklist")
     job.handover_notes = notes
 
+    from_dept_key = str(from_dept or "").strip().lower()
+    if "market" in from_dept_key:
+        dept_status_map = dict(getattr(job, "department_status", None) or {})
+        dept_status_map["marketing"] = "completed"
+        job.department_status = dept_status_map
+        flag_modified(job, "department_status")
+
     if target_assigned_name:
         if hasattr(job, "target_assigned_user_name"):
             job.target_assigned_user_name = target_assigned_name
@@ -198,7 +212,7 @@ async def submit_job_handover(
         from_department=from_dept,
         to_department=target_dept_key,
         to_worker_id=valid_to_worker_id,
-        responsible_engg_name=target_assigned_name or job.responsible_engg_name or "",
+        responsible_engg_name=target_assigned_name or "",
         target_assigned_user_name=target_assigned_name or None,
         target_assigned_user_id=valid_to_worker_id,
         is_current_pending=True,
@@ -218,10 +232,40 @@ async def submit_job_handover(
         department=from_dept,
         action="HANDOVER_SUBMITTED",
         old_value={"handover_status": previous_status},
-        new_value={"handover_status": new_status, "target_department": target_dept, "notes": notes},
+        new_value={
+            "handover_status": new_status,
+            "target_department": target_dept,
+            "fromDepartment": from_dept,
+            "toDepartment": target_dept_key,
+            "senderName": user.name or user.username,
+            "receiverName": target_assigned_name or target_dept.capitalize(),
+            "responsibleEngineer": target_assigned_name or job.responsible_engg_name or "",
+            **({"deliverables": checklist_data["deliverables"]} if checklist_data.get("deliverables") else {}),
+            "notes": notes,
+        },
         updated_by=user.name or user.username
     )
     db.add(activity)
+
+    # When specific deliverables (GA, CS / SLD, BOM / Indenting) are handed over, route a task directly to that person
+    if checklist_data.get("deliverables") and target_assigned_name:
+        from datetime import date, timedelta
+        actor_acc_id = await _resolve_valid_account_id(db, getattr(user, "id", None), user.username or user.name)
+        target_acc_id = await _resolve_valid_account_id(db, valid_to_worker_id, target_assigned_name)
+        deliv_label = ", ".join(checklist_data["deliverables"])
+        db.add(DepartmentTask(
+            job_id=job.id,
+            department=target_dept_key,
+            task_name=f"{deliv_label} — Handover from {from_dept.capitalize()}",
+            description=notes or f"Handed over {deliv_label} to {target_assigned_name} by {user.name or user.username}.",
+            assigned_user_id=target_acc_id,
+            assigned_user_name=target_assigned_name,
+            created_by_user_id=actor_acc_id,
+            created_by_name=user.name or user.username,
+            start_date=date.today(),
+            target_date=date.today() + timedelta(days=7),
+            status="Not Started",
+        ))
 
     await db.commit()
     await db.refresh(job)
@@ -709,7 +753,16 @@ async def forward_job_to_department(
         department="planning",
         action="STAGE_FORWARDED",
         old_value={"handover_status": previous_status},
-        new_value={"handover_status": new_status, "target_department": target_dept, "notes": notes},
+        new_value={
+            "handover_status": new_status,
+            "target_department": target_dept,
+            "fromDepartment": "planning",
+            "toDepartment": target_dept.lower(),
+            "senderName": user.name or user.username,
+            "receiverName": target_dept.capitalize(),
+            "responsibleEngineer": job.responsible_engg_name or "",
+            "notes": notes,
+        },
         updated_by=user.name or user.username
     )
     db.add(activity)
@@ -3679,6 +3732,39 @@ async def get_incoming_jobs(
         t_res = await db.execute(t_stmt)
         tasks = t_res.scalars().all()
 
+        # Compute handed-over rows from excelPanelSchedule when present (for row-level Design visibility)
+        mkt_fields = (j.fields or {}).get("marketing") if isinstance(j.fields, dict) else {}
+        schedule_rows = mkt_fields.get("excelPanelSchedule") if isinstance(mkt_fields, dict) else []
+        total_row_count = len(schedule_rows) if isinstance(schedule_rows, list) else 0
+        handed_over_rows = []
+        if isinstance(schedule_rows, list) and total_row_count > 0:
+            cur_dept_key = normalize_dept_key(j.current_department)
+            for row_idx, r in enumerate(schedule_rows):
+                if not isinstance(r, dict):
+                    continue
+                is_row_handed_over = bool(r.get("handedOverAt") or r.get("handedOverTo") or r.get("handoverStatus"))
+                if not is_row_handed_over:
+                    continue
+                if not is_admin and cur_dept_key == "design" and user_tokens:
+                    row_target = str(r.get("handedOverTo") or "").strip().lower()
+                    if row_target and not any(tok in row_target or row_target in tok for tok in user_tokens):
+                        continue
+                handed_over_rows.append({
+                    "rowIndex": row_idx,
+                    "jobNo": str(r.get("jobNo") or j.job_no or "").strip(),
+                    "panelName": str(r.get("panelName") or j.panel_name or "").strip(),
+                    "qty": r.get("qty", 1),
+                    "projectName": str(r.get("projectName") or j.project_name or "").strip(),
+                    "customerName": str(r.get("customerName") or j.client_name or "").strip(),
+                    "handedOverTo": str(r.get("handedOverTo") or "").strip(),
+                    "handoverStatus": str(r.get("handoverStatus") or "").strip(),
+                    "handedOverAt": r.get("handedOverAt"),
+                })
+
+        # For non-admin design users on a multi-row job, skip if no rows were handed over to them
+        if not is_admin and normalize_dept_key(j.current_department) == "design" and total_row_count > 0 and len(handed_over_rows) == 0:
+            continue
+
         results.append({
             "jobId": j.id,
             "externalId": j.external_id,
@@ -3688,6 +3774,9 @@ async def get_incoming_jobs(
             "panelName": j.panel_name or "",
             "currentDepartment": j.current_department,
             "responsibleEngineer": j.responsible_engg_name or "",
+            "handedOverRows": handed_over_rows,
+            "handedOverCount": len(handed_over_rows),
+            "totalRowCount": total_row_count,
             "handover": {
                 "id": handover.id if handover else None,
                 "fromDepartment": handover.from_department if handover else "marketing",

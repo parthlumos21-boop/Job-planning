@@ -49,29 +49,6 @@ export default function MyTasksTopBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-          {onViewModeChange && (
-            <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg text-[11px] font-bold">
-              {[
-                { id: 'all', label: `All (${filteredCount + jobsCount})` },
-                { id: 'tasks', label: `Tasks (${filteredCount})` },
-                { id: 'jobs', label: `My Jobs (${jobsCount})` }
-              ].map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => onViewModeChange(m.id)}
-                  className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
-                    viewMode === m.id
-                      ? 'bg-[#C8102E] text-white shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-          )}
-
           <div className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#F8FAFC] border border-[#C8102E]/20 rounded-lg text-[11.5px] font-medium text-slate-800 shrink-0">
             <select
               value={activeTab}

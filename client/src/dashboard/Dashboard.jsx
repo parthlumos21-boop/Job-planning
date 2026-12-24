@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Briefcase, UserCheck, Pencil, Factory,
   ArrowRight, FileSpreadsheet,
-  Clock, Activity, ShieldAlert
+  Clock, Activity, ShieldAlert, CheckCircle2
 } from 'lucide-react';
 import WorkflowRoadmap from '../components/WorkflowRoadmap';
 import DepartmentHandoverModal from '../jobs/DepartmentHandoverModal';
@@ -52,8 +52,25 @@ export default function Dashboard() {
   const isAdmin = useMemo(() => isAdminUser(user), [user]);
   const isMkt = isMarketingUser(user);
 
+  const isKavanShah = useMemo(
+    () => String(user?.name || user?.username || '').trim().toLowerCase().includes('kavan'),
+    [user]
+  );
+  const isKalpesh = useMemo(
+    () => String(user?.name || user?.username || '').trim().toLowerCase().includes('kalpesh'),
+    [user]
+  );
+
   const urlDept = searchParams.get('department');
   const isolatedDeptKey = isAdmin ? resolveDepartmentKey(urlDept) : null;
+
+  useEffect(() => {
+    if (isKavanShah && isolatedDeptKey !== 'purchase') {
+      navigate('/admin/dashboard?department=purchase', { replace: true });
+    } else if (isKalpesh && !['production', 'qc', 'dispatch'].includes(isolatedDeptKey)) {
+      navigate('/admin/dashboard?department=production', { replace: true });
+    }
+  }, [isKavanShah, isKalpesh, isolatedDeptKey, navigate]);
 
   const [jobs, setJobs] = useState([]);
   const [stats, setStats] = useState(null);
@@ -216,6 +233,8 @@ export default function Dashboard() {
   }, [jobs]);
 
   const isElectricalDesignUser = !isAdmin && userDeptLabel === 'Electrical Design';
+  const isMechanicalDesignUser = !isAdmin && (userDeptLabel === 'Mechanical Design' || String(user?.departments?.[0] || '').toLowerCase().includes('mech'));
+  const isDesignDeptUser = isElectricalDesignUser || isMechanicalDesignUser;
 
   const registerJobs = useMemo(() => {
     if (!isAdmin || registerDeptFilter === 'all') return uniqueJobs;
@@ -266,32 +285,89 @@ export default function Dashboard() {
     return <DepartmentDashboard departmentKey={isolatedDeptKey} />;
   }
 
-  const kpiCards = [
-    {
-      key: 'total',
-      label: 'Total Jobs',
-      value: totalJobsCount,
-      Icon: Briefcase,
-      circleCls: 'bg-[#C8102E] text-white',
-      bgCls: 'bg-gradient-to-br from-white via-white to-rose-50/70',
-    },
-    {
-      key: 'design',
-      label: 'In Design',
-      value: inDesignCount,
-      Icon: Pencil,
-      circleCls: 'bg-rose-700 text-white',
-      bgCls: 'bg-gradient-to-br from-white via-white to-pink-50/70',
-    },
-    {
-      key: 'production',
-      label: 'In Production',
-      value: inProductionCount,
-      Icon: Factory,
-      circleCls: 'bg-emerald-500 text-white',
-      bgCls: 'bg-gradient-to-br from-white via-white to-emerald-50/70',
-    },
-  ];
+  const designKpiCards = (() => {
+    const designJobs = uniqueJobs.filter((j) => {
+      const ds = String(j?.departmentStatus?.design || '').toLowerCase();
+      const cur = String(j?.currentDepartment || j?.targetDepartment || '').toLowerCase();
+      const hs = String(j?.handoverStatus || '').toLowerCase();
+      const delivs =
+        j?.fields?.design?.designDeliverableHandovers ||
+        j?.allDepartmentsData?.design?.designDeliverableHandovers ||
+        {};
+      const hasDelivSent = Object.values(delivs).some((d) => Boolean(d?.handedOverAt));
+      const history = Array.isArray(j?.handoverHistory) ? j.handoverHistory : [];
+      const hasDesignHistory = history.some((h) => {
+        const toD = String(h?.toDepartment || '').toLowerCase();
+        const fromD = String(h?.senderDepartment || '').toLowerCase();
+        return toD.includes('design') || toD.includes('elect') || fromD.includes('design') || fromD.includes('elect');
+      });
+      const handed =
+        hs.includes('submitted') ||
+        hs.includes('accepted') ||
+        hs.includes('completed') ||
+        hs.includes('handed') ||
+        Boolean(j?.handoverSummary?.hasHandover) ||
+        hasDelivSent ||
+        hasDesignHistory ||
+        ds === 'in_progress' ||
+        ds === 'completed';
+      return handed && (cur.includes('design') || cur.includes('elect') || hasDelivSent || hasDesignHistory || ds === 'in_progress' || ds === 'completed');
+    });
+    let pending = 0;
+    let inProg = 0;
+    let completed = 0;
+    let ready = 0;
+    designJobs.forEach((j) => {
+      const ds = String(j?.departmentStatus?.design || '').toLowerCase();
+      const df = j?.fields?.design || j?.allDepartmentsData?.design || {};
+      const delivs = df.designDeliverableHandovers || {};
+      const hasAnyDelivReady =
+        Boolean(df['Rev R0 GA Start Date'] || df['Rev R0 GA START DATE']) ||
+        Boolean(df['Rev R0 SLD Start Date'] || df['Rev R0 SLD START DATE']) ||
+        Boolean(df['Rev R0 BOQ Start Date'] || df['Rev R0 BOQ START DATE']);
+      const alreadySent = Object.values(delivs).some((d) => Boolean(d?.handedOverAt));
+      if (ds === 'completed') completed += 1;
+      else if (ds === 'in_progress') inProg += 1;
+      else pending += 1;
+      if (hasAnyDelivReady && !alreadySent && ds !== 'completed') ready += 1;
+    });
+    return [
+      { key: 'total_designs', label: 'Total Designs', value: designJobs.length, Icon: Briefcase, circleCls: 'bg-[#C8102E] text-white', bgCls: 'bg-white' },
+      { key: 'pending_designs', label: 'Pending Designs', value: pending, Icon: Clock, circleCls: 'bg-slate-500 text-white', bgCls: 'bg-white' },
+      { key: 'in_progress_designs', label: 'Design In Progress', value: inProg, Icon: Pencil, circleCls: 'bg-blue-600 text-white', bgCls: 'bg-white' },
+      { key: 'completed_designs', label: 'Completed Designs', value: completed, Icon: CheckCircle2, circleCls: 'bg-emerald-600 text-white', bgCls: 'bg-white' },
+      { key: 'ready_handover', label: 'Ready for Handover', value: ready, Icon: ArrowRight, circleCls: 'bg-amber-500 text-white', bgCls: 'bg-white' },
+    ];
+  })();
+
+  const kpiCards = isElectricalDesignUser
+    ? designKpiCards
+    : [
+        {
+          key: 'total',
+          label: 'Total Jobs',
+          value: totalJobsCount,
+          Icon: Briefcase,
+          circleCls: 'bg-[#C8102E] text-white',
+          bgCls: 'bg-gradient-to-br from-white via-white to-rose-50/70',
+        },
+        {
+          key: 'design',
+          label: 'In Design',
+          value: inDesignCount,
+          Icon: Pencil,
+          circleCls: 'bg-rose-700 text-white',
+          bgCls: 'bg-gradient-to-br from-white via-white to-pink-50/70',
+        },
+        {
+          key: 'production',
+          label: 'In Production',
+          value: inProductionCount,
+          Icon: Factory,
+          circleCls: 'bg-emerald-500 text-white',
+          bgCls: 'bg-gradient-to-br from-white via-white to-emerald-50/70',
+        },
+      ];
 
   const jobsRegisterNode = (
     <SearchJobsSection
@@ -306,21 +382,25 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-3.5 pb-6">
-      {/* ROW 1 — 3 Colored-Circle KPI Cards (Compact, Non-Clickable) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      {/* ROW 1 — Colored-Circle KPI Cards */}
+      <div className={isElectricalDesignUser ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3' : 'grid grid-cols-1 sm:grid-cols-3 gap-3'}>
         {kpiCards.map(({ key, label, value, Icon, circleCls, bgCls }) => (
           <div
             key={key}
-            className={`text-left rounded-xl border border-slate-200/90 px-3 py-1.5 shadow-2xs flex items-center gap-2.5 min-w-0 select-none ${bgCls}`}
+            className={
+              isElectricalDesignUser
+                ? `text-left rounded-xl border-0 px-4 py-3 min-h-[72px] shadow-xs flex items-center gap-3 min-w-0 select-none ${bgCls}`
+                : `text-left rounded-xl border border-slate-200/90 px-3 py-1.5 shadow-2xs flex items-center gap-2.5 min-w-0 select-none ${bgCls}`
+            }
           >
-            <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 shadow-xs ${circleCls}`}>
-              <Icon size={14} strokeWidth={2} />
+            <div className={`${isElectricalDesignUser ? 'w-9 h-9' : 'w-7 h-7'} rounded-full flex items-center justify-center shrink-0 shadow-xs ${circleCls}`}>
+              <Icon size={isElectricalDesignUser ? 16 : 14} strokeWidth={2} />
             </div>
             <div className="min-w-0">
-              <span className="text-base sm:text-lg font-bold text-slate-900 tabular-nums leading-none block">
+              <span className={`${isElectricalDesignUser ? 'text-xl' : 'text-base sm:text-lg'} font-bold text-slate-900 tabular-nums leading-none block`}>
                 {value}
               </span>
-              <span className="text-[11px] font-semibold text-slate-600 block truncate mt-0.5">
+              <span className={`${isElectricalDesignUser ? 'text-[11.5px]' : 'text-[11px]'} font-semibold text-slate-600 block truncate mt-1`}>
                 {label}
               </span>
             </div>
@@ -328,8 +408,8 @@ export default function Dashboard() {
         ))}
       </div>
 
-      {/* ROW 2 — Icon-Only Complete Job Workflow Strip (Non-Clickable, Compact; Hidden for Keval V Shah) */}
-      {!isKeval && (
+      {/* ROW 2 — Icon-Only Complete Job Workflow Strip (Hidden for Admins & Electrical Design) */}
+      {!isKeval && !isAdmin && !isDesignDeptUser && (
         <WorkflowRoadmap
           mode="unified"
           jobs={uniqueJobs}
@@ -380,9 +460,10 @@ export default function Dashboard() {
                   approvingJobId={approvingHandoverJobId}
                   showDesignClientCols={isAdmin || isElectricalDesignUser}
                   isElectricalDesignUser={isElectricalDesignUser}
+                  isMechanicalDesignUser={isMechanicalDesignUser}
                   currentUser={user}
                   isAdmin={isAdmin}
-                  onViewAll={() => navigate(isAdmin ? '/admin/my-tasks' : '/my-tasks')}
+                  onViewAll={() => navigate('/records-history')}
                 />
               </div>
             </div>
@@ -411,7 +492,7 @@ export default function Dashboard() {
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-              <div className={`${isElectricalDesignUser ? 'lg:col-span-12' : 'lg:col-span-7'} min-w-0`}>
+              <div className={`${isDesignDeptUser ? 'lg:col-span-12' : 'lg:col-span-7'} min-w-0`}>
                 <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0 h-full">
                   {/* Solid #C8102E Header Bar */}
                   <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
@@ -503,7 +584,7 @@ export default function Dashboard() {
                 </section>
               </div>
 
-              {!isElectricalDesignUser && (
+              {!isDesignDeptUser && !isKeval && !isAdmin && (
                 <div className="lg:col-span-5 min-w-0">
                   <ProjectJobTree
                     jobs={uniqueJobs}
@@ -618,8 +699,8 @@ export default function Dashboard() {
         </aside>
       </div>
 
-      {/* Unified Jobs Register (Non-Admin Department Users, Excluding Electrical Design) */}
-      {!isAdmin && !isElectricalDesignUser && jobsRegisterNode}
+      {/* Unified Jobs Register (Non-Admin Department Users, Excluding Electrical & Mechanical Design) */}
+      {!isAdmin && !isDesignDeptUser && jobsRegisterNode}
 
       {/* Add Job(s) to Project Modal (reused unchanged for ProjectJobTree '+' button) */}
       <AddJobsToProjectModal

@@ -107,25 +107,61 @@ export default function Layout() {
   };
 
   const dashboardPath = isAdmin ? '/admin/dashboard' : '/dashboard';
+  const formNavLabel = isAdmin
+    ? 'New Job'
+    : userDeptKey === 'design'
+      ? 'Design Form'
+      : userDeptKey === 'mechanical'
+        ? 'Mechanical Form'
+        : 'New Job';
+
+  const formNavTo = isAdmin
+    ? '/admin/jobs/new'
+    : userDeptKey === 'mechanical'
+      ? '/jobs/new?department=mechanical'
+      : userDeptKey === 'design'
+        ? '/jobs/new?department=design'
+        : '/jobs/new';
+
+  const isKavanShah = String(user?.name || user?.username || '').trim().toLowerCase().includes('kavan');
+  const isKalpesh = String(user?.name || user?.username || '').trim().toLowerCase().includes('kalpesh');
 
   const navItems = [
     { section: 'CORE' },
-    { to: dashboardPath, label: 'Dashboard', icon: <LayoutDashboard size={18} strokeWidth={1.8} /> },
-    { to: isAdmin ? '/admin/jobs/new' : '/jobs/new', label: 'New Job', icon: <PlusCircle size={18} strokeWidth={1.8} /> },
+    {
+      to: isKavanShah
+        ? `${dashboardPath}?department=purchase`
+        : isKalpesh
+          ? `${dashboardPath}?department=production`
+          : dashboardPath,
+      label: 'Dashboard',
+      icon: <LayoutDashboard size={18} strokeWidth={1.8} />
+    },
+    { to: formNavTo, label: formNavLabel, icon: <PlusCircle size={18} strokeWidth={1.8} /> },
 
     ...(isAdmin
       ? [
           { section: 'DEPARTMENTS' },
-          ...TRACKED_DEPARTMENTS.map((dept) => ({
+          ...TRACKED_DEPARTMENTS
+            .filter((dept) => (!isKavanShah || dept.key === 'purchase') && (!isKalpesh || ['production', 'qc', 'dispatch'].includes(dept.key)))
+            .map((dept) => ({
             to: `${dashboardPath}?department=${dept.key}`,
             label: dept.label,
             icon: DEPT_ICON_MAP[dept.iconName]
-          }))
+          })),
+          ...(isKeval || isKalpesh
+            ? [
+                { to: `${dashboardPath}?department=qc`, label: 'QC', icon: <ShieldCheck size={18} strokeWidth={1.8} /> },
+                { to: `${dashboardPath}?department=dispatch`, label: 'Dispatch', icon: <ArrowRightLeft size={18} strokeWidth={1.8} /> },
+                { to: '/admin/warehouse', label: 'Warehouse', icon: <Factory size={18} strokeWidth={1.8} /> },
+              ]
+            : [])
         ]
       : []),
 
     { section: 'MY WORKSPACE' },
     { to: isAdmin ? '/admin/my-tasks' : '/my-tasks', label: 'Active Tasks', icon: <CheckSquare size={18} strokeWidth={1.8} /> },
+    { to: '/records-history', label: 'Records History', icon: <History size={18} strokeWidth={1.8} /> },
     ...(!isAdmin
       ? [{ to: '/live-activity', label: 'Live Activity', icon: <History size={18} strokeWidth={1.8} /> }]
       : []),
@@ -136,9 +172,7 @@ export default function Layout() {
     if (isKeval) {
       navItems.push({ to: '/admin/users', label: 'User Management', icon: <Users size={18} strokeWidth={1.8} /> });
     }
-    if (isKeval) {
-      navItems.push({ to: '/admin/live-activity', label: 'Live Activity', icon: <History size={18} strokeWidth={1.8} /> });
-    }
+    navItems.push({ to: '/admin/live-activity', label: 'Live Activity', icon: <History size={18} strokeWidth={1.8} /> });
     navItems.push({ to: '/admin/job-numbers', label: 'Job Number Ranges', icon: <Hash size={18} strokeWidth={1.8} /> });
     navItems.push({ to: '/admin/live-monitor', label: 'Live Monitor & Analytics', icon: <Activity size={18} strokeWidth={1.8} /> });
     navItems.push({ to: '/admin/reports', label: 'Reports', icon: <FileText size={18} strokeWidth={1.8} /> });

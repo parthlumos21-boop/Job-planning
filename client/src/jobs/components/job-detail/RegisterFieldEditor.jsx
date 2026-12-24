@@ -16,11 +16,18 @@ import api from '../../../services/api';
 import { getDeptFieldValue } from './jobDetailConfig';
 import { isDepartmentFieldRequired } from '../../../config/departmentRequiredFields';
 
-const isDateField = (fieldLabel, fieldKey = '') =>
-  fieldKey === 'dataGivenToDesign' ||
-  /data given to design/i.test(fieldLabel) ||
-  /date|submission|received|recived|release|complete|start|end|inspection|dispatch|packing/i.test(fieldLabel) ||
-  /^Rev R\d+ PDF$/i.test(fieldLabel);
+const isNonDateField = (value = '') =>
+  /^(packing|packing type|packing requirements|inspection call required|dispatch status|name of responsible person checked before packing)$/i.test(String(value || '').trim());
+
+const isDateField = (fieldLabel, fieldKey = '') => {
+  if (isNonDateField(fieldLabel) || isNonDateField(fieldKey)) return false;
+  return (
+    fieldKey === 'dataGivenToDesign' ||
+    /data given to design/i.test(fieldLabel) ||
+    /date|submission|received|recived|release|complete|start|end|inspection|dispatch|packing/i.test(fieldLabel) ||
+    /^Rev R\d+ PDF$/i.test(fieldLabel)
+  );
+};
 
 const toIsoDateInputValue = (value) => {
   const val = String(value || '').trim();

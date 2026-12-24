@@ -105,20 +105,77 @@ function getDepartmentEngineerName(job, deptKey) {
 
   if (deptEng) return deptEng;
 
+  const marketingRespLower = String(job?.responsibleEnggName || job?.responsible_engg_name || '').trim().toLowerCase();
+  const isNotMarketingLeak = (name) => {
+    const clean = String(name || '').trim();
+    return Boolean(clean) && (!marketingRespLower || clean.toLowerCase() !== marketingRespLower);
+  };
+
+  const history = Array.isArray(job?.handoverHistory) ? job.handoverHistory : [];
+  const incomingHo = history.find((h) => String(h?.toDepartment || '').trim().toLowerCase() === key);
+  if (incomingHo) {
+    const inName = [
+      incomingHo.assignedToUserName,
+      incomingHo.targetAssignedUserName,
+      incomingHo.receiverName,
+      incomingHo.acceptedBy,
+    ]
+      .map((v) => String(v || '').trim())
+      .find(isNotMarketingLeak);
+    if (inName) return inName;
+  }
+
+  const outgoingHo = history.find((h) => String(h?.senderDepartment || '').trim().toLowerCase() === key);
+  if (outgoingHo) {
+    const outName = String(outgoingHo.senderName || outgoingHo.handedOverBy || '').trim();
+    if (isNotMarketingLeak(outName)) return outName;
+  }
+
+  if (key === 'design') {
+    const df = job?.fields?.design || job?.allDepartmentsData?.design || {};
+    const designFieldName = [
+      df['Drawing Submission Engineer Name'],
+      df['BOM Prepare Engnieer Name'],
+      df['Rev R0 GA Name of Peson'],
+      df['Rev R0 GA Name of Person'],
+    ]
+      .map((v) => String(v || '').trim())
+      .find(isNotMarketingLeak);
+    if (designFieldName) return designFieldName;
+  }
+
+  if (key === 'mechanical') {
+    const df = job?.fields?.design || job?.allDepartmentsData?.design || {};
+    const gaName = String(df?.designDeliverableHandovers?.ga?.handedOverToName || '').trim();
+    if (isNotMarketingLeak(gaName)) return gaName;
+
+    const mf = job?.fields?.mechanical || job?.allDepartmentsData?.mechanical || {};
+    const mechFieldName = [
+      mf['Drawign Prepare'],
+      mf['Door and Service Plate Prepare Engineer Name'],
+      mf['DFT Prepare Engineer'],
+      mf['Programmer Engineer Name'],
+      mf['Name of Fabrication Engineer'],
+    ]
+      .map((v) => String(v || '').trim())
+      .find(isNotMarketingLeak);
+    if (mechFieldName) return mechFieldName;
+  }
+
   const latestHo = job?.handoverSummary?.latestHandover;
   const hoTo = String(latestHo?.toDepartment || '').trim().toLowerCase();
   if (hoTo === key) {
     const hoName = String(latestHo?.responsibleEngineer || latestHo?.handedOverTo || '').trim();
-    if (hoName) return hoName;
+    if (isNotMarketingLeak(hoName)) return hoName;
   }
 
   const curDept = String(job?.currentDepartment || '').trim().toLowerCase();
   const targetDept = String(job?.targetDepartment || '').trim().toLowerCase();
   if (curDept === key || targetDept === key) {
     const targetName = String(
-      job?.targetAssignedUserName || job?.assignedToName || job?.responsibleEnggName || ''
+      job?.targetAssignedUserName || job?.assignedToName || ''
     ).trim();
-    if (targetName) return targetName;
+    if (isNotMarketingLeak(targetName)) return targetName;
   }
 
   return 'Unassigned';
@@ -341,6 +398,41 @@ function getDeadlineStatusStyle(status) {
   return { label: 'On Track', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
 }
 
+function resolveJobPanelName(job, fallbackJobNo = '') {
+  if (!job) return '—';
+  const direct = [
+    job.panelName,
+    job.panel_name,
+    job.fields?.marketing?.['Name of Panel'],
+    job.fields?.marketing?.['Panel Name'],
+    job.allDepartmentsData?.marketing?.['Name of Panel'],
+    job.allDepartmentsData?.marketing?.['Panel Name'],
+  ]
+    .map((v) => String(v || '').trim())
+    .find(Boolean);
+  if (direct) return direct;
+
+  const sched =
+    job.fields?.marketing?.excelPanelSchedule ||
+    job.allDepartmentsData?.marketing?.excelPanelSchedule ||
+    job.excelPanelSchedule ||
+    job.excelPanelRows ||
+    job.fields?.marketing?.excelPanelRows ||
+    job.allDepartmentsData?.marketing?.excelPanelRows ||
+    [];
+  if (Array.isArray(sched) && sched.length > 0) {
+    const cleanNo = cleanJobNo(fallbackJobNo || job.jobNo || job.job_no).toLowerCase();
+    const row =
+      (cleanNo && sched.find((r) => cleanJobNo(r?.jobNo || r?.job_no || '').toLowerCase() === cleanNo)) ||
+      sched[0];
+    const rowName = String(
+      row?.panelName || row?.panel_name || row?.['Name of Panel'] || row?.['Panel Name'] || ''
+    ).trim();
+    if (rowName) return rowName;
+  }
+  return '—';
+}
+
 function getActivityEmployeeName(act) {
   const nv = act?.newValue && typeof act.newValue === 'object' ? act.newValue : {};
   return String(nv.senderName || act?.performedBy || act?.performed_by || act?.updated_by || 'System').trim();
@@ -525,7 +617,79 @@ export default function DepartmentDashboard({ departmentKey }) {
 
   const baseFilteredJobs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const isStrictDept = ['design', 'mechanical', 'purchase', 'production'].includes(meta.key);
     return uniqueJobs.filter((j) => {
+      if (isStrictDept) {
+        const hStatus = String(j?.handoverStatus || '').trim().toLowerCase();
+        const curDept = String(j?.currentDepartment || j?.targetDepartment || '').trim().toLowerCase();
+        const deptStatus = String(j?.departmentStatus?.[meta.key] || '').trim().toLowerCase();
+        const isHandedOver =
+          hStatus.includes('submitted') ||
+          hStatus.includes('accepted') ||
+          hStatus.includes('completed') ||
+          hStatus.includes('handed') ||
+          Boolean(j?.handoverSummary?.hasHandover) ||
+          deptStatus === 'in_progress' ||
+          deptStatus === 'completed';
+
+        const targetsDept =
+          curDept === meta.key ||
+          (meta.key === 'design' && curDept.includes('elect')) ||
+          (meta.key === 'mechanical' && curDept.includes('mech')) ||
+          (meta.key === 'purchase' && (curDept.includes('purch') || curDept.includes('proc'))) ||
+          (meta.key === 'production' && (curDept.includes('prod') || curDept.includes('qc') || curDept.includes('disp')));
+
+        const delivMap =
+          j?.fields?.design?.designDeliverableHandovers ||
+          j?.allDepartmentsData?.design?.designDeliverableHandovers ||
+          {};
+        const hasDelivForDept =
+          meta.key === 'mechanical'
+            ? Boolean(delivMap?.ga?.handedOverAt)
+            : meta.key === 'production'
+              ? Boolean(delivMap?.sld?.handedOverAt)
+              : meta.key === 'purchase'
+                ? Boolean(delivMap?.boq?.handedOverAt)
+                : Object.values(delivMap).some(
+                    (d) => String(d?.targetDepartment || '').toLowerCase() === meta.key && Boolean(d?.handedOverAt)
+                  );
+        const hasDesignDelivSent =
+          meta.key === 'design' && Object.values(delivMap).some((d) => Boolean(d?.handedOverAt));
+        const historyList = Array.isArray(j?.handoverHistory) ? j.handoverHistory : [];
+        const hasHistoryForDept = historyList.some((h) => {
+          const toD = String(h?.toDepartment || '').trim().toLowerCase();
+          const fromD = String(h?.senderDepartment || '').trim().toLowerCase();
+          if (meta.key === 'design') {
+            return toD === 'design' || toD.includes('elect') || fromD === 'design' || fromD.includes('elect');
+          }
+          if (meta.key === 'purchase') {
+            const recName = String(h?.assignedToUserName || h?.targetAssignedUserName || h?.receiverName || '').toLowerCase();
+            return (
+              toD.includes('purch') ||
+              toD.includes('proc') ||
+              fromD.includes('purch') ||
+              fromD.includes('proc') ||
+              recName.includes('kavan')
+            );
+          }
+          if (meta.key === 'mechanical') {
+            return toD.includes('mech') || fromD.includes('mech');
+          }
+          return toD === meta.key || fromD === meta.key;
+        });
+
+        if (meta.key === 'purchase') {
+          if (!(hasDelivForDept || hasHistoryForDept || (targetsDept && isHandedOver))) {
+            return false;
+          }
+        } else if (meta.key === 'mechanical') {
+          if (!(hasDelivForDept || hasHistoryForDept || (targetsDept && isHandedOver))) {
+            return false;
+          }
+        } else if (!isHandedOver || (!targetsDept && !hasDelivForDept && !hasDesignDelivSent && !hasHistoryForDept)) {
+          return false;
+        }
+      }
       if (projectFilter && String(j.projectName || '').trim() !== projectFilter) return false;
       if (customerFilter && String(j.clientName || '').trim() !== customerFilter) return false;
       if (startDateFilter || endDateFilter) {
@@ -837,18 +1001,180 @@ export default function DepartmentDashboard({ departmentKey }) {
   }, [overdueItems]);
 
   const deadlinePreview = useMemo(() => {
-    const rank = (s) => {
-      const low = String(s || '').toLowerCase();
-      if (low.includes('overdue')) return 0;
-      if (low.includes('today')) return 1;
-      if (low.includes('time')) return 2;
-      if (low.includes('late')) return 3;
-      return 4;
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    const getDynamicDelay = (item) => {
+      if (String(item?.overdueStatus || '').toLowerCase().includes('completed')) return 0;
+      const targetRaw = item?.revisedEndDate || item?.originalEndDate || '';
+      if (!targetRaw) return 0;
+      const targetDate = new Date(targetRaw);
+      if (Number.isNaN(targetDate.getTime())) return 0;
+      targetDate.setHours(0, 0, 0, 0);
+      const diff = Math.floor((todayStart.getTime() - targetDate.getTime()) / 86400000);
+      return diff > 0 ? diff : 0;
     };
-    return [...overdueItems]
-      .sort((a, b) => rank(a.overdueStatus) - rank(b.overdueStatus) || Number(b.overdueDays || 0) - Number(a.overdueDays || 0))
-      .slice(0, 6);
+
+    return overdueItems
+      .map((item) => ({ item, dynamicDelay: getDynamicDelay(item) }))
+      .filter(({ dynamicDelay }) => dynamicDelay > 0)
+      .sort((a, b) => b.dynamicDelay - a.dynamicDelay)
+      .slice(0, 6)
+      .map(({ item }) => item);
   }, [overdueItems]);
+
+  const myDeadlinesSection = (
+    <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0">
+      {/* Solid #C8102E Header Bar */}
+      <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-white truncate">
+          My Deadlines &amp; Overdue Tracking
+        </h3>
+        <button
+          type="button"
+          onClick={() => navigate(`/admin/overdue-monitoring?department=${encodeURIComponent(meta.key)}`)}
+          className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-white/95 hover:text-white hover:underline shrink-0 cursor-pointer"
+        >
+          <span>View All</span>
+          <ArrowRight size={13} />
+        </button>
+      </div>
+
+      <div className="p-3.5 flex-1 min-w-0">
+        {overdueLoading ? (
+          <div className="py-10 text-center text-xs text-slate-400">
+            <RefreshCw size={18} className="animate-spin text-[#C8102E] mx-auto mb-2" />
+            Loading deadlines...
+          </div>
+        ) : deadlinePreview.length === 0 ? (
+          <div className="py-5 text-center text-xs text-slate-400">
+            No overdue items in {meta.name}.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[540px] text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Job No.</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Project</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Panel Name</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Assigned To</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Planned Date</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Delay</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Reason</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {deadlinePreview.map((item, idx) => {
+                  const st = getDeadlineStatusStyle(item.overdueStatus);
+                  const targetRaw = item.revisedEndDate || item.originalEndDate || '';
+                  let delayDays = 0;
+                  if (targetRaw && !String(item.overdueStatus || '').toLowerCase().includes('completed')) {
+                    const targetDate = new Date(targetRaw);
+                    if (!Number.isNaN(targetDate.getTime())) {
+                      const todayStart = new Date();
+                      todayStart.setHours(0, 0, 0, 0);
+                      targetDate.setHours(0, 0, 0, 0);
+                      const diff = Math.floor((todayStart.getTime() - targetDate.getTime()) / 86400000);
+                      if (diff > 0) delayDays = diff;
+                    }
+                  }
+                  const itemReason = [item.latestDelayReason, item.latestRemarks]
+                    .map((v) => String(v || '').trim())
+                    .filter(Boolean)
+                    .join(' — ');
+                  const resolvedJobName = (() => {
+                    const direct = [item.panelName, item.panel_name, item.jobName, item.job_name]
+                      .map((v) => String(v || '').trim())
+                      .find(Boolean);
+                    if (direct) return direct;
+
+                    const cleanItemNo = cleanJobNo(item.jobNo).toLowerCase();
+                    const pool = Array.isArray(baseFilteredJobs) && baseFilteredJobs.length > 0 ? baseFilteredJobs : jobs;
+                    const matchedJob = pool.find(
+                      (j) =>
+                        (item.jobId && String(j?.id) === String(item.jobId)) ||
+                        (cleanItemNo && cleanJobNo(j?.jobNo || j?.job_no).toLowerCase() === cleanItemNo)
+                    );
+                    if (!matchedJob) return '—';
+
+                    const jobDirect = [
+                      matchedJob.panelName,
+                      matchedJob.panel_name,
+                      matchedJob.fields?.marketing?.['Name of Panel'],
+                      matchedJob.fields?.marketing?.['Panel Name'],
+                      matchedJob.allDepartmentsData?.marketing?.['Name of Panel'],
+                      matchedJob.allDepartmentsData?.marketing?.['Panel Name'],
+                    ]
+                      .map((v) => String(v || '').trim())
+                      .find(Boolean);
+                    if (jobDirect) return jobDirect;
+
+                    const sched =
+                      matchedJob.fields?.marketing?.excelPanelSchedule ||
+                      matchedJob.allDepartmentsData?.marketing?.excelPanelSchedule ||
+                      matchedJob.excelPanelSchedule ||
+                      matchedJob.excelPanelRows ||
+                      [];
+                    if (Array.isArray(sched) && sched.length > 0) {
+                      const row =
+                        (cleanItemNo &&
+                          sched.find((r) => cleanJobNo(r?.jobNo || r?.job_no || '').toLowerCase() === cleanItemNo)) ||
+                        sched[0];
+                      const rowName = String(
+                        row?.panelName || row?.panel_name || row?.['Name of Panel'] || row?.['Panel Name'] || ''
+                      ).trim();
+                      if (rowName) return rowName;
+                    }
+                    return '—';
+                  })();
+                  return (
+                    <tr
+                      key={item.scheduleId || `${item.jobId}-${idx}`}
+                      onClick={() => item.jobId && navigate(`/admin/jobs/${item.jobId}?department=${encodeURIComponent(meta.key)}`)}
+                      className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                    >
+                      <td className="py-2 px-2.5 font-mono font-bold text-[#C8102E] whitespace-nowrap">
+                        {cleanJobNo(item.jobNo) || '—'}
+                      </td>
+                      <td className="py-2 px-2.5 text-slate-600 max-w-[110px] truncate" title={item.projectName}>
+                        {item.projectName || '—'}
+                      </td>
+                      <td className="py-2 px-2.5 font-medium text-slate-800 max-w-[140px] truncate" title={resolvedJobName}>
+                        {resolvedJobName}
+                      </td>
+                      <td className="py-2 px-2.5 text-slate-600 max-w-[100px] truncate" title={item.responsibleEngineer}>
+                        {item.responsibleEngineer || 'Unassigned'}
+                      </td>
+                      <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap tabular-nums">
+                        {formatDate(item.revisedEndDate || item.originalEndDate)}
+                      </td>
+                      <td className="py-2 px-2.5 whitespace-nowrap tabular-nums">
+                        {delayDays > 0 ? (
+                          <span className="font-bold text-[#C8102E]">{delayDays}d</span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="py-2 px-2.5 text-slate-600 max-w-[180px] truncate" title={itemReason || 'Pending reason'}>
+                        {itemReason || <span className="text-slate-400">—</span>}
+                      </td>
+                      <td className="py-2 px-2.5 text-right whitespace-nowrap">
+                        <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${st.badge}`}>
+                          {st.label}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </section>
+  );
 
   return (
     <div className="space-y-4 pb-6">
@@ -974,10 +1300,10 @@ export default function DepartmentDashboard({ departmentKey }) {
       </div>
 
       {/* ROW 2 — 9/3 Split Grid: Jobs Table (or Jobs Register for Admin Marketing) + Red-Dot Activity Timeline */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+      <div className={`grid grid-cols-1 xl:grid-cols-12 gap-4 ${showAdminInsights ? 'items-start' : 'items-stretch'}`}>
         {/* Left (xl:col-span-9): Department Jobs */}
-        {meta.key === 'marketing' && showAdminInsights ? (
-          <div className="xl:col-span-9 min-w-0">
+        {meta.key === 'marketing' && showAdminInsights && !isKeval ? (
+          <div className="xl:col-span-9 min-w-0 space-y-4">
             <SearchJobsSection
               jobs={filteredAndSortedJobs}
               loading={loading}
@@ -987,9 +1313,11 @@ export default function DepartmentDashboard({ departmentKey }) {
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
             />
+            {showAdminInsights && myDeadlinesSection}
           </div>
         ) : (
-        <section className="xl:col-span-9 bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0">
+        <div className="xl:col-span-9 min-w-0 space-y-4">
+        <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0">
           {/* Solid #C8102E Header Bar */}
           <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -1242,7 +1570,7 @@ export default function DepartmentDashboard({ departmentKey }) {
                               <span className="font-mono text-xs font-bold text-[#C8102E]">
                                 {cleanJobNo(job.jobNo) || '—'}
                               </span>
-                              <p className="text-xs font-bold text-slate-900 truncate">{job.panelName || '—'}</p>
+                              <p className="text-xs font-bold text-slate-900 truncate">{resolveJobPanelName(job)}</p>
                             </div>
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${status.badge}`}>
                               {status.label}
@@ -1275,127 +1603,171 @@ export default function DepartmentDashboard({ departmentKey }) {
                   <div className="hidden lg:block w-full overflow-x-auto">
                     <table className="w-full min-w-[880px] table-fixed text-left border-collapse text-[11px]">
                       <thead className="bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
-                        <tr className="text-slate-500 font-bold uppercase tracking-wider text-[9.5px] leading-tight">
-                          <th className="py-2.5 px-2 w-[9%] whitespace-nowrap align-middle">
-                            <button type="button" onClick={() => handleSort('jobNo')} className="inline-flex items-center gap-0.5 cursor-pointer hover:text-slate-800 max-w-full">
-                              <span className="truncate">Job No.</span>
-                              <ArrowUpDown size={9} className="shrink-0" />
-                            </button>
-                          </th>
-                          <th className="py-2.5 px-2 w-[12%] whitespace-nowrap align-middle truncate">Panel Name</th>
-                          <th className="py-2.5 px-2 w-[11%] whitespace-nowrap align-middle">
-                            <button type="button" onClick={() => handleSort('clientName')} className="inline-flex items-center gap-0.5 cursor-pointer hover:text-slate-800 max-w-full">
-                              <span className="truncate">Customer</span>
-                              <ArrowUpDown size={9} className="shrink-0" />
-                            </button>
-                          </th>
-                          <th className="py-2.5 px-2 w-[11%] whitespace-nowrap align-middle truncate">Project</th>
-                          <th className="py-2.5 px-2 w-[11%] whitespace-nowrap align-middle truncate">Assigned To</th>
-                          <th className="py-2.5 px-2 w-[9%] whitespace-nowrap align-middle truncate">Planned Start</th>
-                          <th className="py-2.5 px-2 w-[9%] whitespace-nowrap align-middle truncate">Planned End</th>
-                          <th className="py-2.5 px-2 w-[10%] whitespace-nowrap align-middle truncate">Progress</th>
-                          <th className="py-2.5 px-2 w-[10%] whitespace-nowrap align-middle">
-                            <button type="button" onClick={() => handleSort('jobStatus')} className="inline-flex items-center gap-0.5 cursor-pointer hover:text-slate-800 max-w-full">
-                              <span className="truncate">Status</span>
-                              <ArrowUpDown size={9} className="shrink-0" />
-                            </button>
-                          </th>
-                          <th className="py-2.5 px-2 w-[84px] text-center whitespace-nowrap align-middle">Actions</th>
-                        </tr>
+                        {(() => {
+                          const nextDeptMap = {
+                            marketing: { key: 'design', label: 'Electrical Designer' },
+                            design: { key: 'mechanical', label: 'Mechanical Designer' },
+                            mechanical: { key: 'purchase', label: 'Procurement' },
+                            purchase: { key: 'production', label: 'Production' },
+                            production: { key: 'dispatch', label: 'QC / Dispatch' },
+                          };
+                          const nextDept = nextDeptMap[meta.key] || { key: 'design', label: 'Next Department' };
+                          return (
+                            <tr className="text-slate-500 font-bold uppercase tracking-wider text-[9.5px] leading-tight">
+                              <th className="py-2.5 px-2 w-[13%] whitespace-nowrap align-middle">
+                                <button type="button" onClick={() => handleSort('jobNo')} className="inline-flex items-center gap-0.5 cursor-pointer hover:text-slate-800 max-w-full">
+                                  <span className="truncate">Job No.</span>
+                                  <ArrowUpDown size={9} className="shrink-0" />
+                                </button>
+                              </th>
+                              <th className="py-2.5 px-2 w-[16%] whitespace-nowrap align-middle truncate">Project Name</th>
+                              <th className="py-2.5 px-2 w-[15%] whitespace-nowrap align-middle">
+                                <button type="button" onClick={() => handleSort('clientName')} className="inline-flex items-center gap-0.5 cursor-pointer hover:text-slate-800 max-w-full">
+                                  <span className="truncate">Customer</span>
+                                  <ArrowUpDown size={9} className="shrink-0" />
+                                </button>
+                              </th>
+                              <th className="py-2.5 px-2 w-[17%] whitespace-nowrap align-middle truncate">Panel Name</th>
+                              <th className="py-2.5 px-2 w-[13%] whitespace-nowrap align-middle truncate">Engineer</th>
+                              <th className="py-2.5 px-2 w-[12%] whitespace-nowrap align-middle truncate">{nextDept.label}</th>
+                              {isKeval && (
+                                <th className="py-2.5 px-2 w-[7%] whitespace-nowrap align-middle text-center">Delay</th>
+                              )}
+                              <th className="py-2.5 px-2 w-[12%] whitespace-nowrap align-middle">
+                                <button type="button" onClick={() => handleSort('jobStatus')} className="inline-flex items-center gap-0.5 cursor-pointer hover:text-slate-800 max-w-full">
+                                  <span className="truncate">Handover Status</span>
+                                  <ArrowUpDown size={9} className="shrink-0" />
+                                </button>
+                              </th>
+                            </tr>
+                          );
+                        })()}
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {paginatedJobs.map((job) => {
                           const status = getJobStatusInfo(job, meta.key);
-                          const pct = getJobProgressPct(job, meta.key);
-                          const jNo = cleanJobNo(job.jobNo);
-                          const jobDelayReason =
-                            delayReasonByJob[String(job.id)] ||
-                            (jNo ? delayReasonByJob[`no:${jNo.toLowerCase()}`] : '') ||
-                            '';
-                          const barColor = status.statusKey === 'overdue'
-                            ? 'bg-[#C8102E]'
-                            : status.bucket === 'completed'
-                              ? 'bg-emerald-500'
-                              : status.bucket === 'inProgress'
-                                ? 'bg-blue-500'
-                                : 'bg-slate-300';
+                          const nextDeptMap = {
+                            marketing: { key: 'design', label: 'Electrical Designer' },
+                            design: { key: 'mechanical', label: 'Mechanical Designer' },
+                            mechanical: { key: 'purchase', label: 'Procurement' },
+                            purchase: { key: 'production', label: 'Production' },
+                            production: { key: 'dispatch', label: 'QC / Dispatch' },
+                          };
+                          const nextDept = nextDeptMap[meta.key] || { key: 'design', label: 'Next Department' };
+                          const currEngName = getDepartmentEngineerName(job, meta.key);
+                          const delivMapRow =
+                            job?.fields?.design?.designDeliverableHandovers ||
+                            job?.allDepartmentsData?.design?.designDeliverableHandovers ||
+                            {};
+                          const mechHoRow = (Array.isArray(job?.handoverHistory) ? job.handoverHistory : []).find(
+                            (h) => String(h?.toDepartment || '').toLowerCase().includes('mech')
+                          );
+                          const nextEngName =
+                            meta.key === 'design'
+                              ? (delivMapRow?.ga?.handedOverToName ||
+                                  mechHoRow?.assignedToUserName ||
+                                  mechHoRow?.targetAssignedUserName ||
+                                  mechHoRow?.receiverName ||
+                                  getDepartmentEngineerName(job, nextDept.key))
+                              : getDepartmentEngineerName(job, nextDept.key);
                           const jobDetailPath = showAdminInsights
                             ? `/admin/jobs/${job.id}?department=${meta.key}`
                             : `/jobs/${job.id}?department=${meta.key}`;
 
                           return (
-                            <tr key={job.id} className="hover:bg-slate-50/80 transition-colors">
+                            <tr
+                              key={job.id}
+                              onClick={() => navigate(jobDetailPath)}
+                              className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                            >
                               <td className="py-2.5 px-2 align-middle font-mono font-bold text-[#C8102E] whitespace-nowrap truncate" title={cleanJobNo(job.jobNo) || '—'}>
                                 {cleanJobNo(job.jobNo) || '—'}
-                              </td>
-                              <td className="py-2.5 px-2 align-middle font-medium text-slate-800 truncate" title={job.panelName}>
-                                {job.panelName || '—'}
-                              </td>
-                              <td className="py-2.5 px-2 align-middle text-slate-700 truncate" title={job.clientName}>
-                                {job.clientName || '—'}
                               </td>
                               <td className="py-2.5 px-2 align-middle text-slate-600 truncate" title={job.projectName}>
                                 {job.projectName || '—'}
                               </td>
-                              <td className="py-2.5 px-2 align-middle text-slate-600 truncate" title={getDepartmentEngineerName(job, meta.key)}>
-                                {getDepartmentEngineerName(job, meta.key)}
+                              <td className="py-2.5 px-2 align-middle text-slate-700 truncate" title={job.clientName}>
+                                {job.clientName || '—'}
                               </td>
-                              <td className="py-2.5 px-2 align-middle text-slate-600 truncate tabular-nums" title={formatDate(getJobStartDate(job, meta.key))}>
-                                {formatDate(getJobStartDate(job, meta.key))}
+                              <td className="py-2.5 px-2 align-middle font-medium text-slate-800 truncate" title={resolveJobPanelName(job)}>
+                                {resolveJobPanelName(job)}
                               </td>
-                              <td className="py-2.5 px-2 align-middle text-slate-600 truncate tabular-nums" title={formatDate(getJobTargetDate(job, meta.key))}>
-                                {formatDate(getJobTargetDate(job, meta.key))}
+                              <td className="py-2.5 px-2 align-middle text-slate-700 truncate" title={currEngName}>
+                                {currEngName}
                               </td>
-                              <td className="py-2.5 px-2 align-middle whitespace-nowrap">
-                                <div className="flex items-center gap-1 min-w-0">
-                                  <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden min-w-[24px]">
-                                    <div
-                                      className={`h-full rounded-full ${barColor}`}
-                                      style={{ width: `${pct}%` }}
-                                    />
-                                  </div>
-                                  <span className="text-[10px] font-bold text-slate-700 tabular-nums shrink-0">
-                                    {pct}%
-                                  </span>
-                                </div>
+                              <td className="py-2.5 px-2 align-middle text-slate-700 truncate" title={nextEngName}>
+                                {nextEngName === 'Unassigned' ? '—' : nextEngName}
                               </td>
+                              {isKeval && (
+                                <td className="py-2.5 px-2 align-middle text-center whitespace-nowrap tabular-nums">
+                                  {(() => {
+                                    const dsCurr = String(job?.departmentStatus?.[meta.key] || '').toLowerCase();
+                                    const isComp = dsCurr === 'completed' || status.bucket === 'completed';
+                                    if (isComp) return <span className="text-slate-400">—</span>;
+                                    const cleanNo = cleanJobNo(job.jobNo).toLowerCase();
+                                    const od = overdueItems.find(
+                                      (it) =>
+                                        (it.jobId && String(it.jobId) === String(job.id)) ||
+                                        (cleanNo && cleanJobNo(it.jobNo).toLowerCase() === cleanNo)
+                                    );
+                                    const targetRaw =
+                                      od?.revisedEndDate ||
+                                      od?.originalEndDate ||
+                                      getJobTargetDate(job, meta.key) ||
+                                      '';
+                                    let delayDays = 0;
+                                    if (targetRaw) {
+                                      const targetDate = new Date(targetRaw);
+                                      if (!Number.isNaN(targetDate.getTime())) {
+                                        const todayStart = new Date();
+                                        todayStart.setHours(0, 0, 0, 0);
+                                        targetDate.setHours(0, 0, 0, 0);
+                                        const diff = Math.floor((todayStart.getTime() - targetDate.getTime()) / 86400000);
+                                        if (diff > 0) delayDays = diff;
+                                      }
+                                    }
+                                    return delayDays > 0 ? (
+                                      <span className="font-bold text-[#C8102E]">{delayDays}d</span>
+                                    ) : (
+                                      <span className="text-slate-400">—</span>
+                                    );
+                                  })()}
+                                </td>
+                              )}
                               <td className="py-2.5 px-2 align-middle min-w-0">
-                                <span className={`inline-block max-w-full truncate px-1.5 py-0.5 rounded-full text-[9.5px] font-bold border ${status.badge}`} title={status.label}>
-                                  {status.label}
-                                </span>
-                                {jobDelayReason && (
-                                  <div
-                                    className="text-[9.5px] text-slate-600 truncate mt-0.5"
-                                    title={jobDelayReason}
-                                  >
-                                    {jobDelayReason}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-2 align-middle text-center whitespace-nowrap">
-                                <div className="inline-flex flex-nowrap items-center justify-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => navigate(jobDetailPath)}
-                                    title="View Job Details"
-                                    aria-label="View Job Details"
-                                    className="w-7 h-7 rounded-md bg-red-50 hover:bg-[#C8102E] text-[#C8102E] hover:text-white border border-[#C8102E]/20 hover:border-[#C8102E] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                                  >
-                                    <Eye size={13} />
-                                  </button>
-                                  {isKeval && (
-                                    <button
-                                      type="button"
-                                      onClick={() => { setDeleteError(''); setDeleteTargetJob(job); }}
-                                      disabled={deletingJobId === job.id}
-                                      title="Delete Job"
-                                      aria-label="Delete Job"
-                                      className="w-7 h-7 rounded-md bg-slate-50 hover:bg-[#C8102E] text-slate-600 hover:text-white border border-slate-200 hover:border-[#C8102E] inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
-                                    >
-                                      <Trash2 size={13} />
-                                    </button>
-                                  )}
-                                </div>
+                                {(() => {
+                                  if (meta.key !== 'design') {
+                                    return (
+                                      <span className={`inline-block max-w-full truncate px-1.5 py-0.5 rounded-full text-[9.5px] font-bold border ${status.badge}`} title={status.label}>
+                                        {status.label}
+                                      </span>
+                                    );
+                                  }
+                                  const dsDesign = String(job?.departmentStatus?.design || '').toLowerCase();
+                                  const hasDesignDelivSent = Object.values(delivMapRow).some((d) => Boolean(d?.handedOverAt));
+                                  const hasOutgoingDesignHo = (Array.isArray(job?.handoverHistory) ? job.handoverHistory : []).some(
+                                    (h) =>
+                                      String(h?.senderDepartment || '').toLowerCase().includes('design') ||
+                                      String(h?.senderDepartment || '').toLowerCase().includes('elect')
+                                  );
+                                  const hStatLow = String(job?.handoverStatus || '').toLowerCase();
+                                  const isComp = dsDesign === 'completed' || hasDesignDelivSent || hasOutgoingDesignHo;
+                                  const isOver = !isComp && status.statusKey === 'overdue';
+                                  const isInProg = dsDesign === 'in_progress' || hStatLow.includes('accepted');
+                                  const label = isComp ? 'Completed' : isOver ? 'Overdue' : isInProg ? 'In Progress' : 'Not Started';
+                                  const cls = isComp
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : isOver
+                                      ? 'bg-rose-50 text-[#C8102E] border-rose-200'
+                                      : isInProg
+                                        ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                        : 'bg-slate-100 text-slate-600 border-slate-200';
+                                  return (
+                                    <span className={`inline-block max-w-full truncate px-1.5 py-0.5 rounded-full text-[9.5px] font-bold border ${cls}`} title={label}>
+                                      {label}
+                                    </span>
+                                  );
+                                })()}
                               </td>
                             </tr>
                           );
@@ -1435,6 +1807,8 @@ export default function DepartmentDashboard({ departmentKey }) {
             )}
           </div>
         </section>
+        {showAdminInsights && myDeadlinesSection}
+        </div>
         )}
 
         {/* Right (xl:col-span-3): Red-Dot Activity Timeline */}
@@ -1453,7 +1827,7 @@ export default function DepartmentDashboard({ departmentKey }) {
           </div>
 
           <div className="p-3.5 flex-1 overflow-y-auto max-h-[440px]">
-            {activitiesLoading ? (
+            {activitiesLoading && activities.length === 0 ? (
               <div className="space-y-3 py-1">
                 {[1, 2, 3, 4].map((i) => (
                   <div key={i} className="h-12 rounded-lg bg-slate-100 animate-pulse" />
@@ -1514,105 +1888,13 @@ export default function DepartmentDashboard({ departmentKey }) {
       </div>
 
       {/* ROW 3 — My Deadlines & Overdue Tracking (Left) + Project & Job Structure (Right) */}
+      {!showAdminInsights && (
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-        <div className="xl:col-span-7 min-w-0">
-          <section className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col min-w-0 h-full">
-          {/* Solid #C8102E Header Bar */}
-          <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-white truncate">
-              My Deadlines &amp; Overdue Tracking
-            </h3>
-            <button
-              type="button"
-              onClick={() => navigate(`/admin/overdue-monitoring?department=${encodeURIComponent(meta.key)}`)}
-              className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-white/95 hover:text-white hover:underline shrink-0 cursor-pointer"
-            >
-              <span>View All</span>
-              <ArrowRight size={13} />
-            </button>
-          </div>
-
-          <div className="p-3.5 flex-1 min-w-0">
-            {overdueLoading ? (
-              <div className="py-10 text-center text-xs text-slate-400">
-                <RefreshCw size={18} className="animate-spin text-[#C8102E] mx-auto mb-2" />
-                Loading deadlines...
-              </div>
-            ) : deadlinePreview.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-400">
-                No tracked deadlines or overdue items in {meta.name}.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[540px] text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
-                      <th className="py-2.5 px-2.5 whitespace-nowrap">Job Name</th>
-                      <th className="py-2.5 px-2.5 whitespace-nowrap">Job No.</th>
-                      <th className="py-2.5 px-2.5 whitespace-nowrap">Project</th>
-                      <th className="py-2.5 px-2.5 whitespace-nowrap">Assigned To</th>
-                      <th className="py-2.5 px-2.5 whitespace-nowrap">Planned Date</th>
-                      <th className="py-2.5 px-2.5 whitespace-nowrap">Delay</th>
-                      <th className="py-2.5 px-2.5 whitespace-nowrap">Reason</th>
-                      <th className="py-2.5 px-2.5 whitespace-nowrap text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {deadlinePreview.map((item, idx) => {
-                      const st = getDeadlineStatusStyle(item.overdueStatus);
-                      const delayDays = Number(item.overdueDays || 0);
-                      const itemReason = [item.latestDelayReason, item.latestRemarks]
-                        .map((v) => String(v || '').trim())
-                        .filter(Boolean)
-                        .join(' — ');
-                      return (
-                        <tr
-                          key={item.scheduleId || `${item.jobId}-${idx}`}
-                          onClick={() => item.jobId && navigate(`/admin/jobs/${item.jobId}?department=${encodeURIComponent(meta.key)}`)}
-                          className="hover:bg-slate-50/80 transition-colors cursor-pointer"
-                        >
-                          <td className="py-2 px-2.5 font-medium text-slate-800 max-w-[120px] truncate" title={item.panelName}>
-                            {item.panelName || '—'}
-                          </td>
-                          <td className="py-2 px-2.5 font-mono font-bold text-[#C8102E] whitespace-nowrap">
-                            {cleanJobNo(item.jobNo) || '—'}
-                          </td>
-                          <td className="py-2 px-2.5 text-slate-600 max-w-[110px] truncate" title={item.projectName}>
-                            {item.projectName || '—'}
-                          </td>
-                          <td className="py-2 px-2.5 text-slate-600 max-w-[100px] truncate" title={item.responsibleEngineer}>
-                            {item.responsibleEngineer || 'Unassigned'}
-                          </td>
-                          <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap tabular-nums">
-                            {formatDate(item.revisedEndDate || item.originalEndDate)}
-                          </td>
-                          <td className="py-2 px-2.5 whitespace-nowrap tabular-nums">
-                            {delayDays > 0 ? (
-                              <span className="font-bold text-[#C8102E]">{delayDays}d</span>
-                            ) : (
-                              <span className="text-slate-400">—</span>
-                            )}
-                          </td>
-                          <td className="py-2 px-2.5 text-slate-600 max-w-[180px] truncate" title={itemReason || 'Pending reason'}>
-                            {itemReason || <span className="text-slate-400">—</span>}
-                          </td>
-                          <td className="py-2 px-2.5 text-right whitespace-nowrap">
-                            <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${st.badge}`}>
-                              {st.label}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </section>
+        <div className={meta.key !== 'design' && !showAdminInsights ? 'xl:col-span-7 min-w-0' : 'xl:col-span-12 min-w-0'}>
+          {myDeadlinesSection}
         </div>
 
-        {meta.key !== 'design' && (
+        {meta.key !== 'design' && !showAdminInsights && (
           <div className="xl:col-span-5 min-w-0">
             <ProjectJobTree
               jobs={baseFilteredJobs}
@@ -1625,16 +1907,19 @@ export default function DepartmentDashboard({ departmentKey }) {
           </div>
         )}
       </div>
+      )}
 
-      {/* ROW 4 — Full-Width Project-wise Cards Grid */}
-      <DeptProjectCardsGrid
-        deptKey={meta.key}
-        deptName={meta.name}
-        jobs={baseFilteredJobs}
-        getStatusInfo={getStatusForCard}
-        getProgressPct={getProgressForCard}
-        isAdmin={showAdminInsights}
-      />
+      {/* ROW 4 — Full-Width Project-wise Cards Grid (hidden for Admin / Keval V Shah) */}
+      {!showAdminInsights && (
+        <DeptProjectCardsGrid
+          deptKey={meta.key}
+          deptName={meta.name}
+          jobs={baseFilteredJobs}
+          getStatusInfo={getStatusForCard}
+          getProgressPct={getProgressForCard}
+          isAdmin={showAdminInsights}
+        />
+      )}
 
       <DepartmentActivityModal
         isOpen={showActivityModal}

@@ -14,6 +14,7 @@ import AddJobsToProjectModal from '../dashboard/components/job-planning/AddJobsT
 import { getProjectName, deriveJobPlanStatus } from '../dashboard/components/job-planning/jobPlanningUtils';
 import { TRACKED_DEPARTMENTS, getNextTargetCompletionLabel } from '../config/workflowConfig';
 import { isAdminUser, formatUserDisplayName } from '../config/authUtils';
+import { isMarketingUser, PACKING_OPTIONS as MARKETING_PACKING_OPTIONS } from '../config/marketingFormConfig';
 import { mergeCanonicalOptions } from './departmentUserOptions';
 import SearchableUserSelect from './SearchableUserSelect';
 import SearchableJobSelect from './SearchableJobSelect';
@@ -23,6 +24,14 @@ import { getAssociatedDateField } from './jobProgress';
 import SimpleHandoverModal from './SimpleHandoverModal';
 import JobExcelImportCard from './components/JobExcelImportCard';
 import ElectricalDesignPriorityModal from './components/ElectricalDesignPriorityModal';
+import { REVISION_COMMENT_OPTIONS } from './components/job-detail/ElectricalDesignPanel';
+
+const DOC_TRACK_LABELS = {
+  GA: 'GA',
+  SLD: 'CS / SLD',
+  BOQ: 'BOM / Indenting',
+  CONTROL: 'CONTROL',
+};
 
 const getAllYearWeekOptions = (year = new Date().getFullYear()) => {
   const options = [];
@@ -166,15 +175,25 @@ const normalizeDatesInObject = (obj) => {
 
 const getTodayIsoDate = () => new Date().toLocaleDateString('en-CA');
 
-const isDateFieldKey = (field) =>
-  /date|submission|received|recived|release|released|complete|start|end|inspection|dispatch|packing|door and service plate/i.test(String(field || '')) ||
-  /^Rev R\d+ PDF$/i.test(String(field || '').trim());
+const isDateFieldKey = (field) => {
+  const clean = String(field || '').trim();
+  if (/^(packing|packing type|packing requirements|inspection call required|dispatch status|name of responsible person checked before packing)$/i.test(clean)) {
+    return false;
+  }
+  if (/(engineer|engg|person|peson|fitter|fiter|wireman|fabricator|painter|assembler|prepare)/i.test(clean)) {
+    return false;
+  }
+  return (
+    /date|submission|received|recived|release|released|complete|start|end|inspection|dispatch|packing|door and service plate/i.test(clean) ||
+    /^Rev R\d+ PDF$/i.test(clean)
+  );
+};
 
 const REV_ZERO_DATE_KEYS = [
-  'Rev R0 GA Start Date', 'Rev R0 GA End Date',
-  'Rev R0 SLD Start Date', 'Rev R0 SLD End Date',
-  'Rev R0 BOQ Start Date', 'Rev R0 BOQ End Date',
-  'Rev R0 CONTROL Start Date', 'Rev R0 CONTROL End Date',
+  'Rev R0 GA Start Date',
+  'Rev R0 SLD Start Date',
+  'Rev R0 BOQ Start Date',
+  'Rev R0 CONTROL Start Date',
   'Rev R0 PDF', 'Client Submission Date R0'
 ];
 
@@ -286,7 +305,6 @@ const marketingCoreFromJob = (job) => {
 
 const REQUIRED_CORE_FIELDS = [
   { key: 'jobNo', label: 'Job Number' },
-  { key: 'panelName', label: 'Panel Name' },
   { key: 'typeOfIndustries', label: 'Industry Type' },
   { key: 'projectName', label: 'Project Name' },
   { key: 'responsibleEnggName', label: 'Responsible Engineer' }
@@ -299,11 +317,6 @@ const REQUIRED_DEPARTMENT_FIELDS = {
     { key: 'Rev R0 GA Name of Peson', label: 'Rev R0 GA Name of Peson' }
   ],
   mechanical: [
-    { key: 'Fabrication Prepare Engnieer Name', label: 'Fabrication Prepare Engnieer Name' },
-    { key: 'Door Details Prepare Engineer Name', label: 'Door Details Prepare Engineer' },
-    { key: 'EXECUTION (PDF) PREPARED ENGINEER', label: 'EXECUTION (PDF) PREPARED ENGINEER', aliases: ['Execution (PDF)'] },
-    { key: 'AS BUILT PREPARED BY ENGINEER (PRODUCTION)', label: 'AS BUILT PREPARED BY ENGINEER (PRODUCTION)', aliases: ['As Built Prepared By'] },
-    { key: 'AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN)', label: 'AS BUILT(PDF) PREPARED BY ENGINEER (DESIGN)', aliases: ['As Built (PDF) Prepared By'] },
     { key: 'Drawign Prepare', label: 'Drawign Prepare' },
     { key: 'Door and Service Plate Prepare Engineer Name', label: 'Door & Service Plate Prepare Engineer' },
     { key: 'DFT Prepare Engineer', label: 'DPT Prepare Engineer' },
@@ -340,7 +353,7 @@ export default function NewJobForm() {
   const navigate = useNavigate();
   const location = useLocation();
   const { id } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const submittingRef = useRef(false);
@@ -363,14 +376,30 @@ export default function NewJobForm() {
   const userDepts = (user?.departments || []).map(d => String(d).toLowerCase().trim());
   const userRole = (user?.role || '').toLowerCase().trim();
   const isAdmin = isAdminUser(user);
-  const isMarketing = userDepts.includes('marketing') || userRole === 'marketing_lead' || userRole === 'mktadmin';
+  const isMarketing = isMarketingUser(user);
   const isMarketingOrAdmin = isAdmin || isMarketing;
   const canEditCore = isMarketingOrAdmin;
   const isUnifiedMarketingUser = isMarketing && !isAdmin;
   const showMarketingSelection = isAdmin ? activeFormDept === 'marketing' : isMarketing;
+  const hideMarketingPlanningButtons = isAdmin ? activeFormDept === 'marketing' : isMarketing;
+  const isMechanicalView = isAdmin
+    ? activeFormDept === 'mechanical'
+    : String(primaryDept || '').toLowerCase().includes('mech');
   const showAllForms = isAdmin;
   const appliedUrlJobIdRef = useRef(false);
   const handleJobSelectRef = useRef(null);
+
+  useEffect(() => {
+    if (id || isAdmin) return;
+    if (!searchParams.get('department')) {
+      const targetDept = primaryDept === 'mechanical' ? 'mechanical' : primaryDept === 'design' ? 'design' : '';
+      if (targetDept) {
+        const next = new URLSearchParams(searchParams);
+        next.set('department', targetDept);
+        setSearchParams(next, { replace: true });
+      }
+    }
+  }, [id, isAdmin, primaryDept, searchParams, setSearchParams]);
 
   useEffect(() => {
     const urlJobId = searchParams.get('jobId');
@@ -470,6 +499,34 @@ export default function NewJobForm() {
     });
   }, [id, user]);
   const [deptFields, setDeptFields] = useState(() => (id ? {} : buildDefaultDeptFields()));
+
+  // Dynamically auto-fill logged-in user name into blank Mechanical fields on mount (never overwrites saved values)
+  useEffect(() => {
+    if (!isMechanicalView) return;
+    const loggedInName = String(user?.name || user?.username || '').trim();
+    if (!loggedInName) return;
+    const mechAutoFields = [
+      'Drawign Prepare',
+      'Door and Service Plate Prepare Engineer Name',
+      'DFT Prepare Engineer',
+      'Programmer Engineer Name',
+      'Name of Fabrication Engineer',
+      'Name of Painter',
+      'Name of Assembler',
+      'Painting and Asembley Checked by Engineer',
+    ];
+    setDeptFields((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      mechAutoFields.forEach((fKey) => {
+        if (!String(next[fKey] || '').trim()) {
+          next[fKey] = loggedInName;
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [isMechanicalView, user?.name, user?.username, selectedJobId]);
   const [docRevisions, setDocRevisions] = useState({
     GA: [0],
     SLD: [0],
@@ -487,29 +544,6 @@ export default function NewJobForm() {
   const [showProjectModal, setShowProjectModal] = useState(false);
   const [editingProjectData, setEditingProjectData] = useState(null);
   const [viewingProject, setViewingProject] = useState(null);
-  const [projectPriorityMap, setProjectPriorityMap] = useState(() => {
-    try {
-      const raw = localStorage.getItem('project_priority_map_v1');
-      return raw ? JSON.parse(raw) : {};
-    } catch {
-      return {};
-    }
-  });
-
-  const updateProjectPriority = (projName, updater) => {
-    const key = String(projName || '').trim().toLowerCase();
-    if (!key) return;
-    setProjectPriorityMap((prev) => {
-      const current = prev[key] || { priorities: [], basis: '' };
-      const next = { ...prev, [key]: updater(current) };
-      try {
-        localStorage.setItem('project_priority_map_v1', JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
-      return next;
-    });
-  };
   const [viewingJobDetail, setViewingJobDetail] = useState(null);
   const [successMessage, setSuccessMessage] = useState('');
   const [addJobsProject, setAddJobsProject] = useState('');
@@ -573,6 +607,8 @@ export default function NewJobForm() {
   const [isTaskConfigured, setIsTaskConfigured] = useState(Boolean(id));
   const [pendingPdfFile, setPendingPdfFile] = useState(null);
   const [excelPanelRows, setExcelPanelRows] = useState([]);
+  const hasUploadedFile = excelPanelRows.length > 0 || Boolean(pendingPdfFile);
+  const isJobNoRequired = canEditCore && !hasUploadedFile;
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [isPriorityModalOpen, setIsPriorityModalOpen] = useState(false);
   const [priorityInitialProject, setPriorityInitialProject] = useState('');
@@ -624,8 +660,7 @@ export default function NewJobForm() {
         }
         return {
           ...prev,
-          [`Rev R${nextRev} ${docType} Start Date`]: prev[`Rev R${nextRev} ${docType} Start Date`] || today,
-          [`Rev R${nextRev} ${docType} End Date`]: prev[`Rev R${nextRev} ${docType} End Date`] || today
+          [`Rev R${nextRev} ${docType} Start Date`]: prev[`Rev R${nextRev} ${docType} Start Date`] || today
         };
       });
     }
@@ -644,6 +679,7 @@ export default function NewJobForm() {
         delete updated[`Rev R${revToRemove} PDF Name of Peson`];
         delete updated[`Rev R${revToRemove} PDF Name of Person`];
         delete updated[`Rev R${revToRemove} PDF Name`];
+        delete updated[`Rev R${revToRemove} PDF Comment`];
         delete updated[`Client Submission Date R${revToRemove}`];
         delete updated[`CLIENT SUBMISSION DATE R${revToRemove}`];
       } else {
@@ -653,6 +689,7 @@ export default function NewJobForm() {
         delete updated[`Rev R${revToRemove} ${docType} End Date`];
         delete updated[`Rev R${revToRemove} ${docType} Name of Peson`];
         delete updated[`Rev R${revToRemove} ${docType} Name of Person`];
+        delete updated[`Rev R${revToRemove} ${docType} Comment`];
       }
       return updated;
     });
@@ -743,8 +780,9 @@ export default function NewJobForm() {
   const validateRequiredFields = () => {
     const missing = [];
 
-    if (isMarketingOrAdmin) {
+    if (isMarketingOrAdmin && !(isMechanicalView && Boolean(selectedJobId))) {
       REQUIRED_CORE_FIELDS.forEach((field) => {
+        if (field.key === 'jobNo' && hasUploadedFile) return;
         if (!hasValue(core[field.key])) missing.push({ id: `core:${field.key}`, label: field.label });
       });
     } else if (!selectedJobId) {
@@ -754,13 +792,9 @@ export default function NewJobForm() {
     requiredDepartments().forEach((department) => {
       let fieldsToValidate = REQUIRED_DEPARTMENT_FIELDS[department] || [];
       if (department === 'design') {
-        fieldsToValidate = [
-          { key: 'BOM Prepare Engnieer Name', label: 'BOM Prepare Engnieer Name' },
-          { key: 'Drawing Submission Engineer Name', label: 'Drawing Submission Engineer Name' },
-          ...(hasAnyR0PersonFilled()
-            ? []
-            : [{ key: 'Rev R0 GA Name of Peson', label: 'Rev R0 GA Name of Peson', aliases: ['Rev R0 GA Name of Person'] }])
-        ];
+        fieldsToValidate = hasAnyR0PersonFilled()
+          ? []
+          : [{ key: 'Rev R0 GA Name of Peson', label: 'Rev R0 GA Name of Peson', aliases: ['Rev R0 GA Name of Person'] }];
       }
       fieldsToValidate.forEach((field) => {
         const value = firstValue(deptFields[field.key], valueByAliases(deptFields, field.aliases || []));
@@ -779,7 +813,7 @@ export default function NewJobForm() {
   const handleSubmit = async (e, shouldSubmitHandover = false) => {
     if (e && e.preventDefault) e.preventDefault();
     if (submittingRef.current || saving) return;
-    if (!id && !isTaskConfigured) {
+    if (!id && !selectedJobId && !isTaskConfigured) {
       setError('Please complete Planning / Task first before creating a job.');
       setTaskModalError('');
       setTaskModalDraft({ ...myTask });
@@ -794,22 +828,34 @@ export default function NewJobForm() {
 
     try {
       let savedJobId;
-      if (id) {
-        // True Edit Mode (/jobs/edit/:id)
-        savedJobId = id;
+      const existingDesignTargetId =
+        id ||
+        (selectedJobId &&
+        (primaryDept === 'design' ||
+          primaryDept === 'mechanical' ||
+          (isAdmin && (activeFormDept === 'design' || activeFormDept === 'mechanical')))
+          ? selectedJobId
+          : '');
+      if (existingDesignTargetId) {
+        // Edit / Update Existing Job Mode (/jobs/edit/:id or Design Form /jobs/new?jobId=:id)
+        savedJobId = existingDesignTargetId;
+        const targetDeptForSave = isAdmin ? activeFormDept : primaryDept;
         for (const [field, value] of Object.entries(deptFields)) {
-          await api.patch(`/jobs/${id}/field`, {
-            department: primaryDept,
+          await api.patch(`/jobs/${existingDesignTargetId}/field`, {
+            department: targetDeptForSave,
             field,
             value
           });
         }
         if (myTask.estimatedEffortHours) {
-          await api.patch(`/jobs/${id}/workflow/my-task`, {
+          await api.patch(`/jobs/${existingDesignTargetId}/workflow/my-task`, {
             estimatedEffort: Number(myTask.estimatedEffortHours),
             targetedDate: myTask.taskTargetCompletionDate
           });
         }
+        clearMasterOptionsCache();
+        navigate(isAdmin ? `/admin/jobs/${savedJobId}?department=${targetDeptForSave}` : `/jobs/${savedJobId}?department=${targetDeptForSave}`);
+        return;
       } else {
         // New Job Mode (/jobs/new): Supports single or N comma-separated Job Nos
         const targetDepartment = isAdmin
@@ -820,7 +866,10 @@ export default function NewJobForm() {
           .split(/[\n,]+/)
           .map((s) => s.replace(/#/g, '').trim())
           .filter(Boolean);
-        const jobNoList = rawJobNos.length > 0 ? rawJobNos : [''];
+        const firstUploadedJobNo = excelPanelRows
+          .map((r) => String(r.jobNo || '').replace(/#/g, '').trim())
+          .find(Boolean) || '';
+        const jobNoList = rawJobNos.length > 0 ? rawJobNos : [firstUploadedJobNo];
         const basePayload = {
           ...core,
           assignedEngineerId: core.assignedEngineerId ? Number(core.assignedEngineerId) : null,
@@ -945,7 +994,46 @@ export default function NewJobForm() {
       } else if (job.fields && typeof job.fields === 'object') {
         loadedFields = Object.assign({}, ...Object.values(job.fields));
       }
-      setDeptFields(loadedFields || {});
+      const finalLoadedFields = { ...(loadedFields || {}) };
+      if (isMechanicalView) {
+        const loggedInName = String(user?.name || user?.username || '').trim();
+        if (loggedInName) {
+          const mechAutoFields = [
+            'Drawign Prepare',
+            'Door and Service Plate Prepare Engineer Name',
+            'DFT Prepare Engineer',
+            'Programmer Engineer Name',
+            'Name of Fabrication Engineer',
+            'Name of Painter',
+            'Name of Assembler',
+            'Painting and Asembley Checked by Engineer',
+          ];
+          mechAutoFields.forEach((fKey) => {
+            if (!String(finalLoadedFields[fKey] || '').trim()) {
+              finalLoadedFields[fKey] = loggedInName;
+            }
+          });
+        }
+      }
+      if (primaryDept === 'design' || (isAdmin && activeFormDept === 'design')) {
+        const loggedInName = String(user?.name || user?.username || '').trim();
+        if (loggedInName) {
+          const designAutoFields = [
+            'Drawing Submission Engineer Name',
+            'BOM Prepare Engnieer Name',
+            'Rev R0 GA Name of Peson',
+            'Rev R0 SLD Name of Peson',
+            'Rev R0 BOQ Name of Peson',
+            'Rev R0 PDF Name of Peson',
+          ];
+          designAutoFields.forEach((fKey) => {
+            if (!String(finalLoadedFields[fKey] || '').trim()) {
+              finalLoadedFields[fKey] = loggedInName;
+            }
+          });
+        }
+      }
+      setDeptFields(finalLoadedFields);
 
       // Auto-detect existing revisions
       const docs = ['GA', 'SLD', 'BOQ', 'CONTROL'];
@@ -988,7 +1076,12 @@ export default function NewJobForm() {
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 [&>*]:min-w-0">
       <div>
         <label className={canEditCore ? requiredLabelClass('core:jobNo') : labelClass}>
-          Job Number {canEditCore && requiredMark}
+          Job Number {isJobNoRequired && requiredMark}
+          {!id && canEditCore && hasUploadedFile && !hasValue(core.jobNo) && (
+            <span className="ml-1.5 text-[10px] font-medium text-emerald-700">
+              (Optional — file uploaded)
+            </span>
+          )}
           {!id && canEditCore && (() => {
             const count = (core.jobNo || '').split(/[\n,]+/).map(s => s.trim()).filter(Boolean).length;
             return count > 1 ? (
@@ -999,18 +1092,27 @@ export default function NewJobForm() {
           })()}
         </label>
         {canEditCore ? (
-          <input required value={core.jobNo} onChange={e => handleCoreChange('jobNo', e.target.value)} className={inputClass} placeholder={!id ? "e.g. RA101/01 or RA101/01, RA101/02" : "e.g. RA101/01"} />
+          <input
+            required={isJobNoRequired}
+            value={core.jobNo}
+            onChange={e => handleCoreChange('jobNo', e.target.value)}
+            className={inputClass}
+            placeholder={
+              !id
+                ? (hasUploadedFile ? "Optional (using uploaded file)" : "e.g. RA101/01 or RA101/01, RA101/02")
+                : "e.g. RA101/01"
+            }
+          />
         ) : (
           <input type="text" readOnly value={core.jobNo || '—'} className={`${inputClass} bg-gray-100 font-medium text-gray-800 cursor-not-allowed outline-none select-all`} />
         )}
       </div>
       <div>
-        <label className={canEditCore ? requiredLabelClass('core:panelName') : labelClass}>
-          Panel Name (Name of Panel) {canEditCore && requiredMark}
+        <label className={labelClass}>
+          Panel Name (Name of Panel)
         </label>
         {canEditCore ? (
           <SearchableCreatableSelect
-            required
             value={core.panelName}
             onChange={val => handleCoreChange('panelName', val)}
             options={PANEL_NAME_OPTIONS}
@@ -1163,8 +1265,13 @@ export default function NewJobForm() {
             <ArrowLeft size={20} />
           </button>
           <div>
-            <h1 className="text-lg font-bold text-gray-900 capitalize">New Job</h1>
-            <p className="text-gray-500 text-xs mt-0.5">Fill all details to initialize a new job for your department</p>
+            <h1 className="text-lg font-bold text-gray-900 capitalize">
+              {!isAdmin && primaryDept === 'design'
+                ? 'Design Form'
+                : !isAdmin && primaryDept === 'mechanical'
+                  ? 'Mechanical Form'
+                  : 'New Job'}
+            </h1>
           </div>
         </div>
         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-200 text-xs shrink-0">
@@ -1189,13 +1296,10 @@ export default function NewJobForm() {
             <h1 className="text-base sm:text-lg font-bold text-slate-900">
               Project &amp; Job Management
             </h1>
-            <p className="text-[11px] text-slate-500">
-              One Project Name &rarr; Multiple Job Numbers &rarr; Individual Department Details &amp; Job Planning
-            </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {(() => {
             const list = existingJobs.length > 0 ? existingJobs : jobs;
             const projSet = new Set(projects.map((p) => (p.name || '').trim()).filter(Boolean));
@@ -1207,20 +1311,23 @@ export default function NewJobForm() {
               if (st === 'Planned') planned += 1;
               if (st === 'In Progress') inProg += 1;
             });
+            const isDesignView = primaryDept === 'design' || (isAdmin && activeFormDept === 'design');
             const cards = [
               { label: 'Total Projects', value: projSet.size, Icon: FolderKanban, cls: 'bg-slate-100 text-slate-700' },
               { label: 'Total Jobs', value: list.length, Icon: Briefcase, cls: 'bg-red-50 text-[#C8102E]' },
               { label: 'Planned Jobs', value: planned, Icon: CalendarCheck2, cls: 'bg-slate-100 text-slate-700' },
-              { label: 'In Progress Jobs', value: inProg, Icon: Clock, cls: 'bg-[#F1F5F9] text-[#C8102E]' }
+              ...(!isDesignView
+                ? [{ label: 'In Progress Jobs', value: inProg, Icon: Clock, cls: 'bg-[#F1F5F9] text-[#C8102E]' }]
+                : [])
             ];
             return cards.map(({ label, value, Icon, cls }) => (
-              <div key={label} className="rounded-lg border border-slate-200/80 bg-slate-50/50 px-3 py-2.5 flex items-center justify-between">
-                <div>
-                  <span className="text-[11px] font-semibold text-slate-500 block">{label}</span>
-                  <span className="text-lg font-bold text-slate-900">{value}</span>
+              <div key={label} className="rounded-xl border border-slate-200/90 bg-slate-50/60 px-3.5 py-2.5 min-h-[64px] flex items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <span className="text-[11px] font-semibold text-slate-500 block truncate">{label}</span>
+                  <span className="text-lg font-bold text-slate-900 tabular-nums leading-tight block">{value}</span>
                 </div>
-                <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${cls}`}>
-                  <Icon size={14} />
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${cls}`}>
+                  <Icon size={15} />
                 </div>
               </div>
             ));
@@ -1244,216 +1351,23 @@ export default function NewJobForm() {
         </div>
       )}
 
-      {/* Project Master & Job Selection Card (Visible for All Users, Departments & Admins) */}
-      <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-visible relative z-30">
-        <div className={`px-4 py-2.5 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-          showExistingProjectSelection ? 'border-b border-slate-200 rounded-t-[9px]' : 'rounded-[9px]'
-        }`}>
-          <label className="flex items-start sm:items-center gap-2.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={showExistingProjectSelection}
-              onChange={(e) => setShowExistingProjectSelection(e.target.checked)}
-              className="mt-0.5 sm:mt-0 w-4 h-4 rounded border-slate-300 text-[#C8102E] focus:ring-[#C8102E] cursor-pointer"
-            />
-            <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-800 block">
-                Project Master ({projects.length}) &amp; Job Selection
-              </span>
-              <span className="text-[11px] text-slate-500 block">
-                Create a Project once, view details, add multiple Job Numbers, or pick an existing job template.
-              </span>
-            </div>
-          </label>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {!id && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPriorityInitialProject('');
-                  setIsPriorityModalOpen(true);
-                }}
-                className="h-7 px-2.5 rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
-              >
-                <CheckSquare size={12} />
-                <span>Electrical Design Priority</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowPlanningModal(true)}
-              className="h-7 px-2.5 rounded-md border border-[#C8102E]/30 bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[#C8102E] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-            >
-              <FolderKanban size={12} />
-              <span>Project Planning</span>
-            </button>
-            {selectedJobId && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedJobId('');
-                  setCore(buildDefaultCore(user));
-                  setDeptFields(buildDefaultDeptFields());
-                  setCurrentJob(null);
-                  setShowExistingProjectSelection(false);
-                }}
-                className="text-[11px] text-[#C8102E] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                + Switch to Create New Job (Blank)
-              </button>
-            )}
-          </div>
-        </div>
-
-        {showExistingProjectSelection && (
-          <div className="p-3.5 space-y-3">
-            {projects.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 [&>*]:min-w-0">
-                {projects.map((proj) => {
-                  const childJobs = (existingJobs.length > 0 ? existingJobs : jobs).filter(
-                    (j) => getProjectName(j).toLowerCase() === (proj.name || '').trim().toLowerCase()
-                  );
-                  const isActiveProj =
-                    (core.projectName || '').trim().toLowerCase() === (proj.name || '').trim().toLowerCase();
-                  const pKey = (proj.name || '').trim().toLowerCase();
-                  const pInfo = projectPriorityMap[pKey] || { priorities: [], basis: '' };
-                  const togglePriority = (label) => {
-                    updateProjectPriority(proj.name, (curr) => {
-                      const exists = curr.priorities.includes(label);
-                      return {
-                        ...curr,
-                        priorities: exists
-                          ? curr.priorities.filter((x) => x !== label)
-                          : [...curr.priorities, label],
-                      };
-                    });
-                  };
-                  const toggleBasis = (label) => {
-                    updateProjectPriority(proj.name, (curr) => ({
-                      ...curr,
-                      basis: curr.basis === label ? '' : label,
-                    }));
-                  };
-                  return (
-                    <div
-                      key={proj.name}
-                      className={`w-full rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-all shadow-2xs ${
-                        isActiveProj
-                          ? 'border-[#C8102E] bg-red-50/20 ring-1 ring-[#C8102E]/25'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
-                      }`}
-                    >
-                      {/* Top Header: Icon + Name + Job Count & Status */}
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <span className="w-9 h-9 rounded-full bg-red-50 text-[#C8102E] border border-red-100 flex items-center justify-center shrink-0">
-                          <Building2 size={16} strokeWidth={2} />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-bold text-slate-900 truncate leading-tight" title={proj.name}>
-                            {proj.name}
-                          </p>
-                          <div className="flex items-center gap-1.5 mt-1 text-[11px] text-slate-500 flex-wrap">
-                            <span className="font-medium">
-                              {childJobs.length} Job{childJobs.length === 1 ? '' : 's'}
-                            </span>
-                            <span>&bull;</span>
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold leading-none">
-                              {proj.status || 'Active'}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Project Priority (1, 2, 3) & Priority Basis (As per Plan only) */}
-                      <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 divide-y divide-slate-200/70 text-[11px]">
-                        <div className="p-2.5 space-y-1.5">
-                          <span className="block font-bold text-slate-800 text-[11px]">
-                            Project Priority
-                          </span>
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                            {['Priority 1', 'Priority 2', 'Priority 3'].map((pLabel) => {
-                              const checked = pInfo.priorities.includes(pLabel);
-                              return (
-                                <label
-                                  key={pLabel}
-                                  className="inline-flex items-center gap-1.5 cursor-pointer select-none font-medium text-slate-700"
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() => togglePriority(pLabel)}
-                                    className="w-3.5 h-3.5 rounded border-red-300 text-[#C8102E] accent-[#C8102E] cursor-pointer"
-                                  />
-                                  <span className={checked ? 'text-[#C8102E] font-semibold' : ''}>
-                                    {pLabel}
-                                  </span>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="p-2.5 space-y-1.5">
-                          <span className="block font-bold text-slate-800 text-[11px]">
-                            Priority Basis
-                          </span>
-                          <label className="inline-flex items-center gap-1.5 cursor-pointer select-none font-medium text-slate-700">
-                            <input
-                              type="radio"
-                              name={`priority-basis-${pKey}`}
-                              checked={pInfo.basis === 'As per Plan'}
-                              onClick={() => toggleBasis('As per Plan')}
-                              onChange={() => {}}
-                              className="w-3.5 h-3.5 text-[#C8102E] accent-[#C8102E] cursor-pointer"
-                            />
-                            <span className={pInfo.basis === 'As per Plan' ? 'text-[#C8102E] font-semibold' : ''}>
-                              As per Plan
-                            </span>
-                          </label>
-                        </div>
-                      </div>
-
-                      {/* Bottom Actions: Single View Details + Add Job */}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setViewingProject(proj)}
-                          className="flex-1 min-w-[100px] h-8 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
-                        >
-                          <Eye size={12} />
-                          <span>View Details</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setModalSelectedJob(childJobs[0] || null);
-                            setShowPlanningModal(true);
-                          }}
-                          className="flex-1 min-w-[100px] h-8 px-2.5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
-                        >
-                          <Plus size={12} />
-                          <span>Add Job</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-          </div>
-        )}
-      </div>
-
       {/* Universal Existing Job Pre-Fill Selector (All Users & Departments) */}
-      <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 p-4 overflow-visible relative z-20">
+      <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 px-3 py-2 overflow-visible relative z-20 max-w-xl">
         <SearchableJobSelect
-          jobs={jobs}
+          jobs={
+            isMechanicalView && !isAdmin
+              ? jobs.filter((j) => {
+                  const mechStatus = String(j?.departmentStatus?.mechanical || '').toLowerCase();
+                  const lifeStatus = String(j?.status || j?.lifecycleStatus || '').toLowerCase();
+                  return mechStatus !== 'completed' && lifeStatus !== 'completed';
+                })
+              : jobs
+          }
           selectedJobId={selectedJobId}
           onSelectJob={(job) => {
             handleJobSelect(job.id);
             setShowExistingProjectSelection(false);
-            if (!id) {
+            if (!id && !hideMarketingPlanningButtons) {
               setPriorityInitialProject(getProjectName(job) || '');
               setIsPriorityModalOpen(true);
             }
@@ -1467,6 +1381,97 @@ export default function NewJobForm() {
           loading={loading}
         />
       </div>
+
+      {/* Read-Only Electrical Design — GA Details (Mechanical View Only, Shown After Selecting a Job) */}
+      {isMechanicalView && Boolean(selectedJobId) && Boolean(currentJob) && (() => {
+        const designData = currentJob?.fields?.design || currentJob?.allDepartmentsData?.design || {};
+        const getCI = (key) => {
+          if (designData[key] !== undefined && designData[key] !== null && String(designData[key]).trim() !== '') {
+            return String(designData[key]).trim();
+          }
+          const lower = key.toLowerCase();
+          const matchKey = Object.keys(designData).find((k) => k.toLowerCase() === lower);
+          if (matchKey && designData[matchKey] !== undefined && designData[matchKey] !== null && String(designData[matchKey]).trim() !== '') {
+            return String(designData[matchKey]).trim();
+          }
+          return '';
+        };
+        const gaRevs = [];
+        for (let r = 0; r <= 10; r += 1) {
+          const startDate = getCI(`Rev R${r} GA Start Date`);
+          const endDate = getCI(`Rev R${r} GA End Date`);
+          const person = getCI(`Rev R${r} GA Name of Peson`);
+          const comment = getCI(`Rev R${r} GA Comment`);
+          if (r === 0 || startDate || endDate || person || comment) {
+            gaRevs.push({ r, startDate, endDate, person, comment });
+          }
+        }
+        return (
+          <div className="bg-white rounded-[9px] shadow-2xs border border-slate-200 overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">
+                Electrical Design — GA Details
+              </h3>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-semibold border border-slate-200">
+                Read-Only
+              </span>
+            </div>
+            <div className="p-4 space-y-4">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pb-3 border-b border-slate-100">
+                <div>
+                  <span className="block text-[11px] font-semibold text-slate-500">Planned Date</span>
+                  <span className="text-xs font-semibold text-slate-900">{getCI('Design Planned Date') || '—'}</span>
+                </div>
+                <div>
+                  <span className="block text-[11px] font-semibold text-slate-500">Drawing Submission Eng.</span>
+                  <span className="text-xs font-semibold text-slate-900">{getCI('Drawing Submission Engineer Name') || '—'}</span>
+                </div>
+                <div>
+                  <span className="block text-[11px] font-semibold text-slate-500">SO No. (ERP)</span>
+                  <span className="text-xs font-semibold text-slate-900">{getCI('SO No. of ERP System') || '—'}</span>
+                </div>
+                <div>
+                  <span className="block text-[11px] font-semibold text-slate-500">BOM Prep Eng.</span>
+                  <span className="text-xs font-semibold text-slate-900">{getCI('BOM Prepare Engnieer Name') || '—'}</span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  GA Revisions
+                </span>
+                <div className="flex flex-wrap gap-3">
+                    {gaRevs.map((rev) => (
+                      <div key={rev.r} className="w-[260px] max-w-full rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 space-y-1.5">
+                        <span className="inline-block text-[11px] font-bold text-[#C8102E]">
+                          Rev R{rev.r}
+                        </span>
+                        <div className="space-y-1 text-xs">
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-500 font-medium">Start Date:</span>
+                            <span className="text-slate-900 font-semibold">{rev.startDate || '—'}</span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-500 font-medium">End Date:</span>
+                            <span className="text-slate-900 font-semibold">{rev.endDate || '—'}</span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-500 font-medium">Person:</span>
+                            <span className="text-slate-900 font-semibold">{rev.person || '—'}</span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-500 font-medium">Comments:</span>
+                            <span className="text-slate-900 font-semibold">{rev.comment || '—'}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <form ref={formTopRef} onSubmit={handleSubmit} className="space-y-4">
 
@@ -1638,13 +1643,29 @@ export default function NewJobForm() {
                 </div>
                 <div>
                   <label className={labelClass}>Packing Requirements</label>
-                  <SearchableCreatableSelect
-                    value={deptFields['Packing'] || ''}
-                    onChange={val => handleDeptChange('Packing', val)}
-                    options={PACKING_OPTIONS}
-                    placeholder="Select or type packing..."
-                    className={inputClass}
-                  />
+                  <select
+                    value={
+                      deptFields['Packing'] && !/^\d{4}-\d{2}-\d{2}$/.test(String(deptFields['Packing']).trim())
+                        ? deptFields['Packing']
+                        : ''
+                    }
+                    onChange={e => handleDeptChange('Packing', e.target.value)}
+                    className={selectClass}
+                  >
+                    <option value="">Select packing...</option>
+                    {deptFields['Packing'] &&
+                      !/^\d{4}-\d{2}-\d{2}$/.test(String(deptFields['Packing']).trim()) &&
+                      !MARKETING_PACKING_OPTIONS.includes(deptFields['Packing']) && (
+                        <option value={deptFields['Packing']}>
+                          {deptFields['Packing']}
+                        </option>
+                      )}
+                    {MARKETING_PACKING_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className={labelClass}>Inspection Call Required</label>
@@ -1734,7 +1755,7 @@ export default function NewJobForm() {
             <div className="px-4 py-2.5 border-b border-slate-200 bg-emerald-100/70 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-emerald-950">Drawing Submission Date and Engineer Name</h3>
-                <p className="text-[11px] text-emerald-800 mt-0.5">Manage revisions (+ / -) independently for GA, SLD, BOQ, and CONTROL</p>
+                <p className="text-[11px] text-emerald-800 mt-0.5">Manage revisions (+ / -) independently for GA, CS / SLD, BOM / Indenting, and CONTROL</p>
               </div>
             </div>
 
@@ -1742,13 +1763,14 @@ export default function NewJobForm() {
               {['GA', 'SLD', 'BOQ', 'CONTROL'].map(doc => {
                 const revs = docRevisions[doc] || [0];
                 const maxRev = Math.max(...revs, 0);
+                const docLabel = DOC_TRACK_LABELS[doc] || doc;
 
                 return (
                   <div key={doc} className="p-4 border border-gray-200 rounded-xl bg-gray-50/70 space-y-3">
                     <div className="flex items-center justify-between border-b border-gray-200/80 pb-2">
                       <div className="flex items-center gap-2">
                         <span className="font-black text-sm text-green-900 bg-green-200 px-2.5 py-0.5 rounded-md">
-                          {doc}
+                          {docLabel}
                         </span>
                         <span className="text-xs text-gray-500 font-medium">
                           Revisions: {revs.map(r => `R${r}`).join(', ')}
@@ -1760,6 +1782,7 @@ export default function NewJobForm() {
                       const startKey = `Rev R${rev} ${doc} START DATE`;
                       const endKey = `Rev R${rev} ${doc} END DATE`;
                       const personKey = `Rev R${rev} ${doc} Name of Peson`;
+                      const commentKey = `Rev R${rev} ${doc} Comment`;
                       const oldStartKey = `Rev R${rev} ${doc} Start Date`;
                       const oldEndKey = `Rev R${rev} ${doc} End Date`;
                       const oldPersonKey = `Rev R${rev} ${doc} Name of Person`;
@@ -1767,7 +1790,7 @@ export default function NewJobForm() {
                       return (
                         <div
                           key={rev}
-                          className={`grid grid-cols-1 md:grid-cols-[90px_repeat(2,minmax(0,1fr))_minmax(0,1.2fr)_auto] gap-3 items-end p-3 rounded-lg border transition-all ${
+                          className={`grid grid-cols-1 md:grid-cols-[90px_repeat(2,minmax(0,1fr))_minmax(0,1.1fr)_minmax(0,1fr)_auto] gap-3 items-end p-3 rounded-lg border transition-all ${
                             rev === 0 ? 'bg-white border-gray-200' : 'bg-green-50/60 border-green-200'
                           }`}
                         >
@@ -1780,21 +1803,11 @@ export default function NewJobForm() {
                           </div>
 
                           <div>
-                            <label className={labelClass}>Rev R{rev} {doc} START DATE</label>
+                            <label className={labelClass}>Rev R{rev} {docLabel} START DATE</label>
                             <input
                               type="date"
                               value={deptFields[startKey] || deptFields[oldStartKey] || ''}
                               onChange={e => handleDeptChange(startKey, e.target.value)}
-                              className={inputClass}
-                            />
-                          </div>
-
-                          <div>
-                            <label className={labelClass}>Rev R{rev} {doc} END DATE</label>
-                            <input
-                              type="date"
-                              value={deptFields[endKey] || deptFields[oldEndKey] || ''}
-                              onChange={e => handleDeptChange(endKey, e.target.value)}
                               className={inputClass}
                             />
                           </div>
@@ -1815,6 +1828,20 @@ export default function NewJobForm() {
                             </select>
                           </div>
 
+                          <div>
+                            <label className={labelClass}>Comments</label>
+                            <select
+                              value={deptFields[commentKey] || ''}
+                              onChange={e => handleDeptChange(commentKey, e.target.value)}
+                              className={selectClass}
+                            >
+                              <option value="">-- Select --</option>
+                              {REVISION_COMMENT_OPTIONS.map(opt => (
+                                <option key={opt} value={opt}>{opt}</option>
+                              ))}
+                            </select>
+                          </div>
+
                           {/* + and - Action Buttons for this document row */}
                           <div className="flex items-center gap-1.5 md:pb-1">
                             {rev > 0 && (
@@ -1822,7 +1849,7 @@ export default function NewJobForm() {
                                 type="button"
                                 onClick={() => handleRemoveDocRevision(doc, rev)}
                                 className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-bold text-red-700 bg-red-100 hover:bg-red-200 border border-red-300 rounded-lg transition-colors cursor-pointer shadow-xs"
-                                title={`Remove Rev R${rev} for ${doc}`}
+                                title={`Remove Rev R${rev} for ${docLabel}`}
                               >
                                 <Minus size={14} className="stroke-[2.5]" />
                                 <span>-</span>
@@ -1834,10 +1861,10 @@ export default function NewJobForm() {
                                 type="button"
                                 onClick={() => handleAddDocRevision(doc)}
                                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-green-900 bg-green-200 hover:bg-green-300 border border-green-400 rounded-lg transition-colors cursor-pointer shadow-xs"
-                                title={`Add Rev R${rev + 1} for ${doc}`}
+                                title={`Add Rev R${rev + 1} for ${docLabel}`}
                               >
                                 <Plus size={14} className="stroke-[2.5]" />
-                                <span>+ {doc} R{rev + 1}</span>
+                                <span>+ {docLabel} R{rev + 1}</span>
                               </button>
                             )}
                           </div>
@@ -1862,7 +1889,7 @@ export default function NewJobForm() {
                   return (
                     <div
                       key={rev}
-                      className="grid grid-cols-1 md:grid-cols-[90px_repeat(4,minmax(0,1fr))_auto] gap-3 items-end p-3 rounded-lg border border-green-200/80 bg-white"
+                      className="grid grid-cols-1 md:grid-cols-[90px_repeat(5,minmax(0,1fr))_auto] gap-3 items-end p-3 rounded-lg border border-green-200/80 bg-white"
                     >
                       <div className="md:pb-2.5">
                         <span className={`inline-flex items-center text-xs font-bold px-2.5 py-1 rounded-full ${
@@ -1899,16 +1926,6 @@ export default function NewJobForm() {
                       </div>
 
                       <div>
-                        <label className={labelClass}>CLIENT SUBMISSION DATE R{rev}</label>
-                        <input
-                          type="date"
-                          value={deptFields[`Client Submission Date R${rev}`] || deptFields[`CLIENT SUBMISSION DATE R${rev}`] || ''}
-                          onChange={e => handleDeptChange(`Client Submission Date R${rev}`, e.target.value)}
-                          className={inputClass}
-                        />
-                      </div>
-
-                      <div>
                         <label className={labelClass}>Rev R{rev} PDF Status</label>
                         <select
                           value={deptFields[`Rev R${rev} PDF Status`] || ''}
@@ -1919,6 +1936,20 @@ export default function NewJobForm() {
                           <option value="Submitted">Submitted</option>
                           <option value="Approved">Approved</option>
                           <option value="N/A">N/A</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className={labelClass}>Comments</label>
+                        <select
+                          value={deptFields[`Rev R${rev} PDF Comment`] || ''}
+                          onChange={e => handleDeptChange(`Rev R${rev} PDF Comment`, e.target.value)}
+                          className={selectClass}
+                        >
+                          <option value="">-- Select --</option>
+                          {REVISION_COMMENT_OPTIONS.map(opt => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
                         </select>
                       </div>
 
@@ -2262,8 +2293,8 @@ export default function NewJobForm() {
       )}
 
       {/* Planning / Task Pop-Up Modal */}
-      {/* Electrical Design Priority Popup (New Job Registration only) */}
-      {!id && (
+      {/* Electrical Design Priority Popup (New Job Registration only, hidden for Marketing) */}
+      {!id && !hideMarketingPlanningButtons && (
         <ElectricalDesignPriorityModal
           isOpen={isPriorityModalOpen}
           onClose={() => setIsPriorityModalOpen(false)}
@@ -2439,8 +2470,14 @@ export default function NewJobForm() {
                     : '';
                   const nextTask = { ...taskModalDraft, taskEndDate: normalizedEnd };
                   setMyTask(nextTask);
-                  if (showMarketingSelection && normalizedEnd && /^\d{4}-\d{2}-\d{2}$/.test(normalizedEnd)) {
-                    setCore(prev => ({ ...prev, dataGivenToDesign: normalizedEnd }));
+                  const weekIso = taskModalDraft.taskTargetCompletionDate
+                    ? (/^\d{4}-\d{2}-\d{2}/.test(taskModalDraft.taskTargetCompletionDate)
+                        ? taskModalDraft.taskTargetCompletionDate.slice(0, 10)
+                        : (getIsoDateFromWeekLabel(taskModalDraft.taskTargetCompletionDate) || ''))
+                    : '';
+                  const dataGivenIso = weekIso || (normalizedEnd && /^\d{4}-\d{2}-\d{2}$/.test(normalizedEnd) ? normalizedEnd : '');
+                  if ((showMarketingSelection || isAdmin) && dataGivenIso) {
+                    setCore(prev => ({ ...prev, dataGivenToDesign: dataGivenIso }));
                   }
                   setIsTaskConfigured(true);
                   setIsTaskModalOpen(false);
@@ -2454,8 +2491,8 @@ export default function NewJobForm() {
         </div>
       )}
 
-      {/* Project Planning Pop-Up Modal */}
-      {showPlanningModal && (
+      {/* Project Planning Pop-Up Modal (hidden for Marketing & Mechanical Design) */}
+      {showPlanningModal && !hideMarketingPlanningButtons && !isMechanicalView && !(primaryDept === 'design' || (isAdmin && activeFormDept === 'design')) && (
         <div className="fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[94vh] sm:max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
@@ -2561,11 +2598,7 @@ export default function NewJobForm() {
         isOpen={Boolean(viewingProject)}
         onClose={() => setViewingProject(null)}
         project={viewingProject}
-        priorityInfo={
-          viewingProject
-            ? projectPriorityMap[(viewingProject.name || '').trim().toLowerCase()] || null
-            : null
-        }
+        priorityInfo={null}
         projectJobs={
           viewingProject
             ? (existingJobs.length > 0 ? existingJobs : jobs).filter(

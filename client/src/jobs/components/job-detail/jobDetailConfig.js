@@ -104,21 +104,35 @@ export function getDepartmentRegisters(deptKey) {
   }));
 }
 
+function lookupCaseInsensitive(obj, field) {
+  if (!obj || typeof obj !== 'object') return undefined;
+  if (obj[field] !== undefined) return obj[field];
+  const needle = String(field || '').trim().toLowerCase();
+  const matchedKey = Object.keys(obj).find((k) => String(k || '').trim().toLowerCase() === needle);
+  return matchedKey !== undefined ? obj[matchedKey] : undefined;
+}
+
 export function getDeptFieldValue(job, deptKey, field) {
   if (!job) return '';
   let val = '';
   if (deptKey === 'marketing') {
     val =
       job[field] ??
-      job.fields?.marketing?.[field] ??
-      job.marketingFields?.[field];
+      lookupCaseInsensitive(job.fields?.marketing, field) ??
+      lookupCaseInsensitive(job.marketingFields, field);
     if ((val === undefined || val === null || val === '') && (field === 'Project Complexity' || field === 'complexity')) {
       val = job.fields?.complexity ?? job.complexity ?? '';
     }
-  } else if (job.allDepartmentsData?.[deptKey]?.[field] !== undefined) {
-    val = job.allDepartmentsData[deptKey][field];
-  } else if (job.fields?.[deptKey]?.[field] !== undefined) {
-    val = job.fields[deptKey][field];
+  } else {
+    const fromAll = lookupCaseInsensitive(job.allDepartmentsData?.[deptKey], field);
+    const fromFields = lookupCaseInsensitive(job.fields?.[deptKey], field);
+    if (fromAll !== undefined && fromAll !== null && String(fromAll).trim() !== '') {
+      val = fromAll;
+    } else if (fromFields !== undefined) {
+      val = fromFields;
+    } else if (fromAll !== undefined) {
+      val = fromAll;
+    }
   }
   return val === undefined || val === null ? '' : val;
 }

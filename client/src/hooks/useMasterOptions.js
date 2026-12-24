@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import api from '../services/api';
 import { EXCEL_PANEL_OPTIONS } from '../config/excelPanelOptions';
+import { DEFAULT_INDUSTRY_OPTIONS, PACKING_OPTIONS } from '../config/marketingFormConfig';
 
 function mergeUniqueStrings(primary = [], secondary = []) {
   const seen = new Set();
@@ -21,9 +22,9 @@ const EMPTY_OPTIONS = {
   customers: [],
   panels: EXCEL_PANEL_OPTIONS,
   panelTypes: [],
-  industries: [],
+  industries: DEFAULT_INDUSTRY_OPTIONS,
   fabricators: [],
-  packingTypes: [],
+  packingTypes: PACKING_OPTIONS,
   transports: [],
   usersByDepartment: {
     marketing: [],
@@ -63,9 +64,9 @@ export default function useMasterOptions() {
         customers: Array.isArray(data.customers) ? data.customers : [],
         panels: mergeUniqueStrings(Array.isArray(data.panels) ? data.panels : [], EXCEL_PANEL_OPTIONS),
         panelTypes: Array.isArray(data.panelTypes) ? data.panelTypes : [],
-        industries: Array.isArray(data.industries) ? data.industries : [],
+        industries: mergeUniqueStrings(DEFAULT_INDUSTRY_OPTIONS, Array.isArray(data.industries) ? data.industries : []),
         fabricators: Array.isArray(data.fabricators) ? data.fabricators : [],
-        packingTypes: Array.isArray(data.packingTypes) ? data.packingTypes : [],
+        packingTypes: mergeUniqueStrings(PACKING_OPTIONS, Array.isArray(data.packingTypes) ? data.packingTypes : []),
         transports: Array.isArray(data.transports) ? data.transports : [],
         usersByDepartment: {
           ...EMPTY_OPTIONS.usersByDepartment,

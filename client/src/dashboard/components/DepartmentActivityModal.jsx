@@ -78,21 +78,33 @@ export function formatActivitySummary(act) {
   }
 
   if (actionKey.includes('HAND') || actionKey.includes('RETURN') || actionKey.includes('ACCEPT')) {
-    const receiver = String(nv.receiverName || nv.responsible_engg || nv.responsibleEngineer || '').trim();
     const toRaw = nv.toDepartment || nv.to_department || act.toDepartment || '';
+    const receiver = String(
+      nv.receiverName ||
+      nv.responsible_engg ||
+      nv.responsibleEngineer ||
+      nv.targetAssignedUserName ||
+      toRaw ||
+      ''
+    ).trim();
     const isReturn = actionKey.includes('RETURN');
     const isAccept = actionKey.includes('ACCEPT');
     const isHandover = actionKey.includes('HAND');
     const approver = String(nv.acceptedBy || performer).trim();
+
+    if (isAccept) {
+      return `${approver} accepted the Job`;
+    }
+    if (isHandover) {
+      const target = receiver || toRaw;
+      return target
+        ? `${performer} completed & handed over to ${target}`
+        : `${performer} completed & handed over this job`;
+    }
+
     const whoFlow = isReturn
       ? (receiver ? `${performer} returned job to ${receiver}` : `${performer} returned this job`)
-      : isAccept
-        ? (receiver && receiver.toLowerCase() !== approver.toLowerCase()
-          ? `${approver} approved handover (Design: ${receiver})`
-          : `${approver} approved handover`)
-      : isHandover
-        ? (receiver ? `${performer} completed & handed over to ${receiver}` : `${performer} completed & handed over this job`)
-        : (receiver ? `${performer} → ${receiver}` : performer);
+      : (receiver ? `${performer} → ${receiver}` : performer);
     const deptFlow = toRaw ? `${nv.fromDepartment || act.department || ''} → ${toRaw}` : '';
     const handoverOpt = String(nv.handoverStatus || '').trim();
     const handoverOptBy = String(nv.handoverStatusBy || approver || performer || '').trim();

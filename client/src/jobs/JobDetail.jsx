@@ -33,6 +33,7 @@ import 'jspdf-autotable';
 import JobHeaderBar from './components/job-detail/JobHeaderBar';
 import RegisterFieldEditor from './components/job-detail/RegisterFieldEditor';
 import ElectricalDesignPanel from './components/job-detail/ElectricalDesignPanel';
+import MechanicalDesignPanel from './components/job-detail/MechanicalDesignPanel';
 import { getDepartmentRegisters } from './components/job-detail/jobDetailConfig';
 import HandoverInfoBar from './components/job-detail/HandoverInfoBar';
 import ActivityHistoryModal, { ActivityEventItem } from './components/job-detail/ActivityHistoryModal';
@@ -186,17 +187,122 @@ export default function JobDetail() {
     [departmentRequiredFieldsMap, activeDeptKey]
   );
 
+  const visibleTimelineEvents = useMemo(() => {
+    const rawEvents = Array.isArray(timelineData.events) ? timelineData.events : [];
+    const isKavanUser = String(user?.name || user?.username || '').trim().toLowerCase().includes('kavan');
+    const isPurchaseScope = activeDeptKey === 'purchase' || isKavanUser;
+    if (!isPurchaseScope) return rawEvents;
+
+    return rawEvents.filter((evt) => {
+      const nv = evt?.newValue && typeof evt.newValue === 'object' ? evt.newValue : {};
+      const deptBlob = [
+        evt?.toDepartment,
+        evt?.fromDepartment,
+        evt?.senderDepartment,
+        evt?.department,
+        nv.toDepartment,
+        nv.fromDepartment,
+        nv.senderDepartment,
+        nv.targetDepartment,
+      ]
+        .map((v) => String(v || '').toLowerCase())
+        .join(' ');
+      if (deptBlob.includes('purch') || deptBlob.includes('proc')) return true;
+
+      const userBlob = [
+        evt?.receiverName,
+        evt?.assignedToUserName,
+        evt?.targetAssignedUserName,
+        evt?.acceptedBy,
+        evt?.senderName,
+        evt?.performed_by,
+        evt?.performedBy,
+        nv.acceptedBy,
+        nv.assignedToUserName,
+        nv.targetAssignedUserName,
+        nv.responsibleEngineer,
+        nv.handedOverBy,
+      ]
+        .map((v) => String(v || '').toLowerCase())
+        .join(' ');
+      if (userBlob.includes('kavan')) return true;
+
+      const notesBlob = [
+        evt?.notes,
+        Array.isArray(nv.deliverables) ? nv.deliverables.join(' ') : '',
+      ]
+        .map((v) => String(v || '').toLowerCase())
+        .join(' ');
+      if (notesBlob.includes('bom') || notesBlob.includes('indenting')) return true;
+
+      return false;
+    });
+  }, [timelineData.events, activeDeptKey, user?.name, user?.username]);
+
   const missingDepartmentFields = useMemo(() => {
     if (!job) return [];
     return getMissingDepartmentFields(job, activeDeptKey, activeRequiredFields);
   }, [activeDeptKey, job, activeRequiredFields]);
 
   const handleOpenHandover = async () => {
-    if (missingDepartmentFields.length > 0) {
-      setModalState(prev => ({ ...prev, clarificationOpen: true }));
+    const effectiveMissing =
+      activeDeptKey === 'marketing'
+        ? missingDepartmentFields.filter((lbl) => {
+            const low = String(lbl || '').toLowerCase();
+            const sched =
+              job?.fields?.marketing?.excelPanelSchedule ||
+              job?.allDepartmentsData?.marketing?.excelPanelSchedule ||
+              [];
+            const firstRow = Array.isArray(sched) && sched.length > 0 ? sched[0] : null;
+            if (low.includes('panel name') || low.includes('name of panel')) {
+              const val = job?.panelName || job?.panel_name || firstRow?.panelName || firstRow?.['Name of Panel'];
+              return !String(val || '').trim();
+            }
+            if (low.includes('panel type') || low.includes('type of panel')) {
+              const val = job?.panelType || job?.panel_type || firstRow?.panelType || firstRow?.['Type of Panel'];
+              return !String(val || '').trim();
+            }
+            return true;
+          })
+        : missingDepartmentFields;
+
+    if (activeDeptKey === 'mechanical') {
+      try {
+        const usersRes = await api.get('/users?department=production').catch(() => null);
+        const rawUsers = Array.isArray(usersRes?.data)
+          ? usersRes.data
+          : (usersRes?.data?.users || []);
+        const targetUser =
+          rawUsers.find((u) => String(u?.name || u?.username || '').trim()) || null;
+        const targetName = String(targetUser?.name || targetUser?.username || '').trim();
+        const targetId = targetUser?.id ?? targetUser?._id ?? undefined;
+
+        const targetJobId = job?.externalId || job?.external_id || job?.id || id;
+        await api.post(`/jobs/${targetJobId}/handover/submit`, {
+          fromDepartment: 'mechanical',
+          targetDepartment: 'production',
+          targetAssignedUserName: targetName,
+          targetAssignedUserId: targetId,
+          responsibleEngineer: targetName,
+          notes: `Handed over from Mechanical to ${targetName || 'Production'} (Production)`,
+        });
+        await Promise.allSettled([fetchJob(), fetchTimeline()]);
+        alert(`Handed over to ${targetName || 'Production'} (Production).`);
+      } catch (err) {
+        alert(err?.response?.data?.detail || 'Failed to handover job to Production.');
+      }
       return;
     }
+
     if (activeDeptKey === 'marketing' || isMarketingHandoverSource(user, activeDeptKey)) {
+      const schedRows =
+        job?.fields?.marketing?.excelPanelSchedule ||
+        job?.allDepartmentsData?.marketing?.excelPanelSchedule ||
+        [];
+      if (Array.isArray(schedRows) && schedRows.length > 1) {
+        alert('Please select at least one checkbox row in Marketing Details and click "Handover Selected" to hand over specific Job No(s) to Rohit.');
+        return;
+      }
       try {
         const { rohitName } = await submitDirectMarketingToRohitHandover(job);
         await Promise.allSettled([fetchJob(), fetchTimeline()]);
@@ -619,18 +725,33 @@ export default function JobDetail() {
   const acceptEvt = findEvent((s) => s.includes('accept') || s.includes('design_received'));
 
   const hStatus = String(job?.handoverStatus || '').toLowerCase();
-  const isHandoverDone = Boolean(
+  const scheduleRows =
+    job?.fields?.marketing?.excelPanelSchedule ||
+    job?.allDepartmentsData?.marketing?.excelPanelSchedule ||
+    [];
+  const hasMultiRowSchedule = Array.isArray(scheduleRows) && scheduleRows.length > 0;
+  const handedOverRowCount = hasMultiRowSchedule
+    ? scheduleRows.filter((r) => Boolean(r?.handedOverAt || r?.handedOverTo || r?.handoverStatus)).length
+    : 0;
+  const isPartialRowHandover = hasMultiRowSchedule && handedOverRowCount > 0 && handedOverRowCount < scheduleRows.length;
+  const isAllRowsHandedOver = hasMultiRowSchedule && handedOverRowCount === scheduleRows.length;
+
+  const isBackendHandoverDone = Boolean(
     job?.handoverSummary?.hasHandover ||
-    hStatus === 'submitted' ||
-    hStatus === 'accepted' ||
-    hStatus === 'completed' ||
-    hStatus === 'handed_over' ||
+    handoverEvt ||
+    hStatus.includes('submitted') ||
+    hStatus.includes('accepted') ||
+    hStatus.includes('completed') ||
+    hStatus.includes('handed') ||
     job?.departmentStatus?.marketing === 'completed'
   );
-  const isVerified = Boolean(verifyEvt || isHandoverDone || currentStage !== 'INCOMING');
+  const isHandoverDone = hasMultiRowSchedule
+    ? (isAllRowsHandedOver || (handedOverRowCount === 0 && isBackendHandoverDone))
+    : isBackendHandoverDone;
+  const isVerified = Boolean(verifyEvt || isHandoverDone || isPartialRowHandover || currentStage !== 'INCOMING');
   const isDesignReceived = Boolean(
-    hStatus === 'accepted' ||
-    hStatus === 'completed' ||
+    hStatus.includes('accepted') ||
+    hStatus.includes('completed') ||
     job?.departmentStatus?.design === 'in_progress' ||
     job?.departmentStatus?.design === 'completed'
   );
@@ -682,8 +803,12 @@ export default function JobDetail() {
       key: 'handover',
       label: 'Completed & Handover',
       done: isHandoverDone,
-      active: isVerified && !isHandoverDone,
-      sub: isHandoverDone ? (handoverMeta.date || 'Handed Over') : 'Pending',
+      active: (isVerified && !isHandoverDone) || isPartialRowHandover,
+      sub: isHandoverDone
+        ? (handoverMeta.date || 'Handed Over')
+        : isPartialRowHandover
+          ? `${handedOverRowCount}/${scheduleRows.length} Rows Handed Over`
+          : 'Pending',
       by: handoverMeta.by,
     },
     {
@@ -770,15 +895,6 @@ export default function JobDetail() {
         <div className="flex items-center gap-2 xl:justify-end">
           <button
             type="button"
-            onClick={() => navigate(isAdmin ? '/admin/my-tasks' : '/my-tasks')}
-            className="flex-1 xl:flex-initial h-10 px-3 rounded-lg bg-white hover:bg-red-50 text-[#C8102E] border border-[#C8102E]/35 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <ArrowLeft size={13} />
-            <span>Back to My Tasks</span>
-          </button>
-
-          <button
-            type="button"
             onClick={handleOpenHandover}
             className="flex-1 xl:flex-initial h-10 px-3.5 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
@@ -833,7 +949,6 @@ export default function JobDetail() {
             <div className="flex items-center gap-1">
               {[
                 { key: 'details', label: 'Job Details' },
-                ...(isDesignDept ? [{ key: 'design_plan', label: 'Design Plan' }] : []),
               ].map((t) => {
                 const isActive = activeTab === t.key;
                 return (
@@ -854,38 +969,70 @@ export default function JobDetail() {
             </div>
           </div>
 
-          {/* Marketing Details (Shown Before Job Details for All Jobs) */}
-          <ExcelPanelScheduleCard
-            job={job}
-            onJobUpdated={(updatedJob) => setJob(updatedJob)}
-          />
+          {/* Marketing Details (Hidden on Electrical & Mechanical Design views; shown for Marketing/other departments) */}
+          {activeDeptKey !== 'design' && activeDeptKey !== 'mechanical' && (
+            <ExcelPanelScheduleCard
+              job={job}
+              canHandover={canEditMarketing}
+              filterToHandedOverOnly={false}
+              onJobUpdated={(updatedJob) => {
+                setJob(updatedJob);
+                Promise.allSettled([fetchJob(), fetchTimeline()]);
+              }}
+              onHandoverSuccess={() => Promise.allSettled([fetchJob(), fetchTimeline()])}
+            />
+          )}
 
           {/* TAB CONTENT: JOB DETAILS */}
           {activeTab === 'details' && (
             <div className="space-y-2.5 min-w-0">
-              {activeDeptKey === 'mechanical' ? (
-                <div className="space-y-2.5">
-                  {mechanicalRegisters.map((reg) => (
-                    <RegisterFieldEditor
-                      key={reg.key}
+              {activeDeptKey === 'mechanical' ? (() => {
+                const hSt = String(job?.handoverStatus || '').toLowerCase();
+                const curD = String(job?.currentDepartment || job?.targetDepartment || '').toLowerCase();
+                const delivMap =
+                  job?.fields?.design?.designDeliverableHandovers ||
+                  job?.allDepartmentsData?.design?.designDeliverableHandovers ||
+                  {};
+                const hasMechDeliv = Object.values(delivMap).some(
+                  (d) => String(d?.targetDepartment || '').toLowerCase().includes('mech') && Boolean(d?.handedOverAt)
+                );
+                const isMechHandedOver =
+                  curD.includes('mech') ||
+                  hasMechDeliv ||
+                  ((hSt.includes('submitted') || hSt.includes('accepted') || hSt.includes('completed') || hSt.includes('handed')) && curD.includes('mech'));
+
+                if (!isAdmin && !isMechHandedOver) {
+                  return (
+                    <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-8 text-center">
+                      <p className="text-sm font-bold text-slate-800">Waiting for Electrical Design Handover</p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        This job has not been handed over from Electrical Design to Mechanical Design yet.
+                      </p>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4">
+                    <MechanicalDesignPanel
                       job={job}
-                      department="mechanical"
-                      registerName={reg.name}
-                      fields={reg.fields}
                       canEdit={canEditMechanical}
                       onJobUpdated={handleJobUpdated}
                       requiredFields={activeRequiredFields}
                     />
-                  ))}
-                </div>
-              ) : activeDeptKey === 'design' ? (
-                <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4">
-                  <ElectricalDesignPanel
-                    job={job}
-                    canEdit={canEditDesign}
-                    onJobUpdated={handleJobUpdated}
-                    requiredFields={activeRequiredFields}
-                  />
+                  </div>
+                );
+              })() : activeDeptKey === 'design' ? (
+                <div className="space-y-4">
+                  <div id="electrical-design-panel-anchor" className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4">
+                    <ElectricalDesignPanel
+                      job={job}
+                      canEdit={canEditDesign}
+                      isAdmin={isAdmin}
+                      onJobUpdated={handleJobUpdated}
+                      requiredFields={activeRequiredFields}
+                    />
+                  </div>
                 </div>
               ) : activeDeptKey === 'production' ? (
                 <div className="space-y-3.5">
@@ -935,7 +1082,7 @@ export default function JobDetail() {
           )}
 
           {/* TAB CONTENT: DESIGN PLAN (Electrical & Mechanical Design Only) */}
-          {isDesignDept && activeTab === 'design_plan' && (
+          {false && isDesignDept && activeTab === 'design_plan' && (
             <DesignPlanningSection
               job={job}
               department={activeDeptKey}
@@ -952,9 +1099,12 @@ export default function JobDetail() {
           {(() => {
             const rawUrlDept = String(searchParams.get('department') || '').trim().toLowerCase();
             const hideProjectTree =
+              isAdmin ||
               activeDeptKey === 'design' ||
+              activeDeptKey === 'mechanical' ||
               activeDeptKey === 'marketing' ||
               rawUrlDept === 'design' ||
+              rawUrlDept.includes('mech') ||
               rawUrlDept.includes('elect') ||
               rawUrlDept.includes('market');
             if (hideProjectTree) return null;
@@ -979,59 +1129,55 @@ export default function JobDetail() {
               <h3 className="text-sm font-bold text-white truncate">Quick Actions</h3>
             </div>
             <div className="p-3.5 space-y-2">
-              {isDesignDept ? (
-                <>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  {
+                    label: 'New Revision',
+                    to: isAdmin
+                      ? `/admin/jobs/new?department=${encodeURIComponent(activeDeptKey || 'design')}`
+                      : `/jobs/new?department=${encodeURIComponent(activeDeptKey || 'design')}`,
+                  },
+                  {
+                    label: "Today's Planning",
+                    to: isAdmin
+                      ? '/admin/jobs/new'
+                      : `/jobs/new?department=${encodeURIComponent(activeDeptKey || 'design')}`,
+                  },
+                  {
+                    label: 'Pending Jobs',
+                    to: isAdmin ? '/admin/my-tasks' : '/my-tasks',
+                  },
+                  {
+                    label: 'Handover History',
+                    to: '/records-history',
+                  },
+                  {
+                    label: 'Team Workload',
+                    to: isAdmin ? '/admin/live-monitor' : '/dashboard',
+                  },
+                ].map((act, idx) => (
                   <button
+                    key={act.label}
                     type="button"
-                    onClick={() => setActiveTab('design_plan')}
-                    className="w-full h-8.5 px-3 rounded-lg bg-[#C8102E] hover:bg-[#9E0B22] text-white text-xs font-bold flex items-center justify-center transition-colors cursor-pointer"
+                    onClick={() => navigate(act.to)}
+                    className={`${idx === 4 ? 'col-span-2' : ''} h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50/70 hover:bg-[#C8102E] hover:text-white hover:border-[#C8102E] text-slate-800 text-[11px] font-semibold flex items-center justify-between gap-1 transition-colors cursor-pointer`}
                   >
-                    Design Plan
+                    <span className="truncate">{act.label}</span>
+                    <span className="text-[11px] opacity-70 shrink-0">→</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={downloadProgressPDF}
-                    className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
-                  >
-                    <Download size={12} />
-                    <span className="truncate">Download Design</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => document.getElementById('job-comments-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                    className="w-full h-8 px-3 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <MessageSquare size={12} />
-                    <span>Contact Design Team</span>
-                  </button>
-                </>
-              ) : (
+                ))}
+              </div>
+
+              {!isDesignDept && (
                 <>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={downloadProgressPDF}
-                      className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                      className="col-span-2 h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
                     >
                       <Download size={12} />
                       <span>Download Reports</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => document.getElementById('job-comments-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                      className="h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <MessageSquare size={12} />
-                      <span>Contact Team</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => quickUploadRef.current?.click()}
-                      disabled={uploadingFile}
-                      className="col-span-2 h-8 px-2 rounded-lg border border-slate-200 bg-white hover:border-[#C8102E] hover:text-[#C8102E] text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
-                    >
-                      <Upload size={12} />
-                      <span>{uploadingFile ? 'Uploading...' : 'Upload Doc'}</span>
                     </button>
                   </div>
 
@@ -1103,26 +1249,17 @@ export default function JobDetail() {
               )}
             </div>
             <div className="p-3.5">
-              {timelineData.events.length === 0 ? (
+              {visibleTimelineEvents.length === 0 ? (
                 <p className="text-[11px] text-slate-400 py-2 text-center">No activity logged yet.</p>
               ) : (
                 <ul className="space-y-2.5">
-                  {timelineData.events.slice(0, 5).map((evt, idx) => (
+                  {visibleTimelineEvents.slice(0, 5).map((evt, idx) => (
                     <ActivityEventItem key={`${evt.type || 'evt'}-${evt.id || idx}`} evt={evt} />
                   ))}
                 </ul>
               )}
             </div>
           </section>
-
-          {/* Clarification & Comments (Right Sidebar — All Departments & Users) */}
-          <div id="job-comments-section" className="scroll-mt-20">
-            <ClarificationCommentsCard
-              jobId={job?.id || id}
-              activeDeptKey={activeDeptKey}
-              onCommentAdded={fetchTimeline}
-            />
-          </div>
         </aside>
       </div>
 
@@ -1142,16 +1279,6 @@ export default function JobDetail() {
           isOpen={modalState.reassignOpen}
           onClose={() => setModalState(prev => ({ ...prev, reassignOpen: false }))}
           onSuccess={handleModalSuccess}
-        />
-      )}
-
-      {modalState.clarificationOpen && (
-        <ClarificationModal
-          job={job}
-          isOpen={modalState.clarificationOpen}
-          onClose={() => setModalState(prev => ({ ...prev, clarificationOpen: false }))}
-          onSuccess={handleModalSuccess}
-          missingFields={missingDepartmentFields}
         />
       )}
 
@@ -1211,7 +1338,7 @@ export default function JobDetail() {
       <ActivityHistoryModal
         isOpen={activityModalOpen}
         onClose={() => setActivityModalOpen(false)}
-        events={timelineData.events}
+        events={visibleTimelineEvents}
         jobNo={job?.jobNo || id}
       />
 

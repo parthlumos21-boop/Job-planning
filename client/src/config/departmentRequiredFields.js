@@ -50,7 +50,49 @@ const isNonEmptyValue = (val) => {
 export const extractDepartmentFieldValue = (job, deptKey, fieldDef) => {
   if (!job || !fieldDef) return '';
   if (deptKey === 'marketing') {
-    return extractMarketingFieldValue(job, fieldDef);
+    const direct = extractMarketingFieldValue(job, fieldDef);
+    if (isNonEmptyValue(direct)) return String(direct).trim();
+
+    const keyOrLabel = String(fieldDef.key || fieldDef.label || '').toLowerCase();
+    const firstExcelRow =
+      (Array.isArray(job.excelPanelRows) && job.excelPanelRows[0]) ||
+      (Array.isArray(job.fields?.marketing?.excelPanelRows) && job.fields.marketing.excelPanelRows[0]) ||
+      (Array.isArray(job.allDepartmentsData?.marketing?.excelPanelRows) && job.allDepartmentsData.marketing.excelPanelRows[0]) ||
+      null;
+
+    if (keyOrLabel.includes('panel name') || keyOrLabel.includes('name of panel') || keyOrLabel === 'panelname') {
+      const fallbacks = [
+        job.panelName,
+        job.panel_name,
+        job.fields?.marketing?.['Name of Panel'],
+        job.fields?.marketing?.['Panel Name'],
+        job.allDepartmentsData?.marketing?.['Name of Panel'],
+        job.allDepartmentsData?.marketing?.['Panel Name'],
+        firstExcelRow?.panelName,
+        firstExcelRow?.['Name of Panel'],
+        firstExcelRow?.['Panel Name'],
+      ];
+      const hit = fallbacks.find((v) => isNonEmptyValue(v));
+      if (hit !== undefined) return String(hit).trim();
+    }
+
+    if (keyOrLabel.includes('panel type') || keyOrLabel.includes('type of panel') || keyOrLabel === 'paneltype') {
+      const fallbacks = [
+        job.panelType,
+        job.panel_type,
+        job.fields?.marketing?.['Type of Panel'],
+        job.fields?.marketing?.['Panel Type'],
+        job.allDepartmentsData?.marketing?.['Type of Panel'],
+        job.allDepartmentsData?.marketing?.['Panel Type'],
+        firstExcelRow?.panelType,
+        firstExcelRow?.['Type of Panel'],
+        firstExcelRow?.['Panel Type'],
+      ];
+      const hit = fallbacks.find((v) => isNonEmptyValue(v));
+      if (hit !== undefined) return String(hit).trim();
+    }
+
+    return direct;
   }
 
   const candidates = [fieldDef.key, fieldDef.label, ...(fieldDef.aliases || [])].filter(Boolean);

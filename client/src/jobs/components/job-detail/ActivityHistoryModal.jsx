@@ -20,23 +20,66 @@ export function ActivityEventItem({ evt }) {
     ? (evt.action === 'clarification_comment' ? 'Clarification' : 'Comment')
     : (evt.action || evt.handover_type || 'Updated').replace(/_/g, ' ');
   const commentVisibility = String(evt.newValue?.visibility || evt.visibility || 'public').toLowerCase();
-  const senderName = evt.senderName || evt.updated_by || evt.performed_by || evt.performedBy || '';
-  const senderDeptRaw = evt.senderDepartment || evt.fromDepartment || evt.department || '';
-  const senderDept = senderDeptRaw
-    ? senderDeptRaw.charAt(0).toUpperCase() + senderDeptRaw.slice(1)
-    : '';
-  const receiverName = evt.receiverName || evt.responsibleEnggName || '';
-  const toDeptRaw = evt.toDepartment || '';
-  const toDept = toDeptRaw
-    ? toDeptRaw.charAt(0).toUpperCase() + toDeptRaw.slice(1)
-    : '';
-  const transferLine = (isHandover || isAccepted) && senderName
-    ? `${senderName}${senderDept ? ` (${senderDept})` : ''}${
-        receiverName || toDept
-          ? ` → ${receiverName || 'Team'}${toDept ? ` (${toDept})` : ''}`
-          : ''
-      }`
-    : '';
+  const nv = evt.newValue && typeof evt.newValue === 'object' ? evt.newValue : {};
+  const formatDeptLabel = (raw) => {
+    const s = String(raw || '').trim().toLowerCase();
+    if (!s) return '';
+    if (s.includes('purch') || s.includes('proc')) return 'Purchase';
+    if (s.includes('mech')) return 'Mechanical';
+    if (s.includes('elect') || s.includes('design')) return 'Design';
+    if (s.includes('market')) return 'Marketing';
+    if (s.includes('prod')) return 'Production';
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
+  const senderName =
+    evt.senderName ||
+    nv.handedOverBy ||
+    nv.fromUser ||
+    evt.updated_by ||
+    evt.performed_by ||
+    evt.performedBy ||
+    '';
+  const senderDeptRaw =
+    evt.senderDepartment ||
+    evt.fromDepartment ||
+    nv.fromDepartment ||
+    nv.senderDepartment ||
+    evt.department ||
+    '';
+  const senderDept = formatDeptLabel(senderDeptRaw);
+  const toDeptRaw =
+    evt.toDepartment ||
+    nv.toDepartment ||
+    nv.targetDepartment ||
+    '';
+  const toDeptLower = String(toDeptRaw).trim().toLowerCase();
+  const toDept = formatDeptLabel(toDeptRaw);
+  const receiverName =
+    evt.assignedToUserName ||
+    evt.targetAssignedUserName ||
+    nv.assignedToUserName ||
+    nv.targetAssignedUserName ||
+    nv.responsibleEngineer ||
+    (isAccepted ? nv.acceptedBy : '') ||
+    (toDeptLower === 'marketing' ? (evt.receiverName || evt.responsibleEnggName) : evt.receiverName) ||
+    '';
+  const approverName = String(
+    nv.acceptedBy ||
+      evt.acceptedBy ||
+      evt.senderName ||
+      evt.performed_by ||
+      evt.performedBy ||
+      ''
+  ).trim();
+  const transferLine = isAccepted && approverName
+    ? `${approverName} accepted the job · Approved by ${approverName}`
+    : isHandover && senderName
+      ? `${senderName}${senderDept ? ` (${senderDept})` : ''}${
+          receiverName || toDept
+            ? ` → ${receiverName || toDept || 'Not Assigned'}${receiverName && toDept ? ` (${toDept})` : ''}`
+            : ''
+        }`
+      : '';
   let sanitizedNotes = '';
   if (typeof evt.notes === 'string' && evt.notes.trim()) {
     const trimmedNotes = evt.notes.trim();

@@ -9,41 +9,34 @@ import {
 import { getDeptFieldValue } from './jobDetailConfig';
 import { isDepartmentFieldRequired } from '../../../config/departmentRequiredFields';
 
+export const REVISION_COMMENT_OPTIONS = [];
+
 const REVISION_TRACKS = [
   {
     key: 'ga',
     title: 'GA',
     buildFields: (r) => [
       { field: `Rev R${r} GA Start Date`, label: 'Start Date', type: 'date' },
-      { field: `Rev R${r} GA End Date`, label: 'End Date', type: 'date' },
-      { field: `Rev R${r} GA Name of Peson`, label: 'Engineer Name', type: 'select' }
+      { field: `Rev R${r} GA Name of Peson`, label: 'Engineer Name', type: 'select' },
+      { field: `Rev R${r} GA Comment`, label: 'Comments', type: 'select', optionsType: 'comment' }
     ]
   },
   {
     key: 'sld',
-    title: 'SLD',
+    title: 'CS / SLD',
     buildFields: (r) => [
       { field: `Rev R${r} SLD Start Date`, label: 'Start Date', type: 'date' },
-      { field: `Rev R${r} SLD End Date`, label: 'End Date', type: 'date' },
-      { field: `Rev R${r} SLD Name of Peson`, label: 'Engineer Name', type: 'select' }
+      { field: `Rev R${r} SLD Name of Peson`, label: 'Engineer Name', type: 'select' },
+      { field: `Rev R${r} SLD Comment`, label: 'Comments', type: 'select', optionsType: 'comment' }
     ]
   },
   {
     key: 'boq',
-    title: 'BOQ',
+    title: 'BOM / Indenting',
     buildFields: (r) => [
       { field: `Rev R${r} BOQ Start Date`, label: 'Start Date', type: 'date' },
-      { field: `Rev R${r} BOQ End Date`, label: 'End Date', type: 'date' },
-      { field: `Rev R${r} BOQ Name of Peson`, label: 'Engineer Name', type: 'select' }
-    ]
-  },
-  {
-    key: 'control',
-    title: 'CONTROL',
-    buildFields: (r) => [
-      { field: `Rev R${r} CONTROL Start Date`, label: 'Start Date', type: 'date' },
-      { field: `Rev R${r} CONTROL End Date`, label: 'End Date', type: 'date' },
-      { field: `Rev R${r} CONTROL Name of Peson`, label: 'Engineer Name', type: 'select' }
+      { field: `Rev R${r} BOQ Name of Peson`, label: 'Engineer Name', type: 'select' },
+      { field: `Rev R${r} BOQ Comment`, label: 'Comments', type: 'select', optionsType: 'comment' }
     ]
   },
   {
@@ -52,7 +45,8 @@ const REVISION_TRACKS = [
     buildFields: (r) => [
       { field: `Rev R${r} PDF`, label: 'PDF Date', type: 'date' },
       { field: `Rev R${r} PDF Name of Peson`, label: 'Engineer Name', type: 'select' },
-      { field: `Client Submission Date R${r}`, label: 'Client Submission Date', type: 'date' }
+      { field: `Client Submission Date R${r}`, label: 'Client Submission Date', type: 'date' },
+      { field: `Rev R${r} PDF Comment`, label: 'Comments', type: 'select', optionsType: 'comment' }
     ]
   }
 ];
@@ -84,8 +78,15 @@ function normalizeDateInputValue(val) {
   return s;
 }
 
-export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated, requiredFields = [] }) {
+export default function ElectricalDesignPanel({
+  job,
+  canEdit,
+  isAdmin = false,
+  onJobUpdated,
+  requiredFields = []
+}) {
   const containerRef = useRef(null);
+  const [activeTrackKey, setActiveTrackKey] = useState('ga');
   const [designUsers, setDesignUsers] = useState(DEPARTMENT_USER_OPTIONS.design || []);
   const [productionUsers, setProductionUsers] = useState(() =>
     mergeCanonicalOptions(DEPARTMENT_USER_OPTIONS.production || [], ['MEET'])
@@ -97,8 +98,7 @@ export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated, requ
     ga: detectInitialMaxRev(job, REVISION_TRACKS[0].buildFields) + 1,
     sld: detectInitialMaxRev(job, REVISION_TRACKS[1].buildFields) + 1,
     boq: detectInitialMaxRev(job, REVISION_TRACKS[2].buildFields) + 1,
-    control: detectInitialMaxRev(job, REVISION_TRACKS[3].buildFields) + 1,
-    pdf: detectInitialMaxRev(job, REVISION_TRACKS[4].buildFields) + 1
+    pdf: detectInitialMaxRev(job, REVISION_TRACKS[3].buildFields) + 1
   }));
 
   useEffect(() => {
@@ -162,11 +162,13 @@ export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated, requ
   };
 
   const getOptionsForType = (optionsType, currentValue) => {
-    const base = optionsType === 'fabricator'
-      ? FABRICATOR_VENDOR_OPTIONS
-      : optionsType === 'production'
-        ? productionUsers
-        : designUsers;
+    const base = optionsType === 'comment'
+      ? REVISION_COMMENT_OPTIONS
+      : optionsType === 'fabricator'
+        ? FABRICATOR_VENDOR_OPTIONS
+        : optionsType === 'production'
+          ? productionUsers
+          : designUsers;
     const val = String(currentValue || '').trim();
     if (!val) return base;
     const exists = base.some((opt) => opt.toLowerCase() === val.toLowerCase());
@@ -272,10 +274,7 @@ export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated, requ
 
   const unifiedPlanningBomFields = useMemo(() => [
     { field: 'Design Planned Date', label: 'Planned Date', type: 'date' },
-    { field: 'Drawing Submission Date', label: 'Drawing Submission Date', type: 'date' },
     { field: 'Drawing Submission Engineer Name', label: 'Drawing Submission Engineer Name', type: 'select' },
-    { field: 'Final Approved Drawings Received Date', label: 'Final Approved Drawings Received Date', type: 'date' },
-    { field: 'BOM Released To Purchase', label: 'BOM Released To Purchase', type: 'date' },
     { field: 'SO No. of ERP System', label: 'SO No. of ERP System', type: 'text' },
     { field: 'BOM Prepare Engnieer Name', label: 'BOM Prepare Engineer Name', type: 'select' }
   ], []);
@@ -393,9 +392,181 @@ export default function ElectricalDesignPanel({ job, canEdit, onJobUpdated, requ
         </div>
       </div>
 
-      {/* Independent Horizontal Revision Tracks (R0 -> R1 -> R2 to the right) */}
-      <div className="space-y-3">
-        {REVISION_TRACKS.map(renderRevisionTrack)}
+      {/* Revision Table Layout (Track Tabs + Clean Industrial Table; Del = Admin Only) */}
+      <div className="rounded-xl border border-slate-200 overflow-hidden bg-white">
+        <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 overflow-x-auto">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {REVISION_TRACKS.map((track) => {
+              const isActive = activeTrackKey === track.key;
+              return (
+                <button
+                  key={track.key}
+                  type="button"
+                  onClick={() => setActiveTrackKey(track.key)}
+                  className={`px-3 py-1 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-[#C8102E] text-white border-[#C8102E]'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-[#C8102E]/40 hover:text-[#C8102E]'
+                  }`}
+                >
+                  {track.title}
+                </button>
+              );
+            })}
+          </div>
+          {canEdit && (
+            <div className="inline-flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  setRevCounts((prev) => ({
+                    ...prev,
+                    [activeTrackKey]: Math.max(1, (prev[activeTrackKey] || 1) - 1)
+                  }))
+                }
+                disabled={(revCounts[activeTrackKey] || 1) <= 1}
+                className="w-7 h-7 rounded-md bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-40 inline-flex items-center justify-center text-slate-700 cursor-pointer"
+                title="Remove last revision row"
+              >
+                <Minus size={12} />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setRevCounts((prev) => ({
+                    ...prev,
+                    [activeTrackKey]: Math.min(10, (prev[activeTrackKey] || 1) + 1)
+                  }))
+                }
+                disabled={(revCounts[activeTrackKey] || 1) >= 10}
+                className="h-7 px-3 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] disabled:opacity-40 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus size={12} />
+                <span>Add Revision</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {(() => {
+          const track = REVISION_TRACKS.find((t) => t.key === activeTrackKey) || REVISION_TRACKS[0];
+          const count = revCounts[track.key] || 1;
+          const indices = Array.from({ length: count }, (_, idx) => idx);
+          const isPdfTrack = track.key === 'pdf';
+          const trackPrefix =
+            track.key === 'ga'
+              ? 'GA'
+              : track.key === 'sld'
+                ? 'SLD'
+                : track.key === 'boq'
+                  ? 'BOQ'
+                  : 'PDF';
+
+          const handleDeleteRevision = async (revIdx) => {
+            if (!isAdmin || revIdx === 0) return;
+            if (!window.confirm(`Delete Rev R${revIdx} from ${track.title}?`)) return;
+            const fieldsToClear = track.buildFields(revIdx);
+            for (const f of fieldsToClear) {
+              await persistDesignField(f.field, '');
+            }
+            setRevCounts((prev) => ({
+              ...prev,
+              [track.key]: Math.max(1, (prev[track.key] || 1) - 1)
+            }));
+          };
+
+          return (
+            <div className="p-3 overflow-x-auto">
+              <div className="grid grid-flow-col auto-cols-[minmax(220px,1fr)] gap-3">
+                {indices.map((r) => {
+                  const date1Field = isPdfTrack ? `Rev R${r} PDF` : `Rev R${r} ${trackPrefix} Start Date`;
+                  const date2Field = isPdfTrack ? `Client Submission Date R${r}` : `Rev R${r} ${trackPrefix} End Date`;
+                  const personField = isPdfTrack ? `Rev R${r} PDF Name of Peson` : `Rev R${r} ${trackPrefix} Name of Peson`;
+                  const commentField = isPdfTrack ? `Rev R${r} PDF Comment` : `Rev R${r} ${trackPrefix} Comment`;
+                  const personOpts = getOptionsForType('design', getDesignOrLegacyValue(job, personField));
+                  const commentOpts = getOptionsForType('comment', getDesignOrLegacyValue(job, commentField));
+
+                  return (
+                    <div
+                      key={r}
+                      className="rounded-lg border border-slate-200/90 bg-slate-50/60 p-3 space-y-2.5 min-w-[220px]"
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/80">
+                        <span className="inline-block text-[11px] font-bold text-[#C8102E]">
+                          Rev R{r}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {!canEdit && (
+                            <span className="text-[10px] font-medium text-slate-400">Read-only</span>
+                          )}
+                          {isAdmin && r > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRevision(r)}
+                              className="h-5 px-1.5 rounded bg-rose-50 hover:bg-[#C8102E] text-rose-700 hover:text-white border border-rose-200 text-[10px] font-bold cursor-pointer transition-colors"
+                              title={`Delete Rev R${r}`}
+                            >
+                              Del
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="space-y-1">
+                          <label className="block text-[11px] font-semibold text-slate-600">
+                            {isPdfTrack ? 'PDF Date' : 'Start Date'}
+                          </label>
+                          <input
+                            type="date"
+                            disabled={!canEdit}
+                            value={normalizeDateInputValue(getDesignOrLegacyValue(job, date1Field))}
+                            onChange={(e) => persistDesignField(date1Field, e.target.value)}
+                            className="w-full h-7 px-2 border border-slate-200 rounded bg-white text-xs text-slate-800 disabled:opacity-60"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="block text-[11px] font-semibold text-slate-600">
+                            Name of Person
+                          </label>
+                          <select
+                            disabled={!canEdit}
+                            value={String(getDesignOrLegacyValue(job, personField) || '')}
+                            onChange={(e) => persistDesignField(personField, e.target.value)}
+                            className="w-full h-7 px-2 border border-slate-200 rounded bg-white text-xs text-slate-800 disabled:opacity-60"
+                          >
+                            <option value="">-- Select --</option>
+                            {personOpts.map((name) => (
+                              <option key={name} value={name}>{name}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="block text-[11px] font-semibold text-slate-600">
+                            Comments
+                          </label>
+                          <select
+                            disabled={!canEdit}
+                            value={String(getDesignOrLegacyValue(job, commentField) || '')}
+                            onChange={(e) => persistDesignField(commentField, e.target.value)}
+                            className="w-full h-7 px-2 border border-slate-200 rounded bg-white text-xs text-slate-800 disabled:opacity-60"
+                          >
+                            <option value="">-- Select --</option>
+                            {commentOpts.map((opt) => (
+                              <option key={opt} value={opt}>{opt}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Fabrication Release, Door Details, Execution & As-Built (4-Column Responsive Card) */}

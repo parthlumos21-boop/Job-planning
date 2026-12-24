@@ -59,7 +59,7 @@ export function isMarketingHandoverSource(user, fromDepartment = '') {
 /**
  * Submits a direct handover from Marketing to Rohit (Electrical Design) without opening a popup.
  */
-export async function submitDirectMarketingToRohitHandover(job, notesOverride = '') {
+export async function submitDirectMarketingToRohitHandover(job, notesOverride = '', extra = {}) {
   const targetId = job?.id ?? job?.externalId;
   if (!targetId) {
     throw new Error('Job ID is missing.');
@@ -71,6 +71,12 @@ export async function submitDirectMarketingToRohitHandover(job, notesOverride = 
     responsibleEngineer: rohit.name,
     targetAssignedUserName: rohit.name,
     ...(rohit.id ? { targetAssignedUserId: rohit.id } : {}),
+    ...(Array.isArray(extra.handedOverRows) && extra.handedOverRows.length > 0
+      ? { handedOverRows: extra.handedOverRows }
+      : {}),
+    ...(Array.isArray(extra.selectedJobNos) && extra.selectedJobNos.length > 0
+      ? { selectedJobNos: extra.selectedJobNos }
+      : {}),
     checklist: {
       coreVerified: true,
       poVerified: true,

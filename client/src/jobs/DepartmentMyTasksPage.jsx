@@ -57,6 +57,13 @@ export default function DepartmentMyTasksPage() {
   const [activeTab, setActiveTab] = useState('all'); // all | active | not_started | due_today | overdue | completed
   const [viewMode, setViewMode] = useState('all'); // all | tasks | jobs
 
+  const isKavanShah = String(user?.name || user?.username || '').trim().toLowerCase().includes('kavan');
+
+  const isPurchaseOrKavan = (deptVal) => {
+    const low = String(deptVal || '').toLowerCase();
+    return isKavanShah || low.includes('purch') || low.includes('proc');
+  };
+
   // Modal State for "Update My Progress"
   const [activeTask, setActiveTask] = useState(null);
   const [progressInput, setProgressInput] = useState(0);
@@ -167,7 +174,17 @@ export default function DepartmentMyTasksPage() {
 
   // Filter tasks for display
   const filteredTasks = useMemo(() => {
+    const loginNameLower = String(user?.name || user?.username || '').trim().toLowerCase();
+    const isKeval = loginNameLower.includes('keval');
     return tasks.filter((t) => {
+      if (isKeval) {
+        const assignedLower = String(t.assignedUser || t.assignedUserName || t.responsibleEngineer || '').trim().toLowerCase();
+        const assignedIdMatch = user?.id && String(t.assignedUserId || t.userId || '') === String(user.id);
+        const isOwnTask =
+          assignedIdMatch ||
+          (loginNameLower && assignedLower && (assignedLower.includes(loginNameLower) || assignedLower.includes('keval')));
+        if (!isOwnTask) return false;
+      }
       if (search && search.trim()) {
         const q = search.trim().toLowerCase();
         const matches = [t.jobNo, cleanJobNo(t.jobNo), t.clientName, t.panelName, t.taskName, t.assignedUser]
@@ -272,6 +289,24 @@ export default function DepartmentMyTasksPage() {
       setAcceptingJobId(card.jobId);
       await api.post(`/jobs/${card.jobId}/incoming/accept`, {});
       await fetchTasks();
+      const normDept = String(effectiveDept || '').trim().toLowerCase();
+      const cardDept = String(card.deptLabel || '').trim().toLowerCase();
+      if (normDept.includes('mech') || cardDept.includes('mech')) {
+        navigate(
+          isAdmin
+            ? `/admin/jobs/new?jobId=${card.jobId}&department=mechanical`
+            : `/jobs/new?jobId=${card.jobId}&department=mechanical`
+        );
+        return;
+      }
+      if (normDept === 'design' || cardDept.includes('design')) {
+        navigate(
+          isAdmin
+            ? `/admin/jobs/new?jobId=${card.jobId}&department=design`
+            : `/jobs/new?jobId=${card.jobId}&department=design`
+        );
+        return;
+      }
       alert(`Accepted job ${card.jobNo ? `#${card.jobNo}` : ''}. It is now in My Active Tasks.`);
     } catch (err) {
       alert('Failed to accept job: ' + (err.response?.data?.detail || err.message));
@@ -358,34 +393,11 @@ export default function DepartmentMyTasksPage() {
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* LEFT COLUMN (9 cols) */}
         <div className="xl:col-span-9 space-y-4 min-w-0">
-          {/* ROW 1 — 5 Plain Manual KPI Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {kpiCards.map((k) => {
-              const isActive = activeTab === k.key;
-              return (
-                <button
-                  key={k.key}
-                  type="button"
-                  onClick={() => setActiveTab(k.key)}
-                  className={`text-left bg-white rounded-lg border border-slate-200 border-l-4 ${k.accent} px-3.5 py-2.5 shadow-2xs hover:shadow-xs transition-all cursor-pointer ${
-                    isActive ? 'ring-1 ring-[#C8102E]/30 bg-red-50/20' : ''
-                  }`}
-                >
-                  <div className="text-[11px] font-semibold text-slate-500 truncate">
-                    {k.label}
-                  </div>
-                  <div className={`text-2xl font-bold tabular-nums leading-tight mt-0.5 ${k.valCls}`}>
-                    {k.value}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* ROW 2 — Incoming Job & Handover (2-Col Manual Cards) */}
+          {/* ROW 1 — Incoming Job & Handover (2-Col Manual Cards) */}
           <IncomingHandoverCardsSection
             incomingJobs={incomingJobs}
             jobs={filteredJobs}
+            activeDepartment={isKavanShah ? 'purchase' : effectiveDept}
             onReview={async (job) => {
               if (isMarketingHandoverSource(user)) {
                 try {
@@ -404,7 +416,8 @@ export default function DepartmentMyTasksPage() {
             onViewAll={() => setActiveTab('all')}
           />
 
-          {/* ROW 3 — My Active Tasks (Solid #C8102E Header + 3-Col Cards) */}
+          {/* ROW 3 — My Active Tasks (Hidden for Electrical Design, Procurement & Kavan Shah) */}
+          {effectiveDept !== 'design' && !String(effectiveDept || '').toLowerCase().includes('elect') && !isPurchaseOrKavan(effectiveDept) && (
           <section className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="bg-[#C8102E] px-4 py-2.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -444,21 +457,10 @@ export default function DepartmentMyTasksPage() {
               )}
             </div>
           </section>
-
-          {/* Preserved Project & Job Structure (hidden for Electrical Design) */}
-          {effectiveDept !== 'design' && !String(effectiveDept || '').toLowerCase().includes('elect') && (
-            <ProjectJobTree
-              jobs={filteredJobs}
-              onOpenJob={(j) => {
-                const dept = encodeURIComponent((j.currentDepartment || j.targetDepartment || 'marketing').toLowerCase());
-                navigate(isAdmin ? `/admin/jobs/${j.id}?department=${dept}` : `/jobs/${j.id}?department=${dept}`);
-              }}
-              onAddJobToProject={(projectName) => setAddJobsProject(projectName)}
-            />
           )}
 
-          {/* Preserved My Jobs List */}
-          {viewMode !== 'tasks' && (
+          {/* Preserved My Jobs List (Hidden for Electrical Design, Procurement & Kavan Shah) */}
+          {viewMode !== 'tasks' && effectiveDept !== 'design' && !String(effectiveDept || '').toLowerCase().includes('elect') && !isPurchaseOrKavan(effectiveDept) && (
             <section className="space-y-3">
               <div className="flex items-center justify-between px-1">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
@@ -556,42 +558,63 @@ export default function DepartmentMyTasksPage() {
             </div>
 
             <div className="p-3.5 max-h-[520px] overflow-y-auto">
-              {activities.length === 0 ? (
-                <p className="text-xs text-slate-400 py-8 text-center">No recent activity.</p>
-              ) : (
-                <ol className="relative border-l-2 border-slate-200 ml-1.5 space-y-3.5">
-                  {activities.slice(0, 7).map((act, idx) => {
-                    const dotCls = DOT_COLORS[idx % DOT_COLORS.length];
-                    const jobNo = act.jobNo ? cleanJobNo(act.jobNo) : '';
-                    const ts = formatActivityTimestamp(act.timestamp);
-                    const jobPath = isAdmin ? `/admin/jobs/${act.jobId}` : `/jobs/${act.jobId}`;
-                    return (
-                      <li key={act.id || idx} className="ml-3.5 relative">
-                        <span className={`absolute -left-[20px] top-1.5 w-2.5 h-2.5 rounded-full ring-4 ring-white ${dotCls}`} />
-                        <div className="text-xs font-bold text-slate-900 truncate">
-                          {jobNo ? (
-                            act.jobId ? (
-                              <Link to={jobPath} className="hover:text-[#C8102E]">
-                                Job #{jobNo}
-                              </Link>
+              {(() => {
+                const loginNameLower = String(user?.name || user?.username || '').trim().toLowerCase();
+                const ownDeptKey = String(isKavanShah ? 'purchase' : effectiveDept || '').trim().toLowerCase();
+                const ownActivities = activities.filter((act) => {
+                  const actUser = String(act?.performedBy || act?.performed_by || act?.updated_by || '').trim().toLowerCase();
+                  const actDept = String(act?.department || act?.fromDepartment || act?.toDepartment || '').trim().toLowerCase();
+                  if (loginNameLower && actUser && actUser.includes(loginNameLower)) return true;
+                  if (ownDeptKey && ownDeptKey !== 'all' && actDept) {
+                    if (ownDeptKey.includes('purch') || ownDeptKey.includes('proc')) {
+                      return actDept.includes('purch') || actDept.includes('proc');
+                    }
+                    if (ownDeptKey.includes('mech')) return actDept.includes('mech');
+                    if (ownDeptKey === 'design' || ownDeptKey.includes('elect')) return actDept.includes('design') || actDept.includes('elect');
+                    return actDept.includes(ownDeptKey);
+                  }
+                  return !ownDeptKey || ownDeptKey === 'all';
+                });
+
+                if (ownActivities.length === 0) {
+                  return <p className="text-xs text-slate-400 py-8 text-center">No recent activity.</p>;
+                }
+
+                return (
+                  <ol className="relative border-l-2 border-slate-200 ml-1.5 space-y-3.5">
+                    {ownActivities.slice(0, 7).map((act, idx) => {
+                      const dotCls = DOT_COLORS[idx % DOT_COLORS.length];
+                      const jobNo = act.jobNo ? cleanJobNo(act.jobNo) : '';
+                      const ts = formatActivityTimestamp(act.timestamp);
+                      const jobPath = isAdmin ? `/admin/jobs/${act.jobId}` : `/jobs/${act.jobId}`;
+                      return (
+                        <li key={act.id || idx} className="ml-3.5 relative">
+                          <span className={`absolute -left-[20px] top-1.5 w-2.5 h-2.5 rounded-full ring-4 ring-white ${dotCls}`} />
+                          <div className="text-xs font-bold text-slate-900 truncate">
+                            {jobNo ? (
+                              act.jobId ? (
+                                <Link to={jobPath} className="hover:text-[#C8102E]">
+                                  Job {jobNo}
+                                </Link>
+                              ) : (
+                                <span>Job {jobNo}</span>
+                              )
                             ) : (
-                              <span>Job #{jobNo}</span>
-                            )
-                          ) : (
-                            <span>{act.performedBy || 'Update'}</span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-600 mt-0.5 leading-snug line-clamp-2">
-                          {formatActivitySummary(act)}
-                        </p>
-                        <div className="text-[10px] text-slate-400 mt-0.5">
-                          {[ts, act.department].filter(Boolean).join(' · ')}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ol>
-              )}
+                              <span>{act.performedBy || 'Update'}</span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-600 mt-0.5 leading-snug line-clamp-2">
+                            {formatActivitySummary(act)}
+                          </p>
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            {[ts, act.department].filter(Boolean).join(' · ')}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                );
+              })()}
             </div>
           </section>
 

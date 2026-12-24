@@ -68,7 +68,12 @@ export default function MarketingRowDetailView({
   allRows,
   onBack,
   onJobUpdated,
+  canEdit = false,
+  onlyJobInfo = false,
 }) {
+  const visibleGroups = onlyJobInfo
+    ? CORE_SPEC_GROUPS.filter((g) => g.key === 'job_info')
+    : CORE_SPEC_GROUPS;
   const [editingKey, setEditingKey] = useState(null);
   const [draftValue, setDraftValue] = useState('');
   const [saving, setSaving] = useState(false);
@@ -76,6 +81,7 @@ export default function MarketingRowDetailView({
   const [savedMsg, setSavedMsg] = useState('');
 
   const startEdit = (fieldKey, currentVal, type) => {
+    if (!canEdit) return;
     setEditingKey(fieldKey);
     setError('');
     if (type === 'date' && /^\d{4}-\d{2}-\d{2}/.test(currentVal || '')) {
@@ -91,6 +97,7 @@ export default function MarketingRowDetailView({
   };
 
   const saveField = async (fieldKey) => {
+    if (!canEdit) return;
     const targetId = job?.id ?? job?.externalId;
     if (!targetId) return;
 
@@ -194,9 +201,9 @@ export default function MarketingRowDetailView({
         </div>
       )}
 
-      {/* 3 Sections matching CORE_SPEC_GROUPS */}
+      {/* Sections matching CORE_SPEC_GROUPS */}
       <div className="space-y-3">
-        {CORE_SPEC_GROUPS.map((group) => (
+        {visibleGroups.map((group) => (
           <div
             key={group.key}
             className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs"
@@ -209,7 +216,7 @@ export default function MarketingRowDetailView({
                 </span>
               </div>
               <span className="text-[10.5px] text-slate-400">
-                Hover &amp; click any field to edit
+                {canEdit ? 'Hover & click any field to edit' : 'Read-only'}
               </span>
             </div>
 
@@ -230,9 +237,13 @@ export default function MarketingRowDetailView({
                     return (
                       <tr
                         key={fieldKey}
-                        onClick={() => !isRowEditing && startEdit(fieldKey, rawVal, meta.type)}
+                        onClick={() => canEdit && !isRowEditing && startEdit(fieldKey, rawVal, meta.type)}
                         className={`transition-colors group ${
-                          isRowEditing ? 'bg-red-50/40' : 'hover:bg-slate-50 cursor-pointer'
+                          isRowEditing
+                            ? 'bg-red-50/40'
+                            : canEdit
+                              ? 'hover:bg-slate-50 cursor-pointer'
+                              : ''
                         }`}
                       >
                         <td className="py-2 px-3.5 font-medium text-slate-600 align-middle">
@@ -281,10 +292,12 @@ export default function MarketingRowDetailView({
                               <span className={`font-semibold truncate ${rawVal ? 'text-slate-900' : 'text-slate-400'}`}>
                                 {formatDisplayValue(rawVal, meta.type)}
                               </span>
-                              <Pencil
-                                size={11}
-                                className="text-slate-300 group-hover:text-[#C8102E] transition-colors shrink-0"
-                              />
+                              {canEdit && (
+                                <Pencil
+                                  size={11}
+                                  className="text-slate-300 group-hover:text-[#C8102E] transition-colors shrink-0"
+                                />
+                              )}
                             </div>
                           )}
                         </td>

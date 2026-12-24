@@ -347,9 +347,16 @@ const keyByLooseKey = (source, key) => {
   return Object.keys(source).find((sourceKey) => sourceKey.trim().toLowerCase() === needle) || '';
 };
 
-const isDateLabel = (value) =>
-  /date|submission|received|release|released|complete|start|end|inspection|dispatch|packing/i.test(String(value || '')) ||
-  /^Rev R\d+ PDF$/i.test(String(value || '').trim());
+const isDateLabel = (value) => {
+  const clean = String(value || '').trim();
+  if (/^(packing|packing type|packing requirements|inspection call required|dispatch status|name of responsible person checked before packing)$/i.test(clean)) {
+    return false;
+  }
+  return (
+    /date|submission|received|release|released|complete|start|end|inspection|dispatch|packing/i.test(clean) ||
+    /^Rev R\d+ PDF$/i.test(clean)
+  );
+};
 
 const formatDateValue = (value) => {
   if (!hasValue(value)) return '';

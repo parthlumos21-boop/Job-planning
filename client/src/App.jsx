@@ -16,6 +16,8 @@ import AdminOversightDashboard from './dashboard/AdminOversightDashboard';
 import LiveActivityDashboard from './dashboard/LiveActivityDashboard';
 import SearchJobsPage from './jobs/SearchJobsPage';
 import DepartmentMyTasksPage from './jobs/DepartmentMyTasksPage';
+import RecordsHistoryPage from './jobs/RecordsHistoryPage';
+import WarehousePage from './pages/WarehousePage';
 import UserManagementPage from './users/UserManagementPage';
 import JobNumberAllocationPage from './pages/JobNumberAllocationPage';
 import FormulaRulesPage from './pages/FormulaRulesPage';
@@ -63,6 +65,7 @@ function App() {
             <Route path="dashboard" element={<Dashboard />} />
             <Route path="incoming-jobs" element={<Navigate to="/my-tasks" replace />} />
             <Route path="my-tasks" element={<DepartmentMyTasksPage />} />
+            <Route path="records-history" element={<RecordsHistoryPage />} />
             <Route path="my-jobs" element={<Navigate to="/my-tasks" replace />} />
             <Route path="jobs" element={<JobsRoute />} />
             <Route path="jobs/new" element={<NewJobForm />} />
@@ -73,6 +76,7 @@ function App() {
 
             {/* Canonical Admin Routes (/admin/*) */}
             <Route path="admin/dashboard" element={<AdminOnlyRoute><Dashboard /></AdminOnlyRoute>} />
+            <Route path="admin/warehouse" element={<AdminOnlyRoute><WarehousePage /></AdminOnlyRoute>} />
             <Route path="admin/incoming-jobs" element={<AdminOnlyRoute><Navigate to="/admin/my-tasks" replace /></AdminOnlyRoute>} />
             <Route path="admin/my-tasks" element={<AdminOnlyRoute><DepartmentMyTasksPage /></AdminOnlyRoute>} />
             <Route path="admin/jobs" element={<AdminOnlyRoute><JobsRoute /></AdminOnlyRoute>} />
@@ -91,7 +95,7 @@ function App() {
             <Route path="admin/live-monitor" element={<AdminOnlyRoute><KevalDashboard /></AdminOnlyRoute>} />
             <Route path="admin/reports" element={<AdminOnlyRoute><Reports /></AdminOnlyRoute>} />
             <Route path="admin/chart" element={<AdminOnlyRoute><ChartPage /></AdminOnlyRoute>} />
-            <Route path="admin/live-activity" element={<KevalOnlyRoute><LiveActivityDashboard /></KevalOnlyRoute>} />
+            <Route path="admin/live-activity" element={<AdminOnlyRoute><LiveActivityDashboard /></AdminOnlyRoute>} />
 
             {/* Legacy Redirects for Backward Compatibility */}
             <Route path="jobs/handover" element={<Navigate to="/admin/dashboard" replace />} />

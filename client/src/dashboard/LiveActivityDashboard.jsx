@@ -148,24 +148,31 @@ function buildActivityDescription(act, deptLabelsMap) {
   }
 
   if (actionKey.includes('HAND') || actionKey.includes('RETURN') || actionKey.includes('ACCEPT')) {
-    const senderName = String(nv.senderName || act.performedBy || act.performed_by || act.updated_by || '').trim();
-    const receiverName = String(nv.receiverName || nv.responsible_engg || nv.responsibleEngineer || '').trim();
+    const senderName = String(nv.senderName || act.performedBy || act.performed_by || act.updated_by || 'User').trim();
     const toRaw = nv.toDepartment || nv.to_department || act.toDepartment;
     const toKey = toRaw ? normalizeActivityDept(toRaw) : '';
     const toLabel = toKey ? (deptLabelsMap[toKey] || toRaw) : '';
-    const fromOptLabel = nv.fromDepartment ? (deptLabelsMap[normalizeActivityDept(nv.fromDepartment)] || nv.fromDepartment) : fromLabel;
+    const receiverName = String(
+      nv.receiverName ||
+      nv.responsible_engg ||
+      nv.responsibleEngineer ||
+      nv.targetAssignedUserName ||
+      toLabel ||
+      ''
+    ).trim();
 
     if (actionKey.includes('ACCEPT')) {
       const approver = String(nv.acceptedBy || senderName).trim();
-      const handedOverBy = String(nv.handedOverBy || '').trim();
-      const leftActor = handedOverBy ? `${handedOverBy} (${fromOptLabel})` : fromOptLabel;
-      const rightTarget = receiverName
-        ? (toLabel ? `${receiverName} (${toLabel})` : receiverName)
-        : toLabel;
-      const flowPart = rightTarget ? `Handover: ${leftActor} → ${rightTarget}` : '';
-      return [`Approved by ${approver}`, flowPart].filter(Boolean).join(' · ');
+      return `${approver} accepted the Job`;
     }
 
+    if (actionKey.includes('HAND')) {
+      return receiverName
+        ? `${senderName} completed & handed over to ${receiverName}`
+        : `${senderName} completed & handed over this job`;
+    }
+
+    const fromOptLabel = nv.fromDepartment ? (deptLabelsMap[normalizeActivityDept(nv.fromDepartment)] || nv.fromDepartment) : fromLabel;
     const leftSide = senderName ? `${senderName} (${fromOptLabel})` : fromOptLabel;
     const rightSide = receiverName
       ? (toLabel ? `${receiverName} (${toLabel})` : receiverName)

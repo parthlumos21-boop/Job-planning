@@ -94,9 +94,12 @@ function computeMarketingRowStatus(row, job) {
     );
 
   const rowHandoverStatus = String(row?.handoverStatus || '').trim();
-  const handoverPill = rowHandoverStatus
+  const rowHandedOverTo = String(row?.handedOverTo || '').trim();
+  const isRowIndividuallyHandedOver = Boolean(rowHandoverStatus || rowHandedOverTo || row?.handedOverAt);
+
+  const handoverPill = isRowIndividuallyHandedOver
     ? {
-        label: rowHandoverStatus,
+        label: rowHandoverStatus || `Handover to ${rowHandedOverTo || 'Design'}`,
         cls: isDesignApproved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800',
         Icon: isDesignApproved ? CheckCircle2 : ArrowRightLeft,
       }
@@ -104,19 +107,9 @@ function computeMarketingRowStatus(row, job) {
       ? { label: 'Completed', cls: 'bg-emerald-100 text-emerald-800', Icon: CheckCircle2 }
       : isReturned
         ? { label: 'Returned', cls: 'bg-amber-100 text-amber-800', Icon: AlertTriangle }
-        : handoverToName && (isDesignTarget || isHandedOver)
-          ? {
-              label: `Handover to ${handoverToName}`,
-              cls: isDesignApproved
-                ? 'bg-emerald-100 text-emerald-800'
-                : 'bg-amber-100 text-amber-800',
-              Icon: isDesignApproved ? CheckCircle2 : ArrowRightLeft,
-            }
-          : delayDays > 0
-            ? { label: 'Overdue', cls: 'bg-rose-100 text-rose-800', Icon: AlertTriangle }
-            : isHandedOver
-              ? { label: 'In Review', cls: 'bg-indigo-100 text-indigo-800', Icon: ArrowRightLeft }
-              : { label: 'In Progress', cls: 'bg-red-100 text-red-800', Icon: Clock };
+        : delayDays > 0
+          ? { label: 'Overdue', cls: 'bg-rose-100 text-rose-800', Icon: AlertTriangle }
+          : { label: 'In Progress', cls: 'bg-red-100 text-red-800', Icon: Clock };
 
   return {
     delayDays,
@@ -126,7 +119,13 @@ function computeMarketingRowStatus(row, job) {
   };
 }
 
-export default function ExcelPanelScheduleCard({ job, onJobUpdated }) {
+export default function ExcelPanelScheduleCard({
+  job,
+  onJobUpdated,
+  onHandoverSuccess,
+  canHandover = true,
+  filterToHandedOverOnly = false,
+}) {
   const rawSavedRows =
     job?.fields?.marketing?.excelPanelSchedule ||
     job?.allDepartmentsData?.marketing?.excelPanelSchedule ||
@@ -155,6 +154,9 @@ export default function ExcelPanelScheduleCard({ job, onJobUpdated }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
+  const [page, setPage] = useState(1);
+  const [viewAll, setViewAll] = useState(false);
+  const PAGE_SIZE = 7;
 
   useEffect(() => {
     setDraftRows(
@@ -174,7 +176,19 @@ export default function ExcelPanelScheduleCard({ job, onJobUpdated }) {
     return null;
   }
 
-  const displayRows = isEditing ? draftRows : effectiveRows;
+  const indexedEffectiveRows = effectiveRows.map((row, originalIdx) => ({ row, originalIdx }));
+  const visibleIndexedRows = filterToHandedOverOnly && !isEditing
+    ? indexedEffectiveRows.filter(({ row }) =>
+        Boolean(row?.handedOverAt || row?.handedOverTo || row?.handoverStatus)
+      )
+    : indexedEffectiveRows;
+  const displayRows = isEditing ? draftRows : visibleIndexedRows.map((x) => x.row);
+  const totalPages = Math.max(1, Math.ceil(displayRows.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedRows = isEditing || viewAll
+    ? displayRows
+    : displayRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pageOffset = isEditing || viewAll ? 0 : (safePage - 1) * PAGE_SIZE;
   const totalQty = displayRows.reduce((sum, r) => sum + (Number(r?.qty) || 0), 0);
   const allSelected =
     effectiveRows.length > 0 &&
@@ -230,12 +244,24 @@ export default function ExcelPanelScheduleCard({ job, onJobUpdated }) {
       });
 
       const isAll = selectedIndices.size === effectiveRows.length;
+      const handedOverRows = nextSchedule
+        .filter((_, idx) => selectedIndices.has(idx))
+        .map((r) => ({
+          jobNo: String(r?.jobNo || '').trim(),
+          panelName: String(r?.panelName || '').trim(),
+          qty: Number.isFinite(Number(r?.qty)) ? Number(r.qty) : 0,
+          projectName: String(r?.projectName || '').trim(),
+          customerName: String(r?.customerName || '').trim(),
+          handedOverTo: rohit.name,
+          handedOverAt: nowIso,
+        }));
       const scopeLabel = isAll
         ? `all ${effectiveRows.length} panel row(s)`
         : `${selectedIndices.size} selected row(s)${selectedJobNos.length ? ` (${selectedJobNos.join(', ')})` : ''}`;
       const handoverRes = await submitDirectMarketingToRohitHandover(
         job,
-        `Handover from Marketing to ${rohit.name} (Electrical Design) — ${scopeLabel}`
+        `Handover from Marketing to ${rohit.name} (Electrical Design) — ${scopeLabel}`,
+        { handedOverRows, selectedJobNos }
       );
 
       const updatedJob = handoverRes?.data?.job || {
@@ -266,6 +292,9 @@ export default function ExcelPanelScheduleCard({ job, onJobUpdated }) {
       }
       setSelectedIndices(new Set());
       setSavedMsg(`Handed over ${isAll ? 'all' : selectedJobNos.length || ''} to ${rohit.name}`);
+      if (onHandoverSuccess) {
+        await onHandoverSuccess();
+      }
       setTimeout(() => setSavedMsg(''), 3000);
     } catch (err) {
       setError(err?.response?.data?.detail || 'Failed to handover selected rows to Rohit.');
@@ -376,6 +405,11 @@ export default function ExcelPanelScheduleCard({ job, onJobUpdated }) {
           <h3 className="text-sm font-bold text-white truncate">
             Marketing Details
           </h3>
+          {job?.projectName && (
+            <span className="text-xs font-semibold text-white/90 truncate" title={`Project: ${job.projectName}`}>
+              · Project: {job.projectName}
+            </span>
+          )}
           <span className="px-2 py-0.5 rounded-full bg-white/20 text-white text-[10.5px] font-bold tabular-nums shrink-0">
             {displayRows.length} rows · Total Qty: {totalQty}
           </span>
@@ -388,7 +422,7 @@ export default function ExcelPanelScheduleCard({ job, onJobUpdated }) {
               <span>{savedMsg}</span>
             </span>
           )}
-          {selectedRowIdx === null &&
+          {selectedRowIdx === null && canHandover &&
             (!isEditing ? (
               <>
                 {selectedIndices.size > 0 && (
@@ -460,6 +494,8 @@ export default function ExcelPanelScheduleCard({ job, onJobUpdated }) {
           row={effectiveRows[selectedRowIdx]}
           rowIndex={selectedRowIdx}
           allRows={effectiveRows}
+          canEdit={canHandover && !filterToHandedOverOnly}
+          onlyJobInfo={filterToHandedOverOnly}
           onBack={() => setSelectedRowIdx(null)}
           onJobUpdated={onJobUpdated}
         />
@@ -468,7 +504,7 @@ export default function ExcelPanelScheduleCard({ job, onJobUpdated }) {
           <table className="w-full min-w-[860px] text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[9.5px] leading-tight">
-                {!isEditing && (
+                {!isEditing && canHandover && (
                   <th className="py-2.5 px-2 w-9 text-center align-middle">
                     <input
                       type="checkbox"
@@ -491,7 +527,20 @@ export default function ExcelPanelScheduleCard({ job, onJobUpdated }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {displayRows.map((row, idx) => {
+              {displayRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={!isEditing && canHandover ? 9 : 8}
+                    className="py-6 px-4 text-center text-xs text-slate-400"
+                  >
+                    {filterToHandedOverOnly
+                      ? 'No panel rows have been handed over to Electrical Design yet.'
+                      : 'No panel rows found.'}
+                  </td>
+                </tr>
+              ) : pagedRows.map((row, sliceIdx) => {
+                const displayIdx = pageOffset + sliceIdx;
+                const idx = isEditing ? displayIdx : (visibleIndexedRows[displayIdx]?.originalIdx ?? displayIdx);
                 const {
                   delayDays,
                   delayReason,
@@ -514,7 +563,7 @@ export default function ExcelPanelScheduleCard({ job, onJobUpdated }) {
                           : 'hover:bg-slate-50/70'
                     }`}
                   >
-                    {!isEditing && (
+                    {!isEditing && canHandover && (
                       <td
                         className="py-2.5 px-2 text-center align-middle"
                         onClick={(e) => e.stopPropagation()}
@@ -652,6 +701,42 @@ export default function ExcelPanelScheduleCard({ job, onJobUpdated }) {
               </tr>
             </tfoot>
           </table>
+          {!isEditing && displayRows.length > PAGE_SIZE && (
+            <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              {!viewAll ? (
+                <div className="inline-flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="h-7 px-2.5 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold cursor-pointer"
+                  >
+                    Prev
+                  </button>
+                  <span className="font-medium tabular-nums">
+                    Page {safePage} of {totalPages} ({displayRows.length} rows)
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="h-7 px-2.5 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </div>
+              ) : (
+                <span className="font-medium">Showing all {displayRows.length} rows</span>
+              )}
+              <button
+                type="button"
+                onClick={() => setViewAll((prev) => !prev)}
+                className="h-7 px-3 rounded-md border border-[#C8102E]/30 bg-white hover:bg-red-50 text-[#C8102E] text-[11px] font-bold cursor-pointer"
+              >
+                {viewAll ? 'Paginate (7/page)' : `View All (${displayRows.length})`}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>

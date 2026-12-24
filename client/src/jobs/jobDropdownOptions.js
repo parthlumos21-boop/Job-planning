@@ -170,22 +170,37 @@ export const PANEL_NAME_OPTIONS = [
 ].sort();
 
 export const INDUSTRY_OPTIONS = [
-  "Beverages",
-  "Chemicals",
-  "Construction & Real Estate",
-  "Engineering",
-  "Fabrics & Textiles",
-  "Healthcare",
-  "Jewellery",
-  "Manufacturing",
-  "Packaging",
-  "Paint",
-  "Pharmaceuticals",
-  "Power Generation",
-  "Solar",
-  "Steel",
-  "Water"
-].sort();
+  "AUTOMATION",
+  "AGRICULTURE & FOOD",
+  "AUTOMOBILE",
+  "SIEMENS",
+  "CERAMIC & TILES",
+  "CONTRACTOR",
+  "CONSULTANT",
+  "DAIRY",
+  "DATA CENTER",
+  "ENGINEERING",
+  "ENERGY",
+  "FERTILIZER",
+  "GOVERNMENT",
+  "HOTELS & HOSPITAL",
+  "INSTITUTES",
+  "INFRASTRUCTURE",
+  "IT / COMMERCIAL",
+  "OIL & GAS",
+  "PHARMACEUTICAL & HEALTH CARE",
+  "PAINT / CHEMICAL",
+  "PAPER, PRINTING & PACKAGING",
+  "PORTS / AIR PORTS",
+  "POWER SECTOR",
+  "POWER GENERATION",
+  "RESIDENTIAL",
+  "STEEL / METAL/TUBE/GLASS",
+  "SOLAR",
+  "TEXTILE",
+  "WATER SAGMENT",
+  "OTHER"
+];
 
 export const PANEL_TYPE_OPTIONS = [
   "11KV HT",

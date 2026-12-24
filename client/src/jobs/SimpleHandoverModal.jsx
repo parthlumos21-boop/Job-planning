@@ -17,6 +17,35 @@ const HANDOVER_DEPARTMENTS = TRACKED_DEPARTMENTS.map((d) => ({
 
 const HANDOVER_STATUS_OPTIONS = ['Approved', 'Submitted', 'N/A'];
 
+const DESIGN_DELIVERABLE_ITEMS = [
+  { key: 'ga', label: 'GA', trackPrefix: 'GA' },
+  { key: 'sld', label: 'CS / SLD', trackPrefix: 'SLD' },
+  { key: 'boq', label: 'BOM / Indenting', trackPrefix: 'BOQ' },
+];
+
+function getLatestRevisionInfo(job, trackPrefix) {
+  const designFields = job?.fields?.design || job?.allDepartmentsData?.design || {};
+  let latestRev = 0;
+  let latestEndDate = '';
+  for (let r = 0; r <= 10; r += 1) {
+    const val = String(
+      designFields[`Rev R${r} ${trackPrefix} End Date`] ||
+      designFields[`Rev R${r} ${trackPrefix} END DATE`] ||
+      ''
+    ).trim();
+    const hasStart = String(
+      designFields[`Rev R${r} ${trackPrefix} Start Date`] ||
+      designFields[`Rev R${r} ${trackPrefix} START DATE`] ||
+      ''
+    ).trim();
+    if (val || hasStart || r === 0) {
+      latestRev = r;
+      if (val) latestEndDate = val.slice(0, 10);
+    }
+  }
+  return { latestRev, latestEndDate };
+}
+
 function normalizeDeptKey(raw) {
   const s = String(raw || '').trim().toLowerCase();
   if (!s) return 'design';
@@ -52,23 +81,49 @@ export default function SimpleHandoverModal({
 
   const jobId = job?.id || job?.externalId || job?.external_id;
   const jobNoDisplay = cleanJobNo(job?.jobNo || job?.job_no || '');
-  const panelDisplay = job?.panelName || job?.panel_name || '';
+  const panelDisplay = (() => {
+    const direct = [
+      job?.panelName,
+      job?.panel_name,
+      job?.fields?.marketing?.['Name of Panel'],
+      job?.fields?.marketing?.['Panel Name'],
+      job?.allDepartmentsData?.marketing?.['Name of Panel'],
+      job?.allDepartmentsData?.marketing?.['Panel Name'],
+    ]
+      .map((v) => String(v || '').trim())
+      .find(Boolean);
+    if (direct) return direct;
+    const sched =
+      job?.fields?.marketing?.excelPanelSchedule ||
+      job?.allDepartmentsData?.marketing?.excelPanelSchedule ||
+      job?.excelPanelSchedule ||
+      job?.excelPanelRows ||
+      [];
+    if (Array.isArray(sched) && sched.length > 0) {
+      const cleanNo = String(jobNoDisplay || '').trim().toLowerCase();
+      const row =
+        (cleanNo && sched.find((r) => cleanJobNo(r?.jobNo || r?.job_no || '').toLowerCase() === cleanNo)) ||
+        sched[0];
+      const rowName = String(
+        row?.panelName || row?.panel_name || row?.['Name of Panel'] || row?.['Panel Name'] || ''
+      ).trim();
+      if (rowName) return rowName;
+    }
+    return '';
+  })();
   const customerDisplay = job?.clientName || job?.client_name || job?.customer || '';
   const projectDisplay = job?.projectName || job?.project_name || '';
-  const currentRespEngg = job?.responsibleEnggName || job?.responsible_engg_name || '';
-  const assignedUserDisplay =
-    job?.assignedUserName ||
-    job?.assigned_user_name ||
-    job?.assignedToName ||
-    user?.name ||
-    user?.username ||
-    currentRespEngg ||
-    '-';
   const urlDeptParam = searchParams.get('department');
   const fromDeptKey = normalizeDeptKey(
     fromDepartment || urlDeptParam || job?.currentDepartment || job?.current_department || 'marketing'
   );
   const fromDeptLabel = HANDOVER_DEPARTMENTS.find((d) => d.key === fromDeptKey)?.label || fromDeptKey;
+  const latestHandover = job?.handoverSummary?.latestHandover || null;
+  const currentRespEngg =
+    fromDeptKey === 'mechanical'
+      ? (latestHandover?.handedOverBy || latestHandover?.fromUser || latestHandover?.fromEngineer || 'Electrical Design')
+      : (job?.responsibleEnggName || job?.responsible_engg_name || '');
+  const assignedUserDisplay = String(user?.name || user?.username || '').trim() || '-';
 
   const [handoverStatus, setHandoverStatus] = useState('');
   const [targetDepartment, setTargetDepartment] = useState(() => getNextDepartmentKey(fromDeptKey));
@@ -86,6 +141,26 @@ export default function SimpleHandoverModal({
   const [selectedDocIds, setSelectedDocIds] = useState([]);
   const [docsLoading, setDocsLoading] = useState(false);
   const [uploadingDoc, setUploadingDoc] = useState(false);
+
+  // Electrical Design 3-Item Deliverable Handover State (GA, CS / SLD, BOM / Indenting)
+  const isDesignSource = fromDeptKey === 'design';
+  const [allActiveUsers, setAllActiveUsers] = useState([]);
+  const [deliverableChecked, setDeliverableChecked] = useState({ ga: false, sld: false, boq: false });
+  const [deliverableTargets, setDeliverableTargets] = useState({ ga: '', sld: '', boq: '' });
+  const [deliverableEndDates, setDeliverableEndDates] = useState({ ga: '', sld: '', boq: '' });
+  const [designDates, setDesignDates] = useState({
+    drawingSubmissionDate: '',
+    finalApprovedDate: '',
+    bomReleasedDate: '',
+    clientSubmissionDate: '',
+    clientSubmissionRev: 0,
+  });
+  const [deliverableSavingKey, setDeliverableSavingKey] = useState(null);
+
+  const savedDeliverableHandovers =
+    job?.fields?.design?.designDeliverableHandovers ||
+    job?.allDepartmentsData?.design?.designDeliverableHandovers ||
+    {};
 
   const targetDeptKey = normalizeDeptKey(targetDepartment);
 
@@ -126,7 +201,174 @@ export default function SimpleHandoverModal({
     setNotes('');
     setError('');
     setAttemptedSubmit(false);
+
+    if (fromDeptKey === 'design') {
+      const nextDates = {};
+      const nextTargets = {};
+      const existingMap =
+        job?.fields?.design?.designDeliverableHandovers ||
+        job?.allDepartmentsData?.design?.designDeliverableHandovers ||
+        {};
+      DESIGN_DELIVERABLE_ITEMS.forEach((item) => {
+        const { latestEndDate } = getLatestRevisionInfo(job, item.trackPrefix);
+        nextDates[item.key] = existingMap?.[item.key]?.endDate || latestEndDate || '';
+        nextTargets[item.key] = existingMap?.[item.key]?.handedOverTo || '';
+      });
+      setDeliverableEndDates(nextDates);
+      setDeliverableTargets(nextTargets);
+      setDeliverableChecked({ ga: false, sld: false, boq: false });
+      setDeliverableSavingKey(null);
+      const designFields = job?.fields?.design || job?.allDepartmentsData?.design || {};
+      let latestPdfRev = 0;
+      for (let r = 0; r <= 10; r += 1) {
+        if (
+          String(designFields[`Rev R${r} PDF`] || '').trim() ||
+          String(designFields[`Client Submission Date R${r}`] || designFields[`CLIENT SUBMISSION DATE R${r}`] || '').trim()
+        ) {
+          latestPdfRev = r;
+        }
+      }
+      setDesignDates({
+        drawingSubmissionDate: String(designFields['Drawing Submission Date'] || '').slice(0, 10),
+        finalApprovedDate: String(designFields['Final Approved Drawings Received Date'] || '').slice(0, 10),
+        bomReleasedDate: String(designFields['BOM Released To Purchase'] || '').slice(0, 10),
+        clientSubmissionDate: String(
+          designFields[`Client Submission Date R${latestPdfRev}`] ||
+          designFields[`CLIENT SUBMISSION DATE R${latestPdfRev}`] ||
+          ''
+        ).slice(0, 10),
+        clientSubmissionRev: latestPdfRev,
+      });
+    }
   }, [isOpen, job, fromDeptKey]);
+
+  // Load all active users when handing over from Electrical Design (3-item popup)
+  useEffect(() => {
+    if (!isOpen || !isDesignSource) return undefined;
+    let active = true;
+    api.get('/users')
+      .then((res) => {
+        if (!active) return;
+        const raw = Array.isArray(res.data) ? res.data : (res.data?.users || []);
+        const normalized = raw
+          .map((u) => ({
+            id: u.id ?? u._id ?? null,
+            name: String(u.name || u.username || '').trim(),
+            dept: normalizeDeptKey(Array.isArray(u.departments) ? u.departments[0] : u.department),
+          }))
+          .filter((u) => Boolean(u.name));
+        setAllActiveUsers(normalized);
+      })
+      .catch(() => {
+        if (active) setAllActiveUsers([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, isDesignSource]);
+
+  const handleDesignDeliverableHandover = async (itemKeys) => {
+    if (!jobId || !Array.isArray(itemKeys) || itemKeys.length === 0) return;
+
+    setError('');
+    setDeliverableSavingKey(itemKeys.length === 1 ? itemKeys[0] : 'bulk');
+    setLoading(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const nextMap = { ...(savedDeliverableHandovers || {}) };
+      const groupsByDept = new Map();
+
+      for (const key of itemKeys) {
+        const item = DESIGN_DELIVERABLE_ITEMS.find((i) => i.key === key);
+        if (!item) continue;
+        const targetDept = item.key === 'boq' ? 'purchase' : item.key === 'sld' ? 'production' : 'mechanical';
+        const matchedTargetUser =
+          allActiveUsers.find((u) => normalizeDeptKey(u.dept) === targetDept) || null;
+        const endDateVal = String(deliverableEndDates[key] || '').trim();
+
+        if (endDateVal) {
+          const { latestRev } = getLatestRevisionInfo(job, item.trackPrefix);
+          await api.patch(`/jobs/${jobId}/field`, {
+            department: 'design',
+            field: `Rev R${latestRev} ${item.trackPrefix} End Date`,
+            value: endDateVal,
+          });
+        }
+
+        nextMap[key] = {
+          label: item.label,
+          handedOverTo: targetDept,
+          handedOverToName: matchedTargetUser?.name || '',
+          handedOverAt: nowIso,
+          targetDepartment: targetDept,
+          endDate: endDateVal,
+        };
+
+        if (!groupsByDept.has(targetDept)) {
+          groupsByDept.set(targetDept, {
+            targetDept,
+            targetUser: matchedTargetUser,
+            labels: [],
+          });
+        }
+        groupsByDept.get(targetDept).labels.push(item.label);
+      }
+
+      const dateFieldEntries = [
+        ['Drawing Submission Date', String(designDates.drawingSubmissionDate || '').trim()],
+        ['Final Approved Drawings Received Date', String(designDates.finalApprovedDate || '').trim()],
+        ['BOM Released To Purchase', String(designDates.bomReleasedDate || '').trim()],
+        [`Client Submission Date R${designDates.clientSubmissionRev || 0}`, String(designDates.clientSubmissionDate || '').trim()],
+      ];
+      for (const [fieldKey, fieldVal] of dateFieldEntries) {
+        if (fieldVal) {
+          await api.patch(`/jobs/${jobId}/field`, {
+            department: 'design',
+            field: fieldKey,
+            value: fieldVal,
+          });
+        }
+      }
+
+      await api.patch(`/jobs/${jobId}/field`, {
+        department: 'design',
+        field: 'designDeliverableHandovers',
+        value: nextMap,
+      });
+
+      let latestRes = null;
+      for (const group of groupsByDept.values()) {
+        const delivText = group.labels.join(', ');
+        latestRes = await api.post(`/jobs/${jobId}/handover/submit`, {
+          targetDepartment: group.targetDept,
+          fromDepartment: 'design',
+          targetAssignedUserName: group.targetUser?.name || '',
+          targetAssignedUserId: group.targetUser?.id || undefined,
+          responsibleEngineer: group.targetUser?.name || '',
+          deliverables: group.labels,
+          checklist: {
+            coreVerified: true,
+            poVerified: true,
+            deliverables: group.labels,
+            jobNo: jobNoDisplay || String(jobId),
+            gaOnly: group.labels.length === 1 && group.labels[0] === 'GA',
+          },
+          notes: notes.trim() || `Handover from Electrical Design (${delivText}) to ${group.targetDept}`,
+        });
+      }
+
+      setDeliverableChecked({ ga: false, sld: false, boq: false });
+      if (onSuccess) onSuccess(latestRes?.data || job);
+      if (itemKeys.length > 1 || DESIGN_DELIVERABLE_ITEMS.every((i) => Boolean(nextMap[i.key]?.handedOverAt))) {
+        onClose();
+      }
+    } catch (err) {
+      setError(err?.response?.data?.detail || 'Failed to handover selected item(s).');
+    } finally {
+      setDeliverableSavingKey(null);
+      setLoading(false);
+    }
+  };
 
   // Dynamically fetch active users for target department
   useEffect(() => {
@@ -337,15 +579,10 @@ export default function SimpleHandoverModal({
       >
         {/* Header */}
         <div className="px-4 sm:px-5 py-2.5 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
-          <div className="min-w-0 flex flex-wrap items-baseline gap-x-2">
-            <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-tight">
-              Handover to Next Department
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-tight truncate">
+              {projectDisplay || jobNoDisplay || 'Handover'}
             </h3>
-            {(customerDisplay || projectDisplay) && (
-              <p className="text-xs text-slate-500 truncate">
-                {[customerDisplay, projectDisplay ? `Project: ${projectDisplay}` : ''].filter(Boolean).join(' · ')}
-              </p>
-            )}
           </div>
           <button
             type="button"
@@ -368,13 +605,13 @@ export default function SimpleHandoverModal({
           {/* 1. Job Information (Single Row on Desktop) */}
           <section className="rounded-lg border border-slate-200 bg-slate-50/50 p-2.5 space-y-1.5">
             <h4 className={sectionTitleCls}>Job Information</h4>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-xs [&>*]:min-w-0">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs [&>*]:min-w-0">
               <div>
                 <span className="text-[10px] text-slate-500 block">Job Number</span>
                 <span className="font-bold text-[#C8102E] truncate block" title={jobNoDisplay || String(jobId)}>{jobNoDisplay || jobId}</span>
               </div>
               <div>
-                <span className="text-[10px] text-slate-500 block">Job Name</span>
+                <span className="text-[10px] text-slate-500 block">Panel Name</span>
                 <span className="font-semibold text-slate-900 truncate block" title={panelDisplay || '-'}>{panelDisplay || '-'}</span>
               </div>
               <div>
@@ -385,13 +622,172 @@ export default function SimpleHandoverModal({
                 <span className="text-[10px] text-slate-500 block">From Department</span>
                 <span className="font-semibold text-slate-900 truncate block" title={fromDeptLabel}>{fromDeptLabel}</span>
               </div>
-              <div className="col-span-2 sm:col-span-1">
-                <span className="text-[10px] text-slate-500 block">Responsible Engineer</span>
-                <span className="font-semibold text-slate-900 truncate block" title={currentRespEngg || 'Unassigned'}>{currentRespEngg || 'Unassigned'}</span>
-              </div>
             </div>
           </section>
 
+          {/* 1B. Electrical Design 3-Item Deliverable Handover (GA, CS / SLD, BOM / Indenting) */}
+          {isDesignSource && (
+            <section className="rounded-lg border border-[#C8102E]/25 bg-red-50/30 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#C8102E]">
+                    Handover
+                  </h4>
+                </div>
+                {Object.values(deliverableChecked).some(Boolean) && (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() =>
+                      handleDesignDeliverableHandover(
+                        DESIGN_DELIVERABLE_ITEMS.filter((i) => deliverableChecked[i.key]).map((i) => i.key)
+                      )
+                    }
+                    className="h-7 px-3 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {deliverableSavingKey === 'bulk'
+                      ? 'Handing over...'
+                      : `Handover Selected (${Object.values(deliverableChecked).filter(Boolean).length})`}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end pt-1">
+                <div>
+                  <label className="block text-[10.5px] font-semibold text-slate-700 mb-1">
+                    Drawing Submission Date <span className="text-[#C8102E]">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={designDates.drawingSubmissionDate}
+                    onChange={(e) =>
+                      setDesignDates((prev) => ({ ...prev, drawingSubmissionDate: e.target.value }))
+                    }
+                    className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-md text-xs text-slate-900 focus:outline-none focus:border-[#C8102E]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10.5px] font-semibold text-slate-700 mb-1">
+                    Final Approved Drawings Received Date <span className="text-[#C8102E]">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={designDates.finalApprovedDate}
+                    onChange={(e) =>
+                      setDesignDates((prev) => ({ ...prev, finalApprovedDate: e.target.value }))
+                    }
+                    className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-md text-xs text-slate-900 focus:outline-none focus:border-[#C8102E]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10.5px] font-semibold text-slate-700 mb-1">
+                    BOM Released To Purchase <span className="text-[#C8102E]">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={designDates.bomReleasedDate}
+                    onChange={(e) =>
+                      setDesignDates((prev) => ({ ...prev, bomReleasedDate: e.target.value }))
+                    }
+                    className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-md text-xs text-slate-900 focus:outline-none focus:border-[#C8102E]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10.5px] font-semibold text-slate-700 mb-1">
+                    Client Submission Date R{designDates.clientSubmissionRev || 0}
+                  </label>
+                  <input
+                    type="date"
+                    value={designDates.clientSubmissionDate}
+                    onChange={(e) =>
+                      setDesignDates((prev) => ({ ...prev, clientSubmissionDate: e.target.value }))
+                    }
+                    className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-md text-xs text-slate-900 focus:outline-none focus:border-[#C8102E]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {DESIGN_DELIVERABLE_ITEMS.map((item) => {
+                  const savedInfo = savedDeliverableHandovers?.[item.key] || null;
+                  const isItemSaving = deliverableSavingKey === item.key;
+                  const { latestRev } = getLatestRevisionInfo(job, item.trackPrefix);
+                  const destLabel = item.key === 'boq' ? 'Purchase' : item.key === 'sld' ? 'Production' : 'Mechanical Design';
+                  const destBadgeCls =
+                    item.key === 'boq'
+                      ? 'bg-amber-50 border-amber-200 text-amber-800'
+                      : item.key === 'sld'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-blue-50 border-blue-200 text-blue-800';
+                  return (
+                    <div
+                      key={item.key}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 grid grid-cols-1 lg:grid-cols-[210px_1fr_175px] items-center gap-3"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <label className="flex items-center gap-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(deliverableChecked[item.key])}
+                            onChange={(e) =>
+                              setDeliverableChecked((prev) => ({
+                                ...prev,
+                                [item.key]: e.target.checked,
+                              }))
+                            }
+                            className="w-4 h-4 rounded accent-[#C8102E] cursor-pointer"
+                          />
+                          <span className="text-xs font-bold text-slate-900">{item.label}</span>
+                        </label>
+                        <span className={`inline-block ml-6 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${destBadgeCls}`}>
+                          → {destLabel}{item.key === 'ga' && jobNoDisplay ? ` · Job: ${jobNoDisplay}` : ''}
+                        </span>
+                      </div>
+
+                      <div className="flex-1">
+                        <div>
+                          <span className="text-[10px] font-semibold text-slate-500 block">
+                            {`${item.label} R${latestRev} End Date`}
+                          </span>
+                          <input
+                            type="date"
+                            value={deliverableEndDates[item.key] || ''}
+                            onChange={(e) =>
+                              setDeliverableEndDates((prev) => ({
+                                ...prev,
+                                [item.key]: e.target.value,
+                              }))
+                            }
+                            className="w-full h-7 px-2 border border-slate-300 rounded text-xs text-slate-800 bg-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0 justify-end">
+                        {savedInfo?.handedOverTo && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                            Sent to {savedInfo.handedOverTo}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={() => handleDesignDeliverableHandover([item.key])}
+                          className="h-8 w-full lg:w-[168px] px-2.5 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] text-white text-[11px] font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                        >
+                          {isItemSaving ? 'Sending...' : `Handover ${item.label}`}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* 2–6. Legacy generic sections (hidden for Electrical Design; shown for other departments) */}
+          {!isDesignSource && (
+            <>
           {/* 2. Handover Status * & Target Department */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -630,6 +1026,8 @@ export default function SimpleHandoverModal({
               className="w-full h-[52px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#C8102E] resize-none"
             />
           </section>
+            </>
+          )}
         </form>
 
         {/* 7. Footer Actions */}
@@ -642,15 +1040,17 @@ export default function SimpleHandoverModal({
           >
             Cancel
           </button>
-          <button
-            type="submit"
-            form="simple-handover-form"
-            disabled={loading || !isFormValid}
-            className="h-8 px-4 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] disabled:opacity-50 disabled:cursor-not-allowed text-xs font-bold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            {loading && <Loader2 size={12} className="animate-spin" />}
-            <span>{loading ? 'Handing Over...' : 'Hand Over'}</span>
-          </button>
+          {!isDesignSource && (
+            <button
+              type="submit"
+              form="simple-handover-form"
+              disabled={loading || !isFormValid}
+              className="h-8 px-4 rounded-md bg-[#C8102E] hover:bg-[#9E0B22] disabled:opacity-50 disabled:cursor-not-allowed text-xs font-bold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              {loading && <Loader2 size={12} className="animate-spin" />}
+              <span>{loading ? 'Handing Over...' : 'Hand Over'}</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -1,7 +1,40 @@
 // Configuration & Modular Helpers for Marketing Workflow & Role Management
 
 export const TRANSPORT_OPTIONS = ['Inclusive', 'Exclusive', 'Others'];
-export const PACKING_OPTIONS = ['Polythene', 'Crate Wooden', 'Sea Worthy', 'Export', 'Others'];
+export const PACKING_OPTIONS = ['Polythene', 'Woolen', 'Others Special'];
+
+export const DEFAULT_INDUSTRY_OPTIONS = [
+  'AUTOMATION',
+  'AGRICULTURE & FOOD',
+  'AUTOMOBILE',
+  'SIEMENS',
+  'CERAMIC & TILES',
+  'CONTRACTOR',
+  'CONSULTANT',
+  'DAIRY',
+  'DATA CENTER',
+  'ENGINEERING',
+  'ENERGY',
+  'FERTILIZER',
+  'GOVERNMENT',
+  'HOTELS & HOSPITAL',
+  'INSTITUTES',
+  'INFRASTRUCTURE',
+  'IT / COMMERCIAL',
+  'OIL & GAS',
+  'PHARMACEUTICAL & HEALTH CARE',
+  'PAINT / CHEMICAL',
+  'PAPER, PRINTING & PACKAGING',
+  'PORTS / AIR PORTS',
+  'POWER SECTOR',
+  'POWER GENERATION',
+  'RESIDENTIAL',
+  'STEEL / METAL/TUBE/GLASS',
+  'SOLAR',
+  'TEXTILE',
+  'WATER SAGMENT',
+  'OTHER'
+];
 
 /**
  * Checks if a user is part of the Marketing Department or holds marketing administrative rights.

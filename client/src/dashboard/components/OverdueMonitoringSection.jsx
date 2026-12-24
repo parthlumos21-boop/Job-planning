@@ -483,10 +483,26 @@ export default function OverdueMonitoringSection({
                         {formatDateDMY(item.actualCompletionDate)}
                       </td>
                       <td className="py-2.5 px-3">
-                        <span className={`inline-block px-2 py-0.5 rounded-[3px] border text-[10px] font-bold ${badgeCls}`}>
-                          {item.overdueStatus}
-                          {item.overdueDays > 0 ? ` (${item.overdueDays}d)` : ''}
-                        </span>
+                        {(() => {
+                          const targetRaw = item.revisedEndDate || item.originalEndDate || '';
+                          let dynamicDelayDays = 0;
+                          if (targetRaw && !String(item.overdueStatus || '').toLowerCase().includes('completed')) {
+                            const targetDate = new Date(targetRaw);
+                            if (!Number.isNaN(targetDate.getTime())) {
+                              const todayStart = new Date();
+                              todayStart.setHours(0, 0, 0, 0);
+                              targetDate.setHours(0, 0, 0, 0);
+                              const diff = Math.floor((todayStart.getTime() - targetDate.getTime()) / 86400000);
+                              if (diff > 0) dynamicDelayDays = diff;
+                            }
+                          }
+                          return (
+                            <span className={`inline-block px-2 py-0.5 rounded-[3px] border text-[10px] font-bold ${badgeCls}`}>
+                              {item.overdueStatus}
+                              {dynamicDelayDays > 0 ? ` (${dynamicDelayDays}d)` : ''}
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td className="py-2.5 px-3">
                         {item.pendingReason ? (

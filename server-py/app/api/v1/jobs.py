@@ -288,9 +288,42 @@ async def get_job_options(
     customers_raw = [*client_rows, *job_client_rows]
     panels_raw = list(panel_rows)
     panel_types_raw = [*panel_type_rows, *ttl_rows]
-    industries_raw = list(industry_rows)
+    DEFAULT_INDUSTRIES = [
+        "AUTOMATION",
+        "AGRICULTURE & FOOD",
+        "AUTOMOBILE",
+        "SIEMENS",
+        "CERAMIC & TILES",
+        "CONTRACTOR",
+        "CONSULTANT",
+        "DAIRY",
+        "DATA CENTER",
+        "ENGINEERING",
+        "ENERGY",
+        "FERTILIZER",
+        "GOVERNMENT",
+        "HOTELS & HOSPITAL",
+        "INSTITUTES",
+        "INFRASTRUCTURE",
+        "IT / COMMERCIAL",
+        "OIL & GAS",
+        "PHARMACEUTICAL & HEALTH CARE",
+        "PAINT / CHEMICAL",
+        "PAPER, PRINTING & PACKAGING",
+        "PORTS / AIR PORTS",
+        "POWER SECTOR",
+        "POWER GENERATION",
+        "RESIDENTIAL",
+        "STEEL / METAL/TUBE/GLASS",
+        "SOLAR",
+        "TEXTILE",
+        "WATER SAGMENT",
+        "OTHER",
+    ]
+    DEFAULT_PACKING_TYPES = ["Polythene", "Woolen", "Others Special"]
+    industries_raw = [*DEFAULT_INDUSTRIES, *industry_rows]
     fabricators_raw: list[str] = []
-    packing_raw: list[str] = []
+    packing_raw: list[str] = list(DEFAULT_PACKING_TYPES)
     transport_raw: list[str] = []
 
     for opt in field_opt_rows:
@@ -452,7 +485,10 @@ async def get_jobs_lookup(
             Job.lifecycle_status,
             Job.createdBy,
             Job.visible_to_departments,
-            Job.assigned_engineer_id
+            Job.assigned_engineer_id,
+            Job.handover_status,
+            Job.current_workflow_status,
+            Job.department_status
         )
         .order_by(Job.id.desc())
     )
@@ -481,19 +517,74 @@ async def get_jobs_lookup(
     user_name_lower = (current_user.name or current_user.username or "").strip().lower()
     user_uname_lower = (current_user.username or "").strip().lower()
 
+    # Batch-fetch latest handover sender name and all handed-over departments per job (no N+1)
+    latest_sender_map: dict[int, str] = {}
+    handed_to_depts_map: dict[int, set[str]] = {}
+    job_ids_for_ho = [r.id for r in rows]
+    if job_ids_for_ho:
+        try:
+            ho_stmt = (
+                select(JobHandover.job_id, JobHandover.performed_by, JobHandover.to_department)
+                .where(JobHandover.job_id.in_(job_ids_for_ho))
+                .order_by(JobHandover.handover_at.desc(), JobHandover.id.desc())
+            )
+            ho_res = await db.execute(ho_stmt)
+            for ho_job_id, ho_sender, ho_to_dept in ho_res.all():
+                if ho_job_id not in latest_sender_map and ho_sender:
+                    latest_sender_map[ho_job_id] = str(ho_sender).strip()
+                if ho_to_dept:
+                    handed_to_depts_map.setdefault(ho_job_id, set()).add(str(ho_to_dept).strip().lower())
+        except Exception:
+            pass
+
     output = []
     for r in rows:
         if not is_admin and "marketing" not in user_depts:
             raw_vis = [d.lower() for d in (r.visible_to_departments or [])]
             tgt = (r.target_department or "").lower()
             cur_d = (r.current_department or "").lower()
-            is_assigned = (r.responsible_engg_name or "").strip().lower() == user_name_lower or r.assigned_engineer_id == current_user.id
-            is_creator = (r.createdBy or "").strip().lower() == user_uname_lower
-            has_dept_access = any(d in raw_vis or d == tgt or d == cur_d for d in user_depts)
-            if not (has_dept_access or is_assigned or is_creator):
-                continue
+            h_status = (getattr(r, "handover_status", None) or "").strip().lower()
+            is_actually_handed_over = any(
+                tok in h_status for tok in ("submitted", "accepted", "completed", "handed")
+            )
+            is_design_only = any(d in ("design", "electrical") for d in user_depts) and not any(
+                "mech" in d for d in user_depts
+            )
+            is_mech_only = any("mech" in d for d in user_depts) and not any(
+                d in ("design", "electrical") for d in user_depts
+            )
+
+            ho_to_set = handed_to_depts_map.get(r.id, set())
+            if is_design_only:
+                targets_design = (
+                    cur_d in ("design", "electrical")
+                    or tgt in ("design", "electrical")
+                    or "design" in raw_vis
+                    or "design" in ho_to_set
+                    or "electrical" in ho_to_set
+                )
+                if not (targets_design and (is_actually_handed_over or bool(ho_to_set))):
+                    continue
+            elif is_mech_only:
+                targets_mech = (
+                    cur_d == "mechanical"
+                    or tgt == "mechanical"
+                    or "mechanical" in raw_vis
+                    or "mechanical" in ho_to_set
+                )
+                if not (targets_mech and (is_actually_handed_over or "mechanical" in ho_to_set)):
+                    continue
+            else:
+                is_assigned = (r.responsible_engg_name or "").strip().lower() == user_name_lower or r.assigned_engineer_id == current_user.id
+                is_creator = (r.createdBy or "").strip().lower() == user_uname_lower
+                has_dept_access = any(d in raw_vis or d == tgt or d == cur_d for d in user_depts)
+                if not (has_dept_access or is_assigned or is_creator):
+                    continue
 
         clean_job_no = (r.job_no or "").replace("#", "").strip()
+        sender_name = latest_sender_map.get(r.id, "")
+        raw_ds = getattr(r, "department_status", None)
+        safe_ds = dict(raw_ds) if isinstance(raw_ds, dict) else {}
         output.append({
             "id": r.external_id or r.id,
             "jobNo": clean_job_no,
@@ -501,8 +592,12 @@ async def get_jobs_lookup(
             "clientName": r.client_name or "",
             "projectName": r.project_name or "",
             "responsibleEnggName": r.responsible_engg_name or "",
+            "handedOverBy": sender_name,
+            "senderName": sender_name,
             "department": r.current_department or r.target_department or "marketing",
-            "status": r.lifecycle_status or "Draft"
+            "departmentStatus": safe_ds,
+            "status": r.lifecycle_status or "Draft",
+            "handoverStatus": getattr(r, "handover_status", None) or "",
         })
 
     return output
@@ -1360,7 +1455,7 @@ async def create_job(
         client_id=client_id or 1,
         client_name=client_name,
         sr_no=sr_no,
-        job_no=body.get("jobNo", str(next_id)),
+        job_no=raw_job_no or str(next_id),
         panel_name=body.get("panelName", ""),
         project_name=body.get("projectName", ""),
         responsible_engg_name=body.get("responsibleEnggName", ""),
@@ -1769,7 +1864,9 @@ async def get_job(
         ):
             confirmed_depts[from_key] = True
     row["handoverConfirmedDepartments"] = confirmed_depts
-    history = [serialize_handover_row(h) for h in handover_rows]
+    marketing_resp = str(getattr(job, "responsible_engg_name", None) or "").strip()
+    job_engineers = getattr(job, "engineers", None) or {}
+    history = [serialize_handover_row(h, marketing_resp=marketing_resp, job_engineers=job_engineers) for h in handover_rows]
     dept_handovers: dict[str, list[dict]] = {}
     for item in history:
         for dk in {item.get("senderDepartment"), item.get("toDepartment")}:
@@ -1781,17 +1878,48 @@ async def get_job(
     return row
 
 
-def serialize_handover_row(h: JobHandover) -> dict[str, Any]:
+def serialize_handover_row(
+    h: JobHandover,
+    marketing_resp: str = "",
+    job_engineers: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    to_dept = normalize_dept_key(h.to_department)
+    from_dept = normalize_dept_key(h.from_department)
+    assigned_name = str(h.target_assigned_user_name or "").strip()
+    fallback_resp = str(h.responsible_engg_name or "").strip()
+
+    # Never leak Marketing's responsible_engg_name into non-Marketing handovers
+    if not assigned_name and fallback_resp:
+        if to_dept == "marketing" or not marketing_resp or fallback_resp.lower() != marketing_resp.lower():
+            assigned_name = fallback_resp
+
+    # Fall back strictly to destination department assignment on the same job
+    if not assigned_name and isinstance(job_engineers, dict) and to_dept:
+        dept_engs = job_engineers.get(to_dept)
+        if isinstance(dept_engs, list):
+            names = [str(x).strip() for x in dept_engs if str(x or "").strip()]
+            if to_dept != "marketing" and marketing_resp:
+                names = [n for n in names if n.lower() != marketing_resp.lower()]
+            assigned_name = ", ".join(names)
+        elif isinstance(dept_engs, str) and dept_engs.strip():
+            cand = dept_engs.strip()
+            if to_dept == "marketing" or not marketing_resp or cand.lower() != marketing_resp.lower():
+                assigned_name = cand
+
+    accepted_at = getattr(h, "accepted_at", None)
     return {
         "id": h.id,
         "senderId": h.from_worker_id,
         "senderName": h.performed_by or "",
-        "senderDepartment": normalize_dept_key(h.from_department),
+        "senderDepartment": from_dept,
         "receiverId": h.target_assigned_user_id,
-        "receiverName": h.target_assigned_user_name or h.responsible_engg_name or "",
-        "toDepartment": normalize_dept_key(h.to_department),
+        "assignedToUserId": h.target_assigned_user_id,
+        "assignedToUserName": assigned_name,
+        "receiverName": assigned_name,
+        "toDepartment": to_dept,
         "handoverType": str(getattr(h, "handover_type", None) or "FORWARD").strip().upper(),
         "handoverDate": h.handover_at.isoformat() if h.handover_at else None,
+        "acceptanceDate": accepted_at.isoformat() if accepted_at else None,
         "remarks": h.notes or "",
         "status": h.status_at_handover or "Pending Acceptance",
     }

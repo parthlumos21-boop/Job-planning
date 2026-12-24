@@ -85,15 +85,10 @@ export default function JobHeaderBar({
                 <User size={11} className="text-slate-400" />
                 Resp. Engg: <strong>{job.responsibleEnggName || 'Unassigned'}</strong>
               </span>
-              {job.planningOwnerName ? (
+              {job.planningOwnerName && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F8FAFC] text-[#C8102E] border border-[#C8102E]/20 text-[11px] font-medium">
                   <ShieldCheck size={11} className="text-[#C8102E]" />
                   Planning Owner: <strong>{job.planningOwnerName}</strong>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-medium">
-                  <Clock size={11} className="text-amber-600" />
-                  Planning Owner: <em>Unassigned</em>
                 </span>
               )}
             </div>
@@ -113,7 +108,7 @@ export default function JobHeaderBar({
             </button>
           )}
 
-          {isClarification ? (
+          {isClarification && (
             <button
               type="button"
               onClick={() => onOpenModal('correctionOpen')}
@@ -121,15 +116,6 @@ export default function JobHeaderBar({
             >
               <CheckCircle2 size={13} />
               <span>Submit Correction</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onOpenModal('clarificationOpen')}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-rose-50 border border-slate-200 text-slate-600 hover:text-rose-700 font-semibold text-xs rounded-lg transition-colors cursor-pointer"
-            >
-              <AlertCircle size={13} />
-              <span>Clarification</span>
             </button>
           )}
 
@@ -144,24 +130,6 @@ export default function JobHeaderBar({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onDownloadExcel}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold text-xs rounded-lg border border-emerald-200 transition-colors cursor-pointer"
-            title="Export XLS"
-          >
-            <FileSpreadsheet size={13} />
-            <span>XLS</span>
-          </button>
-          <button
-            type="button"
-            onClick={onDownloadPDF}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 font-semibold text-xs rounded-lg border border-rose-200 transition-colors cursor-pointer"
-            title="Export PDF"
-          >
-            <FileText size={13} />
-            <span>PDF</span>
-          </button>
         </div>
       </div>
     </div>
