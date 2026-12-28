@@ -73,6 +73,7 @@ function App() {
             <Route path="jobs/:id" element={<JobDetail />} />
             <Route path="search-jobs" element={<SearchJobsPage />} />
             <Route path="live-activity" element={<LiveActivityDashboard />} />
+            <Route path="warehouse" element={<WarehousePage />} />
 
             {/* Canonical Admin Routes (/admin/*) */}
             <Route path="admin/dashboard" element={<AdminOnlyRoute><Dashboard /></AdminOnlyRoute>} />

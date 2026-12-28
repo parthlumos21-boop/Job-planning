@@ -597,5 +597,23 @@ class JobNumberReservation(Base):
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
 
 
+from app.models.warehouse import (  # noqa: E402, F401
+    Warehouse,
+    Material,
+    WarehouseInventory,
+    MaterialTransaction,
+    MaterialRequest,
+    MaterialAllocation,
+    StockAlert,
+    MaterialImport,
+    JobBom,
+    WarehouseTransfer,
+    ProductionConsumption,
+    MaterialReturn,
+    JobReconciliation,
+)
+
+
+
 
 

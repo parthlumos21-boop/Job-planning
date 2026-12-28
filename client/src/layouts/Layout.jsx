@@ -37,6 +37,7 @@ export default function Layout() {
   const location = useLocation();
   const [pendingHandoverCount, setPendingHandoverCount] = useState(0);
   const [incomingJobsCount, setIncomingJobsCount] = useState(0);
+  const [warehouseNames, setWarehouseNames] = useState({ main: 'Warehouse 1', prod: 'Warehouse 2' });
 
   const [isCollapsed, setIsCollapsed] = useState(() => {
     return localStorage.getItem('job_planning_sidebar_collapsed') === 'true';
@@ -83,6 +84,20 @@ export default function Layout() {
         }
         if (incomingRes.status === 'fulfilled' && incomingRes.value?.data?.count !== undefined) {
           setIncomingJobsCount(incomingRes.value.data.count);
+        }
+        try {
+          const whRes = await api.get('/warehouse/locations');
+          const list = Array.isArray(whRes.data) ? whRes.data : [];
+          const m = list.find((w) => w.isDefaultMain || w.warehouseRole === 'MAIN');
+          const p = list.find((w) => w.isDefaultProduction || w.warehouseRole === 'PRODUCTION');
+          if (m || p) {
+            setWarehouseNames({
+              main: m?.name || 'Warehouse 1',
+              prod: p?.name || 'Warehouse 2',
+            });
+          }
+        } catch {
+          // quiet
         }
       } catch (e) {
         // quiet error
@@ -153,10 +168,18 @@ export default function Layout() {
             ? [
                 { to: `${dashboardPath}?department=qc`, label: 'QC', icon: <ShieldCheck size={18} strokeWidth={1.8} /> },
                 { to: `${dashboardPath}?department=dispatch`, label: 'Dispatch', icon: <ArrowRightLeft size={18} strokeWidth={1.8} /> },
-                { to: '/admin/warehouse', label: 'Warehouse', icon: <Factory size={18} strokeWidth={1.8} /> },
               ]
-            : [])
+            : []),
         ]
+      : []),
+
+    { section: 'WAREHOUSE TOOLS' },
+    { to: `${isAdmin ? '/admin/warehouse' : '/warehouse'}?tab=overview`, label: 'Warehouse & GPS', icon: <Factory size={18} strokeWidth={1.8} /> },
+    { to: `${isAdmin ? '/admin/warehouse' : '/warehouse'}?tab=main`, label: warehouseNames.main, icon: <Inbox size={18} strokeWidth={1.8} /> },
+    { to: `${isAdmin ? '/admin/warehouse' : '/warehouse'}?tab=production`, label: warehouseNames.prod, icon: <ArrowRightLeft size={18} strokeWidth={1.8} /> },
+    { to: `${isAdmin ? '/admin/warehouse' : '/warehouse'}?tab=search`, label: 'Material Search & Import', icon: <FileBarChart size={18} strokeWidth={1.8} /> },
+    ...(isAdmin
+      ? [{ to: `${isAdmin ? '/admin/warehouse' : '/warehouse'}?tab=settings`, label: 'Warehouse Settings', icon: <ShieldCheck size={18} strokeWidth={1.8} /> }]
       : []),
 
     { section: 'MY WORKSPACE' },
@@ -187,6 +210,10 @@ export default function Layout() {
       const targetDept = targetParams.get('department');
       if (targetDept) {
         return location.pathname === targetPathname && currentParams.get('department') === targetDept;
+      }
+      const targetTab = targetParams.get('tab');
+      if (targetTab) {
+        return location.pathname === targetPathname && (currentParams.get('tab') || 'overview') === targetTab;
       }
     }
 

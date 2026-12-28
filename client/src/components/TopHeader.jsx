@@ -12,6 +12,8 @@ import { isMarketingLead } from '../config/marketingFormConfig';
 const ROUTE_PAGE_TITLES = {
   '/dashboard': 'Dashboard',
   '/admin/dashboard': 'Main Dashboard',
+  '/admin/warehouse': 'Warehouse & Materials',
+  '/warehouse': 'Warehouse & Materials',
   '/jobs/new': 'New Job Registration',
   '/admin/jobs/new': 'New Job Registration',
   '/search-jobs': 'Search Jobs',
@@ -114,8 +116,22 @@ export default function TopHeader({
           </button>
         )}
         <div className="flex flex-col min-w-0">
-          <h1 className="text-[14px] sm:text-[15px] font-semibold text-slate-500 tracking-tight leading-tight truncate">
-            {currentTitle}
+          <h1 className="text-[14px] sm:text-[15px] font-semibold text-slate-500 tracking-tight leading-tight truncate flex items-center gap-1.5">
+            <span>{currentTitle}</span>
+            {(location.pathname === '/admin/warehouse' || location.pathname === '/warehouse') && (
+              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
+                <span>•</span>
+                <button
+                  type="button"
+                  onClick={() => navigate(isAdmin ? '/admin/dashboard' : '/dashboard')}
+                  className="hover:text-[#C8102E] transition-colors cursor-pointer"
+                >
+                  Home
+                </button>
+                <span>→</span>
+                <span className="text-[#C8102E] font-semibold">Warehouse</span>
+              </span>
+            )}
           </h1>
           <h5 className="flex items-center gap-1.5 text-[15px] sm:text-base font-bold text-slate-900 leading-tight truncate mt-0.5">
             <span className="font-bold text-slate-700 shrink-0">Welcome,</span>

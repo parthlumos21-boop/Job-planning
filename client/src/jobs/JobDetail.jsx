@@ -43,6 +43,7 @@ import DesignPlanningSection from './components/job-detail/DesignPlanningSection
 import ProjectJobTree from '../dashboard/components/job-planning/ProjectJobTree';
 import ExcelPanelScheduleCard from './components/ExcelPanelScheduleCard';
 import AddJobsToProjectModal from '../dashboard/components/job-planning/AddJobsToProjectModal';
+import JobMaterialManagementTab from './components/job-detail/JobMaterialManagementTab';
 
 const safeFileName = (name) => String(name || '').replace(/[^a-z0-9]/gi, '_').toLowerCase();
 
@@ -949,6 +950,7 @@ export default function JobDetail() {
             <div className="flex items-center gap-1">
               {[
                 { key: 'details', label: 'Job Details' },
+                { key: 'materials', label: 'Material Management' },
               ].map((t) => {
                 const isActive = activeTab === t.key;
                 return (
@@ -981,6 +983,11 @@ export default function JobDetail() {
               }}
               onHandoverSuccess={() => Promise.allSettled([fetchJob(), fetchTimeline()])}
             />
+          )}
+
+          {/* TAB CONTENT: MATERIAL MANAGEMENT */}
+          {activeTab === 'materials' && (
+            <JobMaterialManagementTab jobId={job?.id || id} isAdmin={isAdmin} />
           )}
 
           {/* TAB CONTENT: JOB DETAILS */}
