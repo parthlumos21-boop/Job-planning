@@ -6,8 +6,11 @@ import { isKevalUser } from '../config/authUtils';
 import { normalizeDepartmentKey } from '../config/workflowConfig';
 import {
   Users, UserPlus, Search, X, CheckCircle2, AlertCircle,
-  Eye, EyeOff, Loader2, Check, Pencil, Trash2, Mail
+  Eye, EyeOff, Loader2, Check, Pencil, Trash2, Mail, Download, GitBranch
 } from 'lucide-react';
+import { exportRowsToExcel } from '../utils/excelExport';
+import DepartmentsWorkflowTab from './DepartmentsWorkflowTab';
+import { ROLE_PLAIN_SCREENS } from './departmentWorkflowConfig';
 
 const ITEMS_PER_PAGE = 12;
 
@@ -20,6 +23,9 @@ export default function UserManagementPage() {
   const [departmentsList, setDepartmentsList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
+  const [activeView, setActiveView] = useState('users'); // 'users' | 'workflow'
+  const [overrideNote, setOverrideNote] = useState('');
   const rawDeptParam = searchParams.get('department');
   const deptFilter = rawDeptParam ? normalizeDepartmentKey(rawDeptParam) : 'all';
 
@@ -127,14 +133,17 @@ export default function UserManagementPage() {
       const deptMatch =
         deptFilter === 'all' ||
         (u.departments || []).some(d => normalizeDepartmentKey(d) === deptFilter);
-      return nameMatch && deptMatch;
+      const roleMatch =
+        roleFilter === 'all' ||
+        String(u.role || 'user').toLowerCase() === roleFilter;
+      return nameMatch && deptMatch && roleMatch;
     });
-  }, [usersList, searchTerm, deptFilter, DEPT_DISPLAY_NAMES]);
+  }, [usersList, searchTerm, deptFilter, roleFilter, DEPT_DISPLAY_NAMES]);
 
   // Reset to page 1 whenever filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, deptFilter]);
+  }, [searchTerm, deptFilter, roleFilter]);
 
   // Pagination calculations
   const totalPages = Math.ceil(filteredUsers.length / ITEMS_PER_PAGE) || 1;
@@ -330,8 +339,49 @@ export default function UserManagementPage() {
           </div>
         </div>
 
-        {canManageUsers && (
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-[7px] border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setActiveView('users')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] cursor-pointer transition-colors ${
+                activeView === 'users' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Users size={13} /> Users Directory
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView('workflow')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] cursor-pointer transition-colors ${
+                activeView === 'workflow' ? 'bg-white text-[#C8102E] shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <GitBranch size={13} /> Departments &amp; Workflow
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              exportRowsToExcel(
+                filteredUsers.map((u) => ({
+                  Name: u.name || u.username || '',
+                  Email: u.email || '',
+                  Departments: (u.departments || []).map((d) => DEPT_DISPLAY_NAMES[String(d).toLowerCase()] || d).join(', '),
+                  Role: u.role || 'User',
+                  Type: u.userType || 'user',
+                })),
+                'Users_List.xlsx',
+                'Users'
+              )
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[7px] border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold cursor-pointer"
+          >
+            <Download size={14} /> Export Users
+          </button>
+
+          {canManageUsers && (
             <button
               onClick={handleOpenCreate}
               className="inline-flex items-center gap-2 bg-[#C8102E] hover:bg-[#9E0B22] text-white font-semibold px-4 py-2 rounded-[7px] text-xs shadow-xs hover:shadow transition-all shrink-0 cursor-pointer"
@@ -339,8 +389,8 @@ export default function UserManagementPage() {
               <UserPlus size={15} />
               <span>+ Add User to Job Planning</span>
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Notifications */}
@@ -368,9 +418,26 @@ export default function UserManagementPage() {
         </div>
       )}
 
+      {activeView === 'workflow' && (
+        <DepartmentsWorkflowTab
+          usersList={usersList}
+          onFilterByDept={(deptKey) => {
+            setDeptFilter(deptKey);
+            setActiveView('users');
+          }}
+          onAddUserForDept={(deptKey) => {
+            handleOpenCreate();
+            setNewUserDepts([deptKey]);
+          }}
+        />
+      )}
+
       {/* Roster Controls: Search & Department Tabs */}
+      {activeView === 'users' && (
+      <>
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="relative flex-1 max-w-sm">
+        <div className="flex flex-wrap items-center gap-2 flex-1 max-w-lg">
+          <div className="relative flex-1 min-w-[200px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
@@ -387,6 +454,17 @@ export default function UserManagementPage() {
               <X size={13} />
             </button>
           )}
+          </div>
+          <select
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value)}
+            className="h-[36px] px-2.5 rounded-[7px] border border-slate-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer focus:outline-none focus:border-[#C8102E]"
+          >
+            <option value="all">All Roles</option>
+            <option value="user">User</option>
+            <option value="executive">Executive</option>
+            <option value="admin">Admin</option>
+          </select>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 pb-1 sm:pb-0">
@@ -580,6 +658,8 @@ export default function UserManagementPage() {
           </div>
         </div>
       )}
+      </>
+      )}
 
       {/* Add / Edit User Modal (Keval V Shah only) */}
       {canManageUsers && addUserModalOpen && (
@@ -703,6 +783,28 @@ export default function UserManagementPage() {
                     </button>
                   </div>
                 </div>
+              </div>
+
+              {/* Live Access Preview & Optional Override Notes */}
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2 text-[11px]">
+                <div className="font-bold text-slate-700">Live Access Preview</div>
+                <div className="flex flex-wrap gap-1">
+                  {(ROLE_PLAIN_SCREENS[newUserRole] || ROLE_PLAIN_SCREENS.user).map((scr) => (
+                    <span
+                      key={scr}
+                      className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700 font-semibold"
+                    >
+                      {scr}
+                    </span>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={overrideNote}
+                  onChange={(e) => setOverrideNote(e.target.value)}
+                  placeholder="Optional override note (special warehouse, screen, or approval exception)..."
+                  className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-[11px] focus:outline-none focus:border-[#C8102E]"
+                />
               </div>
 
               <div className="pt-2 border-t border-slate-200 flex items-center justify-end gap-2.5">

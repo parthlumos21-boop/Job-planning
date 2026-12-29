@@ -15,6 +15,7 @@ import {
   LocateFixed,
   Package,
   Trash2,
+  Crosshair,
 } from 'lucide-react';
 import { warehouseApi } from '../services/warehouseApi';
 
@@ -115,18 +116,41 @@ export default function WarehouseGpsMap({
 
       const tooltipText = trackedRow
         ? `${wh.name}: ${trackedRow.availableQty} ${trackedRow.unit} avail`
-        : `${wh.name} (${wh.city || ''})`;
+        : `${wh.name}${wh.city ? ` (${wh.city})` : ''} • Stock: ${Number(wh.totalStockQty || 0).toLocaleString()}`;
       marker.bindTooltip(tooltipText, { direction: 'top', offset: [0, -6] });
       marker.on('click', () => onSelectWarehouse?.(wh.id));
       marker.addTo(layer);
     });
 
-    if (bounds.length > 0 && !selectedId && !searchedPin) {
-      map.fitBounds(bounds, { padding: [28, 28], maxZoom: 9 });
+    if (bounds.length > 0 && !searchedPin) {
+      if (selectedId) {
+        const sel = warehouses.find((w) => w.id === selectedId);
+        const sLat = Number(sel?.latitude);
+        const sLng = Number(sel?.longitude);
+        if (sel && !Number.isNaN(sLat) && !Number.isNaN(sLng)) {
+          map.flyTo([sLat, sLng], Math.max(map.getZoom(), 11), { duration: 0.45 });
+        } else {
+          map.fitBounds(bounds, { padding: [28, 28], maxZoom: 10 });
+        }
+      } else {
+        map.fitBounds(bounds, { padding: [28, 28], maxZoom: 10 });
+      }
     }
     setTimeout(() => map.invalidateSize(), 150);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [warehouses, selectedId, selectedWh?.id, trackedMaterialId, locationRows]);
+
+  const handleFitAll = () => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const pts = warehouses
+      .map((w) => [Number(w.latitude), Number(w.longitude)])
+      .filter(([la, ln]) => !Number.isNaN(la) && !Number.isNaN(ln));
+    if (pts.length > 0) {
+      setSearchedPin(null);
+      map.fitBounds(pts, { padding: [32, 32], maxZoom: 10 });
+    }
+  };
 
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -206,7 +230,7 @@ export default function WarehouseGpsMap({
         <div>
           <h2 className="text-sm font-bold text-slate-900">Gujarat Warehouse Locations</h2>
           <p className="text-[11px] text-slate-500">
-            {warehouses.length} registered locations • GPS &amp; Material tracker
+            {warehouses.filter((w) => w.isActive).length} active / {warehouses.length} total • Live GPS &amp; stock tracker
           </p>
         </div>
         <div className="flex items-center gap-1">
@@ -219,6 +243,14 @@ export default function WarehouseGpsMap({
               <Plus size={12} /> Add Warehouse
             </button>
           )}
+          <button
+            type="button"
+            onClick={handleFitAll}
+            title="Fit All Warehouses"
+            className="p-1.5 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+          >
+            <Crosshair size={13} />
+          </button>
           <button
             type="button"
             onClick={() => mapInstanceRef.current?.zoomIn()}

@@ -125,7 +125,7 @@ export default function Sidebar({
               }
 
               const active = isActive(item.to);
-              const uniqueKey = item.to || item.label;
+              const uniqueKey = `${item.label || 'nav'}-${item.to || idx}`;
 
               return (
                 <div

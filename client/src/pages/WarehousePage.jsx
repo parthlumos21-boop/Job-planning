@@ -4,26 +4,17 @@ import { RefreshCw, Upload } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { isAdminUser } from '../config/authUtils';
 import { warehouseApi } from '../services/warehouseApi';
-import WarehouseKpiRow from '../warehouse/WarehouseKpiRow';
-import WarehouseCardsGrid from '../warehouse/WarehouseCardsGrid';
-import StockTrendChart from '../warehouse/StockTrendChart';
-import WarehouseGpsMap from '../warehouse/WarehouseGpsMap';
 import WarehouseLocationModal from '../warehouse/WarehouseLocationModal';
 import WarehouseDirectionsModal from '../warehouse/WarehouseDirectionsModal';
 import WarehouseDetailModal from '../warehouse/WarehouseDetailModal';
 import MaterialLocationTracking from '../warehouse/MaterialLocationTracking';
-import StockByCategoryDonut from '../warehouse/StockByCategoryDonut';
-import LowStockAlertsTable from '../warehouse/LowStockAlertsTable';
-import RecentMovementsTable from '../warehouse/RecentMovementsTable';
-import WarehouseActivityFeed from '../warehouse/WarehouseActivityFeed';
-import RecentProductionMaterialsTable from '../warehouse/RecentProductionMaterialsTable';
-import JobMaterialRequestsPanel from '../warehouse/JobMaterialRequestsPanel';
 import MaterialImportModal from '../warehouse/MaterialImportModal';
 import GlobalMaterialSearch from '../warehouse/GlobalMaterialSearch';
 import TransferWorkflowPanel from '../warehouse/TransferWorkflowPanel';
 import ReturnQcPanel from '../warehouse/ReturnQcPanel';
 import WarehouseSettingsPanel from '../warehouse/WarehouseSettingsPanel';
 import ProductionIssueConsumptionPanel from '../warehouse/ProductionIssueConsumptionPanel';
+import BulkMaterialTransferPlanning from '../warehouse/BulkMaterialTransferPlanning';
 import {
   StockTransactionModal,
   MaterialCreateModal,
@@ -37,7 +28,6 @@ export default function WarehousePage() {
   const activeTab = searchParams.get('tab') || 'overview';
 
   const [loading, setLoading] = useState(true);
-  const [kpis, setKpis] = useState(null);
   const [period, setPeriod] = useState('30d');
   const [trendSeries, setTrendSeries] = useState([]);
   const [trendLoading, setTrendLoading] = useState(false);
@@ -46,12 +36,11 @@ export default function WarehousePage() {
   const [selectedWhId, setSelectedWhId] = useState(null);
   const [trackedMaterialId, setTrackedMaterialId] = useState('');
   const [categoryData, setCategoryData] = useState({ totalStock: 0, categories: [] });
-  const [locTracking, setLocTracking] = useState({ summary: { inStock: 0, lowStock: 0, outOfStock: 0 }, rows: [] });
+  const [locTracking, setLocTracking] = useState({ rows: [] });
   const [materials, setMaterials] = useState([]);
   const [alerts, setAlerts] = useState([]);
-  const [workflowAlerts, setWorkflowAlerts] = useState({});
   const [transactions, setTransactions] = useState([]);
-  const [activityEvents, setActivityEvents] = useState([]);
+  const [feedRefreshKey, setFeedRefreshKey] = useState(0);
   const [productionRows, setProductionRows] = useState([]);
   const [requests, setRequests] = useState([]);
   const [transfers, setTransfers] = useState([]);
@@ -72,40 +61,35 @@ export default function WarehousePage() {
     setLoading(true);
     try {
       const results = await Promise.allSettled([
-        warehouseApi.getKpis(),
         warehouseApi.getLocations(),
         warehouseApi.getStockByCategory(),
         warehouseApi.getInventoryLocations(),
         warehouseApi.getMaterials(),
         warehouseApi.getLowStockAlerts(50),
         warehouseApi.getTransactions({ limit: 30 }),
-        warehouseApi.getActivityFeed(25),
         warehouseApi.getProductionMaterials(20),
         warehouseApi.getRequests(),
         warehouseApi.getTransfers(),
         warehouseApi.getReturns(),
-        warehouseApi.getWorkflowAlerts(),
       ]);
       const val = (idx, fallback) =>
         results[idx]?.status === 'fulfilled' && results[idx].value !== undefined
           ? results[idx].value
           : fallback;
 
-      const whRes = val(1, []);
-      setKpis(val(0, null));
+      const whRes = val(0, []);
       setWarehouses(whRes);
       if (whRes.length > 0 && !selectedWhId) setSelectedWhId(whRes[0].id);
-      setCategoryData(val(2, { totalStock: 0, categories: [] }));
-      setLocTracking(val(3, { summary: { inStock: 0, lowStock: 0, outOfStock: 0 }, rows: [] }));
-      setMaterials(val(4, []));
-      setAlerts(val(5, []));
-      setTransactions(val(6, []));
-      setActivityEvents(val(7, []));
-      setProductionRows(val(8, []));
-      setRequests(val(9, []));
-      setTransfers(val(10, []));
-      setReturns(val(11, []));
-      setWorkflowAlerts(val(12, {}));
+      setCategoryData(val(1, { totalStock: 0, categories: [] }));
+      setLocTracking(val(2, { rows: [] }));
+      setMaterials(val(3, []));
+      setAlerts(val(4, []));
+      setTransactions(val(5, []));
+      setProductionRows(val(6, []));
+      setRequests(val(7, []));
+      setTransfers(val(8, []));
+      setReturns(val(9, []));
+      setFeedRefreshKey((k) => k + 1);
     } catch (err) {
       console.error('Failed to load warehouse dashboard:', err);
     } finally {
@@ -173,6 +157,16 @@ export default function WarehousePage() {
       } else if (msg) {
         alert(msg);
       }
+    }
+  };
+
+  const handleBulkDeleteMaterials = async (materialIds) => {
+    if (!materialIds || materialIds.length === 0) return;
+    try {
+      await warehouseApi.bulkDeleteMaterials(materialIds);
+      await loadAll();
+    } catch (err) {
+      alert(err?.response?.data?.detail || 'Bulk delete failed.');
     }
   };
 
@@ -263,7 +257,6 @@ export default function WarehousePage() {
             onOpenImport={() => setImportOpen(true)}
           />
           <MaterialLocationTracking
-            summary={locTracking.summary}
             rows={locTracking.rows}
             isAdmin={isAdmin}
             onSelectMaterial={setSelectedMaterialId}
@@ -274,6 +267,7 @@ export default function WarehousePage() {
             }}
             onAddMaterial={() => setMatCreateOpen(true)}
             onDeleteMaterial={handleDeleteMaterial}
+            onBulkDeleteMaterials={handleBulkDeleteMaterials}
           />
         </>
       )}
@@ -281,7 +275,6 @@ export default function WarehousePage() {
       {activeTab === 'main' && (
         <>
           <MaterialLocationTracking
-            summary={locTracking.summary}
             rows={mainWh ? locTracking.rows.filter((r) => r.warehouseId === mainWh.id) : locTracking.rows}
             isAdmin={isAdmin}
             onSelectMaterial={setSelectedMaterialId}
@@ -292,6 +285,7 @@ export default function WarehousePage() {
             }}
             onAddMaterial={() => setMatCreateOpen(true)}
             onDeleteMaterial={handleDeleteMaterial}
+            onBulkDeleteMaterials={handleBulkDeleteMaterials}
           />
           <TransferWorkflowPanel
             transfers={transfers}
@@ -335,140 +329,11 @@ export default function WarehousePage() {
       )}
 
       {activeTab === 'overview' && (
-        <>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
-            <div className="bg-white border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between">
-              <span className="text-slate-500 font-medium">Low Stock</span>
-              <strong className="text-[#C8102E]">{workflowAlerts.lowStock ?? 0}</strong>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between">
-              <span className="text-slate-500 font-medium">Pending Transfer</span>
-              <strong className="text-amber-700">{workflowAlerts.pendingTransferApproval ?? 0}</strong>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between">
-              <span className="text-slate-500 font-medium">Awaiting WH2 Receipt</span>
-              <strong className="text-blue-700">{workflowAlerts.awaitingWarehouseReceipt ?? 0}</strong>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between">
-              <span className="text-slate-500 font-medium">Uninspected Returns</span>
-              <strong className="text-indigo-700">{workflowAlerts.uninspectedReturns ?? 0}</strong>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between">
-              <span className="text-slate-500 font-medium">Scrap Pending</span>
-              <strong className="text-slate-900">{workflowAlerts.scrapApprovalPending ?? 0}</strong>
-            </div>
-          </div>
-
-          <WarehouseKpiRow kpis={kpis} loading={loading} />
-
-          <WarehouseCardsGrid
-            warehouses={warehouses}
-            selectedId={selectedWhId}
-            isAdmin={isAdmin}
-            onSelect={setSelectedWhId}
-            onEdit={(wh) => {
-              setEditingWh(wh);
-              setInitialPin(null);
-              setWhModalOpen(true);
-            }}
-            onDelete={handleDeleteWarehouse}
-            onViewDetails={(wh) => setDetailWhId(wh.id)}
-            onDirections={(wh) => setDirectionsWh(wh)}
-          />
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-6 xl:col-span-6 min-w-0">
-              <StockTrendChart
-                series={trendSeries}
-                period={period}
-                onPeriodChange={setPeriod}
-                loading={trendLoading}
-              />
-            </div>
-            <div className="lg:col-span-6 xl:col-span-6 min-w-0">
-              <WarehouseGpsMap
-                warehouses={warehouses}
-                materials={materials}
-                locationRows={locTracking.rows}
-                selectedId={selectedWhId}
-                trackedMaterialId={trackedMaterialId}
-                onTrackMaterial={setTrackedMaterialId}
-                onSelectWarehouse={setSelectedWhId}
-                isAdmin={isAdmin}
-                onAddWarehouse={(pin) => {
-                  setEditingWh(null);
-                  setInitialPin(pin || null);
-                  setWhModalOpen(true);
-                }}
-                onEditWarehouse={(wh) => {
-                  setEditingWh(wh);
-                  setInitialPin(null);
-                  setWhModalOpen(true);
-                }}
-                onDeleteWarehouse={handleDeleteWarehouse}
-                onViewDetails={(wh) => setDetailWhId(wh.id)}
-                onDirections={(wh) => setDirectionsWh(wh)}
-              />
-            </div>
-          </div>
-
-          <MaterialLocationTracking
-            summary={locTracking.summary}
-            rows={locTracking.rows}
-            isAdmin={isAdmin}
-            onSelectMaterial={setSelectedMaterialId}
-            onTrackOnMap={(matId, whId) => {
-              setTrackedMaterialId(String(matId));
-              setSelectedWhId(whId);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onAddMaterial={() => setMatCreateOpen(true)}
-            onDeleteMaterial={handleDeleteMaterial}
-          />
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-5 min-w-0">
-              <StockByCategoryDonut data={categoryData} />
-            </div>
-            <div className="lg:col-span-7 min-w-0">
-              <LowStockAlertsTable
-                alerts={alerts}
-                onSelectMaterial={setSelectedMaterialId}
-                onViewAll={() => {
-                  if (alerts[0]) setSelectedMaterialId(alerts[0].materialId);
-                }}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-7 min-w-0">
-              <RecentMovementsTable
-                transactions={transactions}
-                onOpenTransaction={setTxMode}
-                onViewAll={() => setTxMode('INWARD')}
-              />
-            </div>
-            <div className="lg:col-span-5 min-w-0">
-              <WarehouseActivityFeed events={activityEvents} />
-            </div>
-          </div>
-
-          <RecentProductionMaterialsTable rows={productionRows} />
-
-          <JobMaterialRequestsPanel
-            requests={requests}
-            warehouses={warehouses}
-            materials={materials}
-            isAdmin={isAdmin}
-            onRefresh={loadAll}
-          />
-
-          <GlobalMaterialSearch
-            onSelectMaterial={setSelectedMaterialId}
-            onOpenImport={() => setImportOpen(true)}
-          />
-        </>
+        <BulkMaterialTransferPlanning
+          warehouses={warehouses}
+          isAdmin={isAdmin}
+          onCompleted={loadAll}
+        />
       )}
 
       {/* Modals & Drawers */}
@@ -490,8 +355,10 @@ export default function WarehousePage() {
       />
       <WarehouseDetailModal
         warehouseId={detailWhId}
+        warehouses={warehouses}
         isAdmin={isAdmin}
         onDelete={handleDeleteWarehouse}
+        onUpdated={loadAll}
         onClose={() => setDetailWhId(null)}
       />
       <WarehouseDirectionsModal
@@ -511,6 +378,8 @@ export default function WarehousePage() {
       />
       <MaterialCreateModal
         open={matCreateOpen}
+        warehouses={warehouses}
+        defaultWarehouseId={mainWh?.id}
         onClose={() => setMatCreateOpen(false)}
         onSaved={loadAll}
       />

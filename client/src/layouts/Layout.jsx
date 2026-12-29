@@ -37,7 +37,7 @@ export default function Layout() {
   const location = useLocation();
   const [pendingHandoverCount, setPendingHandoverCount] = useState(0);
   const [incomingJobsCount, setIncomingJobsCount] = useState(0);
-  const [warehouseNames, setWarehouseNames] = useState({ main: 'Warehouse 1', prod: 'Warehouse 2' });
+  const [wmBadges, setWmBadges] = useState({ inTransit: 0, pendingReturns: 0 });
 
   const [isCollapsed, setIsCollapsed] = useState(() => {
     return localStorage.getItem('job_planning_sidebar_collapsed') === 'true';
@@ -86,14 +86,11 @@ export default function Layout() {
           setIncomingJobsCount(incomingRes.value.data.count);
         }
         try {
-          const whRes = await api.get('/warehouse/locations');
-          const list = Array.isArray(whRes.data) ? whRes.data : [];
-          const m = list.find((w) => w.isDefaultMain || w.warehouseRole === 'MAIN');
-          const p = list.find((w) => w.isDefaultProduction || w.warehouseRole === 'PRODUCTION');
-          if (m || p) {
-            setWarehouseNames({
-              main: m?.name || 'Warehouse 1',
-              prod: p?.name || 'Warehouse 2',
+          const wmRes = await api.get('/wm/workspace');
+          if (wmRes.data?.badges) {
+            setWmBadges({
+              inTransit: wmRes.data.badges.inTransit || 0,
+              pendingReturns: wmRes.data.badges.pendingReturns || 0,
             });
           }
         } catch {
@@ -173,14 +170,15 @@ export default function Layout() {
         ]
       : []),
 
-    { section: 'WAREHOUSE TOOLS' },
-    { to: `${isAdmin ? '/admin/warehouse' : '/warehouse'}?tab=overview`, label: 'Warehouse & GPS', icon: <Factory size={18} strokeWidth={1.8} /> },
-    { to: `${isAdmin ? '/admin/warehouse' : '/warehouse'}?tab=main`, label: warehouseNames.main, icon: <Inbox size={18} strokeWidth={1.8} /> },
-    { to: `${isAdmin ? '/admin/warehouse' : '/warehouse'}?tab=production`, label: warehouseNames.prod, icon: <ArrowRightLeft size={18} strokeWidth={1.8} /> },
-    { to: `${isAdmin ? '/admin/warehouse' : '/warehouse'}?tab=search`, label: 'Material Search & Import', icon: <FileBarChart size={18} strokeWidth={1.8} /> },
-    ...(isAdmin
-      ? [{ to: `${isAdmin ? '/admin/warehouse' : '/warehouse'}?tab=settings`, label: 'Warehouse Settings', icon: <ShieldCheck size={18} strokeWidth={1.8} /> }]
-      : []),
+    { section: 'WAREHOUSE MANAGEMENT TOOLS' },
+    { to: '/wm', label: 'Dashboard', icon: <LayoutDashboard size={18} strokeWidth={1.8} /> },
+    { to: '/wm/warehouse-1', label: 'Warehouse 1 (Main)', icon: <Factory size={18} strokeWidth={1.8} /> },
+    { to: '/wm/handovers', label: 'Handovers', icon: <ArrowRightLeft size={18} strokeWidth={1.8} />, badge: wmBadges.inTransit },
+    { to: '/wm/warehouse-2', label: 'Warehouse 2 (Prod.)', icon: <CheckSquare size={18} strokeWidth={1.8} /> },
+    { to: '/wm/returns', label: 'Material Returns', icon: <Inbox size={18} strokeWidth={1.8} />, badge: wmBadges.pendingReturns },
+    { to: '/wm/transactions', label: 'Transaction History', icon: <History size={18} strokeWidth={1.8} /> },
+    { to: '/wm/jobs', label: 'Job Planning', icon: <FileText size={18} strokeWidth={1.8} /> },
+    { to: '/wm/employees', label: 'Employees & Roles', icon: <Users size={18} strokeWidth={1.8} /> },
 
     { section: 'MY WORKSPACE' },
     { to: isAdmin ? '/admin/my-tasks' : '/my-tasks', label: 'Active Tasks', icon: <CheckSquare size={18} strokeWidth={1.8} /> },

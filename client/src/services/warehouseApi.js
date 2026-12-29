@@ -17,8 +17,18 @@ export const warehouseApi = {
 
   getMaterials: (params) => api.get('/warehouse/materials', { params }).then((r) => r.data),
   createMaterial: (data) => api.post('/warehouse/materials', data).then((r) => r.data),
+  bulkCreateMaterials: (data) => api.post('/warehouse/materials/bulk-add', data).then((r) => r.data),
+  uploadMaterialPdf: (materialId, file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api.post(`/warehouse/materials/${materialId}/document`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then((r) => r.data);
+  },
   deleteMaterial: (id, force = false) =>
     api.delete(`/warehouse/materials/${id}`, { params: { force } }).then((r) => r.data),
+  bulkDeleteMaterials: (materialIds) =>
+    api.post('/warehouse/materials/bulk-delete', { materialIds }).then((r) => r.data),
 
   getInventoryByLocation: (params) =>
     api.get('/warehouse/inventory/by-location', { params }).then((r) => r.data),
@@ -63,8 +73,13 @@ export const warehouseApi = {
   getLowStockAlerts: (limit = 50) =>
     api.get('/warehouse/alerts/low-stock', { params: { limit } }).then((r) => r.data),
   getTransactions: (params) => api.get('/warehouse/transactions', { params }).then((r) => r.data),
-  getActivityFeed: (limit = 25) =>
-    api.get('/warehouse/activity-feed', { params: { limit } }).then((r) => r.data),
+  getActivityFeed: (paramsOrLimit = 25) => {
+    const params =
+      typeof paramsOrLimit === 'object' && paramsOrLimit !== null
+        ? paramsOrLimit
+        : { limit: paramsOrLimit };
+    return api.get('/warehouse/activity-feed', { params }).then((r) => r.data);
+  },
   getProductionMaterials: (limit = 20) =>
     api.get('/warehouse/production-materials', { params: { limit } }).then((r) => r.data),
   geocodeSearch: (q) =>

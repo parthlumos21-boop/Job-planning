@@ -1,4 +1,7 @@
-import { Settings, Edit3, Plus, Trash2, Navigation } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Settings, Edit3, Plus, Trash2, Navigation, ArrowRightLeft, Download } from 'lucide-react';
+import { warehouseApi } from '../services/warehouseApi';
+import { exportRowsToExcel } from '../utils/excelExport';
 
 export default function WarehouseSettingsPanel({
   warehouses = [],
@@ -7,6 +10,17 @@ export default function WarehouseSettingsPanel({
   onDeleteWarehouse,
   onDirections,
 }) {
+  const navigate = useNavigate();
+
+  const handleExportHistory = async () => {
+    try {
+      const data = await warehouseApi.getTransfers();
+      exportRowsToExcel(data || [], 'Warehouse_History.xlsx', 'Warehouse History');
+    } catch {
+      exportRowsToExcel([], 'Warehouse_History.xlsx', 'Warehouse History');
+    }
+  };
+
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
@@ -19,13 +33,22 @@ export default function WarehouseSettingsPanel({
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onAddWarehouse}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C8102E] hover:bg-[#A60D25] text-white text-xs font-semibold cursor-pointer"
-        >
-          <Plus size={13} /> Add Warehouse
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportHistory}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold cursor-pointer"
+          >
+            <Download size={13} /> Export History
+          </button>
+          <button
+            type="button"
+            onClick={onAddWarehouse}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#C8102E] hover:bg-[#A60D25] text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus size={13} /> Add Warehouse
+          </button>
+        </div>
       </div>
 
       <div className="overflow-x-auto">
@@ -59,6 +82,13 @@ export default function WarehouseSettingsPanel({
                 </td>
                 <td className="py-2.5 px-2 text-slate-700">{w.managerName || '—'}</td>
                 <td className="py-2.5 pl-2 text-right space-x-1 whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/admin/warehouse?tab=overview')}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-semibold text-emerald-800 cursor-pointer"
+                  >
+                    <ArrowRightLeft size={11} /> Stock Transfer
+                  </button>
                   <button
                     type="button"
                     onClick={() => onDirections?.(w)}

@@ -24,6 +24,7 @@ import AllDepartmentJobPlanningOverview from './components/AllDepartmentJobPlann
 import ProjectJobTree from './components/job-planning/ProjectJobTree';
 import AddJobsToProjectModal from './components/job-planning/AddJobsToProjectModal';
 import SearchJobsSection from '../components/SearchJobsSection';
+import DepartmentAccessStrip from '../users/DepartmentAccessStrip';
 import {
   formatActivityTimestamp,
   formatRelativeTime,
@@ -382,6 +383,8 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-3.5 pb-6">
+      <DepartmentAccessStrip />
+
       {/* ROW 1 — Colored-Circle KPI Cards */}
       <div className={isElectricalDesignUser ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3' : 'grid grid-cols-1 sm:grid-cols-3 gap-3'}>
         {kpiCards.map(({ key, label, value, Icon, circleCls, bgCls }) => (

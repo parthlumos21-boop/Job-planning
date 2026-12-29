@@ -611,6 +611,8 @@ from app.models.warehouse import (  # noqa: E402, F401
     ProductionConsumption,
     MaterialReturn,
     JobReconciliation,
+    PurchaseRequirement,
+    MaterialActivityLog,
 )
 
 

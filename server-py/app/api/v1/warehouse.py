@@ -3,11 +3,14 @@ from decimal import Decimal
 from typing import Optional, List
 import asyncio
 import json
+import os
+import re
+import time
 import urllib.parse
 import urllib.request
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Header, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Header, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func, desc, or_, and_, delete
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +26,14 @@ from app.models.warehouse import (
     MaterialRequest,
     MaterialAllocation,
     StockAlert,
+    WarehouseTransfer,
+    MaterialReturn,
+    MaterialImport,
+    ProductionConsumption,
+    JobBom,
+    JobReconciliation,
+    PurchaseRequirement,
+    MaterialActivityLog,
 )
 
 router = APIRouter(prefix="/warehouse", tags=["Warehouse"])
@@ -74,7 +85,7 @@ class WarehouseUpdate(BaseModel):
 
 
 class MaterialIn(BaseModel):
-    sku: str = Field(..., min_length=2, max_length=100)
+    sku: Optional[str] = None
     name: str = Field(..., min_length=2, max_length=255)
     category: str = "Others"
     unit: str = "pcs"
@@ -83,6 +94,29 @@ class MaterialIn(BaseModel):
     unitCost: float = 0
     defaultPurchaseLocation: str = ""
     description: str = ""
+    jobNumber: str = ""
+    warehouseId: Optional[int] = None
+    openingQty: float = Field(default=0, ge=0)
+
+
+class MaterialBulkRowIn(BaseModel):
+    sku: Optional[str] = None
+    name: str = ""
+    jobNumber: str = ""
+    category: str = "Others"
+    unit: str = "pcs"
+    minimumStock: float = 10
+    openingQty: float = 0
+    defaultPurchaseLocation: str = ""
+
+
+class MaterialBulkAddIn(BaseModel):
+    warehouseId: int
+    rows: List[MaterialBulkRowIn]
+
+
+class MaterialBulkDeleteIn(BaseModel):
+    materialIds: List[int] = Field(..., min_length=1)
 
 
 class InwardOutwardIn(BaseModel):
@@ -105,7 +139,10 @@ class TransferIn(BaseModel):
     toWarehouseId: int
     materialId: int
     quantity: float = Field(..., gt=0)
+    jobNumber: str = ""
     referenceNo: str = ""
+    purchaseLocation: str = ""
+    vendorName: str = ""
     notes: str = ""
     idempotencyKey: Optional[str] = None
 
@@ -114,6 +151,7 @@ class AdjustmentIn(BaseModel):
     warehouseId: int
     materialId: int
     newQuantity: float = Field(..., ge=0)
+    newReservedQuantity: Optional[float] = Field(default=None, ge=0)
     notes: str = Field(..., min_length=3)
     idempotencyKey: Optional[str] = None
 
@@ -346,6 +384,33 @@ async def warehouse_details(
     ).all()
     wh_map = {x.id: x.name for x in (await db.execute(select(Warehouse))).scalars().all()}
 
+    # Resolve latest job number and sender name per material from incoming transactions at this warehouse
+    inward_tx_rows = (
+        await db.execute(
+            select(MaterialTransaction)
+            .where(
+                MaterialTransaction.to_warehouse_id == wh_id,
+                MaterialTransaction.transaction_type.in_(["INWARD", "TRANSFER"]),
+            )
+            .order_by(desc(MaterialTransaction.created_at))
+        )
+    ).scalars().all()
+    job_by_mat = {}
+    sender_by_mat = {}
+    for tx in inward_tx_rows:
+        if tx.material_id not in job_by_mat and getattr(tx, "job_number", ""):
+            job_by_mat[tx.material_id] = tx.job_number
+        if tx.material_id not in sender_by_mat and getattr(tx, "performed_by_name", ""):
+            sender_by_mat[tx.material_id] = tx.performed_by_name
+
+    def _resolve_job_no(mat_obj: Material) -> str:
+        jn = job_by_mat.get(mat_obj.id, "")
+        if not jn and mat_obj.description:
+            m_job = re.search(r"JOB:([^\s\n]+)", mat_obj.description)
+            if m_job:
+                jn = m_job.group(1).strip()
+        return jn
+
     return {
         "warehouse": _serialize_warehouse(w, total_stock, reserved_stock, low_count),
         "summary": {
@@ -358,6 +423,8 @@ async def warehouse_details(
             {
                 "materialId": mat.id,
                 "sku": mat.sku,
+                "jobNumber": _resolve_job_no(mat),
+                "sentBy": sender_by_mat.get(mat.id, ""),
                 "materialName": mat.name,
                 "category": mat.category,
                 "unit": mat.unit,
@@ -652,30 +719,179 @@ async def list_materials(
     ]
 
 
+def _generate_sku(name: str) -> str:
+    slug = re.sub(r"[^A-Z0-9]+", "-", (name or "MAT").upper()).strip("-")[:10] or "MAT"
+    return f"MAT-{slug}-{uuid.uuid4().hex[:5].upper()}"
+
+
 @router.post("/materials")
 async def create_material(
     payload: MaterialIn,
     db: AsyncSession = Depends(get_db),
-    _: UserPayload = Depends(require_admin),
+    user: UserPayload = Depends(require_admin),
 ):
-    dup = (await db.execute(select(Material).where(Material.sku == payload.sku.strip()))).scalars().first()
+    raw_sku = (payload.sku or "").strip()
+    sku_val = raw_sku if raw_sku else _generate_sku(payload.name)
+    dup = (await db.execute(select(Material).where(Material.sku == sku_val))).scalars().first()
     if dup:
-        raise HTTPException(status_code=400, detail=f"SKU '{payload.sku}' already exists.")
+        if raw_sku:
+            raise HTTPException(status_code=400, detail=f"SKU '{sku_val}' already exists.")
+        sku_val = f"{sku_val}-{uuid.uuid4().hex[:3].upper()}"
+
+    job_no = (payload.jobNumber or "").strip()
+    desc_val = (payload.description or "").strip()
+    if job_no and f"JOB:{job_no}" not in desc_val:
+        desc_val = f"JOB:{job_no}\n{desc_val}".strip()
+
     mat = Material(
-        sku=payload.sku.strip(),
+        sku=sku_val,
         name=payload.name.strip(),
         category=payload.category,
-        unit=payload.unit,
+        unit=payload.unit or "pcs",
         minimum_stock=Decimal(str(payload.minimumStock)),
         reorder_quantity=Decimal(str(payload.reorderQuantity)),
         unit_cost=Decimal(str(payload.unitCost)),
         default_purchase_location=payload.defaultPurchaseLocation,
-        description=payload.description,
+        description=desc_val,
     )
     db.add(mat)
+    await db.flush()
+
+    if payload.warehouseId:
+        wh = (await db.execute(select(Warehouse).where(Warehouse.id == payload.warehouseId))).scalars().first()
+        if not wh:
+            raise HTTPException(status_code=404, detail="Selected warehouse not found.")
+        inv = await _get_or_lock_inventory(db, wh.id, mat.id, create_if_missing=True)
+        add_qty = Decimal(str(payload.openingQty or 0))
+        if add_qty > 0:
+            inv.quantity = Decimal(str(inv.quantity)) + add_qty
+            inv.last_movement_at = datetime.now(timezone.utc)
+            db.add(MaterialTransaction(
+                idempotency_key=f"mat-add-{mat.id}-{wh.id}-{uuid.uuid4().hex[:6]}",
+                transaction_type="INWARD",
+                material_id=mat.id,
+                to_warehouse_id=wh.id,
+                quantity=add_qty,
+                balance_after_to=inv.quantity,
+                job_number=job_no,
+                purchase_location=payload.defaultPurchaseLocation or "",
+                notes=f"Opening stock added with new material in {wh.name}",
+                performed_by_user_id=user.id,
+                performed_by_name=user.name or user.username,
+            ))
+        await _sync_stock_alert(db, wh.id, mat, inv.quantity)
+
     await db.commit()
     await db.refresh(mat)
     return {"id": mat.id, "sku": mat.sku, "name": mat.name, "category": mat.category, "unit": mat.unit}
+
+
+@router.post("/materials/bulk-add")
+async def bulk_add_materials(
+    payload: MaterialBulkAddIn,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(require_admin),
+):
+    wh = (await db.execute(select(Warehouse).where(Warehouse.id == payload.warehouseId))).scalars().first()
+    if not wh:
+        raise HTTPException(status_code=404, detail="Selected warehouse not found.")
+
+    added = 0
+    updated = 0
+    skipped = 0
+    now = datetime.now(timezone.utc)
+
+    for row in payload.rows:
+        job_no = (row.jobNumber or "").strip()
+        name = (row.name or "").strip() or job_no
+        if not name:
+            skipped += 1
+            continue
+
+        raw_sku = (row.sku or "").strip()
+        mat = None
+        if raw_sku:
+            mat = (await db.execute(select(Material).where(Material.sku == raw_sku))).scalars().first()
+        if not mat:
+            mat = (await db.execute(select(Material).where(func.lower(Material.name) == name.lower()))).scalars().first()
+
+        if mat:
+            if job_no and f"JOB:{job_no}" not in (mat.description or ""):
+                mat.description = f"JOB:{job_no}\n{(mat.description or '').strip()}".strip()
+            updated += 1
+        else:
+            sku_val = raw_sku if raw_sku else _generate_sku(name)
+            mat = Material(
+                sku=sku_val,
+                name=name,
+                category=(row.category or "Others").strip(),
+                unit=(row.unit or "pcs").strip(),
+                minimum_stock=Decimal(str(max(0.0, float(row.minimumStock or 10)))),
+                reorder_quantity=Decimal("25"),
+                unit_cost=Decimal("0"),
+                default_purchase_location=(row.defaultPurchaseLocation or "").strip(),
+                description=f"JOB:{job_no}" if job_no else "",
+            )
+            db.add(mat)
+            await db.flush()
+            added += 1
+
+        inv = await _get_or_lock_inventory(db, wh.id, mat.id, create_if_missing=True)
+        add_qty = Decimal(str(max(0.0, float(row.openingQty or 0))))
+        if add_qty > 0:
+            inv.quantity = Decimal(str(inv.quantity)) + add_qty
+            inv.last_movement_at = now
+            db.add(MaterialTransaction(
+                idempotency_key=f"mat-bulk-{mat.id}-{wh.id}-{uuid.uuid4().hex[:6]}",
+                transaction_type="INWARD",
+                material_id=mat.id,
+                to_warehouse_id=wh.id,
+                quantity=add_qty,
+                balance_after_to=inv.quantity,
+                job_number=job_no,
+                purchase_location=(row.defaultPurchaseLocation or "").strip(),
+                notes=f"Direct Excel import into {wh.name}",
+                performed_by_user_id=user.id,
+                performed_by_name=user.name or user.username,
+            ))
+        await _sync_stock_alert(db, wh.id, mat, inv.quantity)
+
+    await db.commit()
+    return {"ok": True, "added": added, "updated": updated, "skipped": skipped, "warehouseName": wh.name}
+
+
+@router.post("/materials/{material_id}/document")
+async def upload_material_pdf(
+    material_id: int,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    _: UserPayload = Depends(require_admin),
+):
+    mat = (await db.execute(select(Material).where(Material.id == material_id))).scalars().first()
+    if not mat:
+        raise HTTPException(status_code=404, detail="Material not found")
+
+    filename = file.filename or "document.pdf"
+    if not filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Only PDF files are allowed.")
+
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", filename)
+    uploads_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "uploads", "materials")
+    os.makedirs(uploads_dir, exist_ok=True)
+    stored_name = f"{material_id}_{uuid.uuid4().hex[:6]}_{safe_name}"
+    dest_path = os.path.join(uploads_dir, stored_name)
+
+    content = await file.read()
+    with open(dest_path, "wb") as f:
+        f.write(content)
+
+    doc_url = f"/uploads/materials/{stored_name}"
+    existing_desc = (mat.description or "").strip()
+    if doc_url not in existing_desc:
+        mat.description = f"{existing_desc}\nPDF: {doc_url}".strip()
+        await db.commit()
+
+    return {"ok": True, "materialId": material_id, "documentUrl": doc_url, "fileName": filename}
 
 
 @router.delete("/materials/{material_id}")
@@ -705,12 +921,48 @@ async def delete_material(
         )
 
     await db.execute(delete(StockAlert).where(StockAlert.material_id == material_id))
+    await db.execute(delete(PurchaseRequirement).where(PurchaseRequirement.material_id == material_id))
     await db.execute(delete(MaterialAllocation).where(MaterialAllocation.material_id == material_id))
     await db.execute(delete(MaterialTransaction).where(MaterialTransaction.material_id == material_id))
+    await db.execute(delete(WarehouseTransfer).where(WarehouseTransfer.material_id == material_id))
+    await db.execute(delete(ProductionConsumption).where(ProductionConsumption.material_id == material_id))
+    await db.execute(delete(MaterialReturn).where(MaterialReturn.material_id == material_id))
+    await db.execute(delete(JobReconciliation).where(JobReconciliation.material_id == material_id))
+    await db.execute(delete(JobBom).where(JobBom.material_id == material_id))
     await db.execute(delete(WarehouseInventory).where(WarehouseInventory.material_id == material_id))
     await db.delete(mat)
     await db.commit()
     return {"ok": True, "deletedId": material_id}
+
+
+@router.post("/materials/bulk-delete")
+async def bulk_delete_materials(
+    payload: MaterialBulkDeleteIn,
+    db: AsyncSession = Depends(get_db),
+    _: UserPayload = Depends(require_admin),
+):
+    ids = list({int(mid) for mid in payload.materialIds if mid is not None})
+    if not ids:
+        raise HTTPException(status_code=400, detail="No material IDs provided.")
+
+    try:
+        # Delete all dependent rows in single set-based SQL statements (fast & FK-safe)
+        await db.execute(delete(StockAlert).where(StockAlert.material_id.in_(ids)))
+        await db.execute(delete(PurchaseRequirement).where(PurchaseRequirement.material_id.in_(ids)))
+        await db.execute(delete(MaterialAllocation).where(MaterialAllocation.material_id.in_(ids)))
+        await db.execute(delete(MaterialTransaction).where(MaterialTransaction.material_id.in_(ids)))
+        await db.execute(delete(WarehouseTransfer).where(WarehouseTransfer.material_id.in_(ids)))
+        await db.execute(delete(ProductionConsumption).where(ProductionConsumption.material_id.in_(ids)))
+        await db.execute(delete(MaterialReturn).where(MaterialReturn.material_id.in_(ids)))
+        await db.execute(delete(JobReconciliation).where(JobReconciliation.material_id.in_(ids)))
+        await db.execute(delete(JobBom).where(JobBom.material_id.in_(ids)))
+        await db.execute(delete(WarehouseInventory).where(WarehouseInventory.material_id.in_(ids)))
+        result = await db.execute(delete(Material).where(Material.id.in_(ids)))
+        await db.commit()
+        return {"ok": True, "deletedCount": result.rowcount or len(ids)}
+    except Exception as exc:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail=f"Bulk delete failed: {exc}")
 
 
 @router.get("/inventory/locations")
@@ -723,9 +975,9 @@ async def inventory_locations_flat(
 ):
     """Flat location-wise material rows for Material Location Tracking & GPS filtering."""
     stmt = (
-        select(WarehouseInventory, Material, Warehouse)
-        .join(Material, WarehouseInventory.material_id == Material.id)
-        .join(Warehouse, WarehouseInventory.warehouse_id == Warehouse.id)
+        select(Material, WarehouseInventory, Warehouse)
+        .outerjoin(WarehouseInventory, WarehouseInventory.material_id == Material.id)
+        .outerjoin(Warehouse, WarehouseInventory.warehouse_id == Warehouse.id)
         .where(Material.is_active == True)
         .order_by(Material.name, Warehouse.id)
     )
@@ -733,7 +985,7 @@ async def inventory_locations_flat(
         stmt = stmt.where(Material.category == category)
     rows = (await db.execute(stmt)).all()
 
-    # Latest inward purchase location per material
+    # Latest inward purchase location & job number per material
     inward_rows = (
         await db.execute(
             select(MaterialTransaction)
@@ -742,11 +994,14 @@ async def inventory_locations_flat(
         )
     ).scalars().all()
     last_purchase_by_mat = {}
+    last_job_by_mat = {}
     for tx in inward_rows:
         if tx.material_id not in last_purchase_by_mat:
             loc = getattr(tx, "purchase_location", "") or getattr(tx, "vendor_name", "")
             if loc:
                 last_purchase_by_mat[tx.material_id] = loc
+        if tx.material_id not in last_job_by_mat and getattr(tx, "job_number", ""):
+            last_job_by_mat[tx.material_id] = tx.job_number
 
     q = (search or "").strip().lower()
     result = []
@@ -754,12 +1009,19 @@ async def inventory_locations_flat(
     low_stock_cnt = 0
     out_of_stock_cnt = 0
 
-    for inv, mat, wh in rows:
-        total_qty = _to_float(inv.quantity)
-        res_qty = _to_float(inv.reserved_quantity)
+    for mat, inv, wh in rows:
+        total_qty = _to_float(inv.quantity) if inv else 0.0
+        res_qty = _to_float(inv.reserved_quantity) if inv else 0.0
         avail_qty = max(0.0, total_qty - res_qty)
         min_stock = _to_float(mat.minimum_stock)
         purchase_loc = last_purchase_by_mat.get(mat.id) or getattr(mat, "default_purchase_location", "") or "—"
+        job_no = last_job_by_mat.get(mat.id, "")
+        if not job_no and mat.description:
+            m_job = re.search(r"JOB:([^\s\n]+)", mat.description)
+            if m_job:
+                job_no = m_job.group(1).strip()
+        wh_name = wh.name if wh else "Unassigned"
+        wh_city = wh.city if wh else "—"
 
         if total_qty <= 0:
             st = "Out of Stock"
@@ -772,31 +1034,32 @@ async def inventory_locations_flat(
             in_stock_cnt += 1
 
         if q:
-            haystack = f"{mat.sku} {mat.name} {mat.category} {wh.name} {wh.city} {purchase_loc}".lower()
+            haystack = f"{job_no} {mat.sku} {mat.name} {mat.category} {wh_name} {wh_city} {purchase_loc}".lower()
             if q not in haystack:
                 continue
         if status and status != "ALL" and st != status:
             continue
 
         result.append({
-            "inventoryId": inv.id,
+            "inventoryId": inv.id if inv else f"mat-{mat.id}",
             "materialId": mat.id,
             "sku": mat.sku,
+            "jobNumber": job_no,
             "materialName": mat.name,
             "category": mat.category,
             "unit": mat.unit,
             "purchaseLocation": purchase_loc,
-            "warehouseId": wh.id,
-            "warehouseName": wh.name,
-            "city": wh.city,
-            "latitude": wh.latitude,
-            "longitude": wh.longitude,
+            "warehouseId": wh.id if wh else None,
+            "warehouseName": wh_name,
+            "city": wh_city,
+            "latitude": wh.latitude if wh else None,
+            "longitude": wh.longitude if wh else None,
             "availableQty": avail_qty,
             "reservedQty": res_qty,
             "totalQty": total_qty,
             "minimumStock": min_stock,
             "stockStatus": st,
-            "lastUpdated": inv.updated_at.isoformat() if inv.updated_at else None,
+            "lastUpdated": inv.updated_at.isoformat() if (inv and inv.updated_at) else None,
         })
 
     return {
@@ -1085,6 +1348,14 @@ async def record_transfer(
     to_inv.quantity = Decimal(str(to_inv.quantity)) + qty
     to_inv.last_movement_at = now
 
+    actor = user.name or user.username
+    ref_no = payload.referenceNo or f"TR-{now.strftime('%y%m%d')}-{uuid.uuid4().hex[:5].upper()}"
+    job_no = (payload.jobNumber or "").strip()
+    if not job_no and mat.description:
+        m_job = re.search(r"JOB:([^\s\n]+)", mat.description)
+        if m_job:
+            job_no = m_job.group(1).strip()
+
     tx = MaterialTransaction(
         idempotency_key=idem_key,
         transaction_type="TRANSFER",
@@ -1094,19 +1365,52 @@ async def record_transfer(
         quantity=qty,
         balance_after_from=from_inv.quantity,
         balance_after_to=to_inv.quantity,
-        reference_no=payload.referenceNo,
-        purchase_location=payload.purchaseLocation,
-        vendor_name=payload.vendorName,
+        job_number=job_no,
+        reference_no=ref_no,
+        purchase_location=payload.purchaseLocation or "",
+        vendor_name=payload.vendorName or "",
         notes=payload.notes,
         performed_by_user_id=user.id,
-        performed_by_name=user.name or user.username,
+        performed_by_name=actor,
     )
     db.add(tx)
+    # Mirror into WarehouseTransfer so /admin/warehouse?tab=production automatically shows it
+    db.add(WarehouseTransfer(
+        transfer_ref=ref_no,
+        direction="MAIN_TO_PROD",
+        from_warehouse_id=from_wh.id,
+        to_warehouse_id=to_wh.id,
+        job_number=job_no,
+        material_id=mat.id,
+        requested_qty=qty,
+        dispatched_qty=qty,
+        received_qty=qty,
+        status="RECEIVED",
+        requested_by=actor,
+        approved_by=actor,
+        dispatched_by=actor,
+        dispatched_at=now,
+        received_by=actor,
+        received_at=now,
+        notes=payload.notes or f"Direct transfer from {from_wh.name} to {to_wh.name}",
+    ))
     await _sync_stock_alert(db, from_wh.id, mat, from_inv.quantity)
     await _sync_stock_alert(db, to_wh.id, mat, to_inv.quantity)
+    db.add(MaterialActivityLog(
+        event_type="STOCK_TRANSFERRED",
+        entity_type="material_transaction",
+        entity_id=None,
+        job_number=job_no,
+        warehouse_id=to_wh.id,
+        material_id=mat.id,
+        quantity=qty,
+        description=f"Transferred {qty} {mat.unit or 'pcs'} of {mat.name} from {from_wh.name} to {to_wh.name}.",
+        actor_user_id=user.id,
+        actor_name=actor,
+    ))
     await db.commit()
     await db.refresh(tx)
-    return {"ok": True, "transactionId": tx.id}
+    return {"ok": True, "transactionId": tx.id, "transferRef": ref_no}
 
 
 @router.post("/transactions/adjustment")
@@ -1128,31 +1432,57 @@ async def record_adjustment(
 
     inv = await _get_or_lock_inventory(db, wh.id, mat.id, create_if_missing=True)
     old_qty = Decimal(str(inv.quantity))
+    old_res = Decimal(str(inv.reserved_quantity or 0))
     new_qty = Decimal(str(payload.newQuantity))
+    new_res = Decimal(str(payload.newReservedQuantity)) if payload.newReservedQuantity is not None else old_res
+
+    if new_res > new_qty:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Reserved quantity ({_to_float(new_res)}) cannot exceed total stock ({_to_float(new_qty)}).",
+        )
+
     diff = abs(new_qty - old_qty)
-    if diff == 0:
-        return {"ok": True, "message": "No quantity change"}
+    res_diff = abs(new_res - old_res)
+    if diff == 0 and res_diff == 0:
+        return {"ok": True, "message": "No quantity change", "newQuantity": _to_float(new_qty), "newReservedQuantity": _to_float(new_res)}
 
     inv.quantity = new_qty
+    inv.reserved_quantity = new_res
     inv.last_movement_at = datetime.now(timezone.utc)
 
-    tx = MaterialTransaction(
-        idempotency_key=idem_key,
-        transaction_type="ADJUSTMENT",
-        material_id=mat.id,
-        from_warehouse_id=wh.id if new_qty < old_qty else None,
-        to_warehouse_id=wh.id if new_qty > old_qty else None,
-        quantity=diff,
-        balance_after_from=new_qty if new_qty < old_qty else None,
-        balance_after_to=new_qty if new_qty > old_qty else None,
-        notes=payload.notes,
-        performed_by_user_id=user.id,
-        performed_by_name=user.name or user.username,
-    )
-    db.add(tx)
+    if diff > 0:
+        tx = MaterialTransaction(
+            idempotency_key=idem_key,
+            transaction_type="ADJUSTMENT",
+            material_id=mat.id,
+            from_warehouse_id=wh.id if new_qty < old_qty else None,
+            to_warehouse_id=wh.id if new_qty > old_qty else None,
+            quantity=diff,
+            balance_after_from=new_qty if new_qty < old_qty else None,
+            balance_after_to=new_qty if new_qty > old_qty else None,
+            notes=payload.notes,
+            performed_by_user_id=user.id,
+            performed_by_name=user.name or user.username,
+        )
+        db.add(tx)
+    elif res_diff > 0:
+        tx = MaterialTransaction(
+            idempotency_key=idem_key,
+            transaction_type="ADJUSTMENT",
+            material_id=mat.id,
+            to_warehouse_id=wh.id,
+            quantity=res_diff,
+            balance_after_to=new_qty,
+            notes=payload.notes or f"Reserved adjusted from {_to_float(old_res)} to {_to_float(new_res)}",
+            performed_by_user_id=user.id,
+            performed_by_name=user.name or user.username,
+        )
+        db.add(tx)
+
     await _sync_stock_alert(db, wh.id, mat, new_qty)
     await db.commit()
-    return {"ok": True, "newQuantity": _to_float(new_qty)}
+    return {"ok": True, "newQuantity": _to_float(new_qty), "newReservedQuantity": _to_float(new_res)}
 
 
 # ---------------------------------------------------------------------------
@@ -1586,13 +1916,161 @@ async def recent_production_materials(
     return items
 
 
-def _fetch_json_sync(url: str):
+_GEOCODE_CACHE: dict[str, tuple[float, list]] = {}
+_GEOCODE_CACHE_TTL = 600.0
+
+_PLOT_PREFIX_RE = re.compile(
+    r"^(?:plot|shed|unit|shop|office|block|gala|survey|sr\.?|no\.?|h\.?\s*no\.?)\s*[-#:]?\s*\d+[a-zA-Z0-9/-]*\s*[,.-]?\s*",
+    re.IGNORECASE,
+)
+_INDIAN_ADDR_PREFIX_RE = re.compile(
+    r"^(?:vil(?:lage)?\.?|tal(?:uka)?\.?|dist(?:rict)?\.?|opp(?:osite)?\.?|nr\.?|near|b/h|behind)\s+",
+    re.IGNORECASE,
+)
+_PINCODE_RE = re.compile(r"\b([1-9]\d{5})\b")
+
+
+def _fetch_json_sync(url: str, timeout: int = 4):
     req = urllib.request.Request(
         url,
         headers={"User-Agent": "SwatiSwitchgears-JobPlanning/2.0 (warehouse-gps)"},
     )
-    with urllib.request.urlopen(req, timeout=8) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
+
+
+def _build_geocode_candidates(raw: str) -> list[tuple[str, str]]:
+    """Build normalized progressive fallback queries with matchType labels."""
+    cleaned = re.sub(r"\s*-\s*", ", ", raw.strip())
+    cleaned = re.sub(r",+", ", ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,")
+    if not cleaned:
+        return []
+
+    pin_match = _PINCODE_RE.search(cleaned)
+    pincode = pin_match.group(1) if pin_match else ""
+
+    parts = [p.strip() for p in cleaned.split(",") if p.strip()]
+    # Normalize each segment by removing Indian address abbreviations like "Vil "
+    norm_parts = []
+    for p in parts:
+        p_norm = _INDIAN_ADDR_PREFIX_RE.sub("", p).strip()
+        if p_norm:
+            norm_parts.append(p_norm)
+
+    candidates: list[tuple[str, str]] = [(cleaned, "exact")]
+
+    if len(parts) > 1:
+        first = parts[0]
+        # Strip explicit Plot/Shed/Unit prefixes
+        first_stripped = _PLOT_PREFIX_RE.sub("", first).strip()
+        if first_stripped and first_stripped.lower() != first.lower():
+            candidates.append((", ".join([first_stripped] + parts[1:]), "estate"))
+
+        # Strip leading numeric token like "36 Subhlaxmi industrial estate"
+        first_words = first.split()
+        if len(first_words) > 1 and any(c.isdigit() for c in first_words[0]):
+            candidates.append((", ".join([" ".join(first_words[1:])] + parts[1:]), "estate"))
+
+    # Normalized full query (e.g., "Vil Moraiya" -> "Moraiya")
+    if norm_parts:
+        norm_joined = ", ".join(norm_parts)
+        if norm_joined.lower() != cleaned.lower():
+            candidates.append((norm_joined, "estate" if len(norm_parts) >= 4 else "locality"))
+
+        # Progressively drop leading segments using normalized parts so "Moraiya, Changodar, ..." is tried
+        for i in range(1, len(norm_parts)):
+            tail = ", ".join(norm_parts[i:])
+            rem = len(norm_parts) - i
+            match_type = "locality" if rem >= 3 else ("area" if rem == 2 else "pincode")
+            candidates.append((tail, match_type))
+
+        # If we have a village/locality and city, also try "locality, city, pincode"
+        if len(norm_parts) >= 4 and pincode:
+            state_part = next((p for p in norm_parts if "gujarat" in p.lower()), "Gujarat")
+            state_clean = _PINCODE_RE.sub("", state_part).strip(" ,") or "Gujarat"
+            loc_city_pin = f"{norm_parts[1]}, {norm_parts[2]}, {state_clean} {pincode}"
+            candidates.append((loc_city_pin, "locality"))
+
+    if pincode:
+        has_gujarat = "gujarat" in cleaned.lower()
+        candidates.append((f"{pincode}, Gujarat, India" if has_gujarat else f"{pincode}, India", "pincode"))
+
+    # Add simple single-locality fallbacks (e.g., "Moraiya, Gujarat", "Changodar, Gujarat")
+    if len(norm_parts) >= 3:
+        state_part = next((p for p in norm_parts if "gujarat" in p.lower()), "Gujarat")
+        for seg in norm_parts[1:3]:
+            seg_clean = _PINCODE_RE.sub("", seg).strip(" ,")
+            if seg_clean and seg_clean.lower() not in ("india", "gujarat", "ahmedabad"):
+                candidates.append((f"{seg_clean}, {state_part}", "locality"))
+
+    # Deduplicate preserving precision order
+    seen = set()
+    unique: list[tuple[str, str]] = []
+    for text_val, mtype in candidates:
+        key = text_val.strip().lower()
+        if key and key not in seen and len(key) >= 2:
+            seen.add(key)
+            unique.append((text_val.strip(), mtype))
+    return unique[:8]
+
+
+def _format_nominatim_results(data: list, match_type: str, matched_query: str) -> list[dict]:
+    return [
+        {
+            "displayName": item.get("display_name", ""),
+            "latitude": float(item["lat"]),
+            "longitude": float(item["lon"]),
+            "city": (
+                item.get("address", {}).get("city")
+                or item.get("address", {}).get("town")
+                or item.get("address", {}).get("village")
+                or item.get("address", {}).get("state_district")
+                or item.get("address", {}).get("county")
+                or ""
+            ),
+            "state": item.get("address", {}).get("state", "Gujarat"),
+            "pincode": item.get("address", {}).get("postcode", ""),
+            "matchType": match_type,
+            "matchedQuery": matched_query,
+            "source": "nominatim",
+        }
+        for item in data
+    ]
+
+
+def _format_photon_results(features: list, match_type: str, matched_query: str) -> list[dict]:
+    results = []
+    for feat in features:
+        geom = feat.get("geometry") or {}
+        coords = geom.get("coordinates") or []
+        if len(coords) < 2:
+            continue
+        props = feat.get("properties") or {}
+        name_parts = [
+            props.get("name"),
+            props.get("street"),
+            props.get("district") or props.get("locality"),
+            props.get("city") or props.get("county"),
+            props.get("state"),
+            props.get("postcode"),
+            props.get("country"),
+        ]
+        display_name = ", ".join(str(p).strip() for p in name_parts if p and str(p).strip())
+        if not display_name:
+            continue
+        results.append({
+            "displayName": display_name,
+            "latitude": float(coords[1]),
+            "longitude": float(coords[0]),
+            "city": props.get("city") or props.get("district") or props.get("county") or "",
+            "state": props.get("state") or "Gujarat",
+            "pincode": str(props.get("postcode") or ""),
+            "matchType": match_type,
+            "matchedQuery": matched_query,
+            "source": "photon",
+        })
+    return results
 
 
 @router.get("/geocode/search")
@@ -1600,49 +2078,67 @@ async def geocode_search(
     q: str = Query(..., min_length=2),
     _: UserPayload = Depends(get_current_user),
 ):
-    raw = q.strip()
-    candidates = [raw]
-    # Progressive fallback for industrial estate / plot numbers not indexed in OSM
-    parts = [p.strip() for p in raw.replace(" - ", ", ").split(",") if p.strip()]
-    if len(parts) > 1:
-        # Try stripping leading plot/building number from first part
-        first_words = parts[0].split()
-        if len(first_words) > 1 and any(c.isdigit() for c in first_words[0]):
-            candidates.append(", ".join([" ".join(first_words[1:])] + parts[1:]))
-        # Try dropping first segment(s) down to locality + city + pincode
-        for i in range(1, len(parts)):
-            candidates.append(", ".join(parts[i:]))
+    cache_key = re.sub(r"\s+", " ", q.strip().lower())
+    now_ts = time.monotonic()
+    cached = _GEOCODE_CACHE.get(cache_key)
+    if cached and (now_ts - cached[0]) < _GEOCODE_CACHE_TTL:
+        return cached[1]
 
-    seen = set()
-    for cand in candidates:
-        c_norm = cand.strip()
-        if not c_norm or c_norm.lower() in seen:
-            continue
-        seen.add(c_norm.lower())
-        encoded = urllib.parse.quote(f"{c_norm}, India" if "india" not in c_norm.lower() else c_norm)
+    candidates = _build_geocode_candidates(q)
+    deadline = now_ts + 10.0
+    pin_match = _PINCODE_RE.search(q)
+    pincode = pin_match.group(1) if pin_match else ""
+
+    # 1. Try Photon (Komoot, OSM-based) first on top candidates for fast, forgiving Indian address matching
+    for cand, match_type in candidates[:4]:
+        if time.monotonic() >= deadline:
+            break
+        photon_q = urllib.parse.quote(f"{cand}, India" if "india" not in cand.lower() else cand)
+        photon_url = f"https://photon.komoot.io/api/?q={photon_q}&limit=6&lang=en"
+        try:
+            data = await asyncio.to_thread(_fetch_json_sync, photon_url, 4)
+            features = data.get("features", []) if isinstance(data, dict) else []
+            if features:
+                results = _format_photon_results(features, match_type, cand)
+                if results:
+                    _GEOCODE_CACHE[cache_key] = (time.monotonic(), results)
+                    return results
+        except Exception as exc:
+            print(f"[geocode] Photon lookup failed for '{cand}': {exc}", flush=True)
+
+    # 2. Fallback to Nominatim with light pacing to respect rate limits
+    for idx, (cand, match_type) in enumerate(candidates[:4]):
+        if time.monotonic() >= deadline:
+            break
+        if idx > 0:
+            await asyncio.sleep(0.35)
+        encoded = urllib.parse.quote(f"{cand}, India" if "india" not in cand.lower() else cand)
         url = f"https://nominatim.openstreetmap.org/search?q={encoded}&format=json&addressdetails=1&limit=6"
         try:
-            data = await asyncio.to_thread(_fetch_json_sync, url)
-            if data:
-                return [
-                    {
-                        "displayName": item.get("display_name", ""),
-                        "latitude": float(item["lat"]),
-                        "longitude": float(item["lon"]),
-                        "city": (
-                            item.get("address", {}).get("city")
-                            or item.get("address", {}).get("town")
-                            or item.get("address", {}).get("state_district")
-                            or item.get("address", {}).get("county")
-                            or ""
-                        ),
-                        "state": item.get("address", {}).get("state", "Gujarat"),
-                        "pincode": item.get("address", {}).get("postcode", ""),
-                    }
-                    for item in data
-                ]
-        except Exception:
-            continue
+            data = await asyncio.to_thread(_fetch_json_sync, url, 4)
+            if isinstance(data, list) and data:
+                results = _format_nominatim_results(data, match_type, cand)
+                _GEOCODE_CACHE[cache_key] = (time.monotonic(), results)
+                return results
+        except Exception as exc:
+            print(f"[geocode] Nominatim lookup failed for '{cand}': {exc}", flush=True)
+
+    # 3. Structured PIN code fallback on Nominatim if present (e.g. 382213)
+    if pincode and time.monotonic() < deadline:
+        pin_url = (
+            f"https://nominatim.openstreetmap.org/search?"
+            f"postalcode={urllib.parse.quote(pincode)}&country=India&format=json&addressdetails=1&limit=4"
+        )
+        try:
+            data = await asyncio.to_thread(_fetch_json_sync, pin_url, 4)
+            if isinstance(data, list) and data:
+                results = _format_nominatim_results(data, "pincode", pincode)
+                _GEOCODE_CACHE[cache_key] = (time.monotonic(), results)
+                return results
+        except Exception as exc:
+            print(f"[geocode] Nominatim postalcode lookup failed for '{pincode}': {exc}", flush=True)
+
+    # Never cache empty results so retries can succeed after transient errors
     return []
 
 
@@ -1857,55 +2353,199 @@ async def list_transactions(
 
 @router.get("/activity-feed")
 async def activity_feed(
-    limit: int = 25,
+    limit: int = Query(default=25, ge=1, le=200),
+    eventType: str = Query(default="ALL"),
+    warehouseId: Optional[int] = Query(default=None),
     db: AsyncSession = Depends(get_db),
     _: UserPayload = Depends(get_current_user),
 ):
-    tx_rows = (
-        await db.execute(
+    wh_map = {w.id: w.name for w in (await db.execute(select(Warehouse))).scalars().all()}
+    events = []
+    norm_filter = (eventType or "ALL").strip().upper()
+    fetch_limit = max(limit, 30)
+
+    # 1. Material Transactions (Inward, Outward, Transfer, Adjustment, Allocation Issue)
+    if norm_filter in ("ALL", "INWARD", "OUTWARD", "TRANSFER", "ADJUSTMENT", "ALLOCATION_ISSUE"):
+        tx_stmt = (
             select(MaterialTransaction, Material)
             .join(Material, MaterialTransaction.material_id == Material.id)
             .order_by(desc(MaterialTransaction.created_at))
-            .limit(limit)
         )
-    ).all()
-    req_rows = (
-        await db.execute(
-            select(MaterialRequest).order_by(desc(MaterialRequest.created_at)).limit(10)
-        )
-    ).scalars().all()
-    wh_map = {w.id: w.name for w in (await db.execute(select(Warehouse))).scalars().all()}
+        if warehouseId is not None:
+            tx_stmt = tx_stmt.where(
+                or_(
+                    MaterialTransaction.from_warehouse_id == warehouseId,
+                    MaterialTransaction.to_warehouse_id == warehouseId,
+                )
+            )
+        tx_rows = (await db.execute(tx_stmt.limit(fetch_limit))).all()
+        for tx, mat in tx_rows:
+            tx_type = (tx.transaction_type or "ADJUSTMENT").upper()
+            category = (
+                "INWARD"
+                if tx_type == "INWARD"
+                else "OUTWARD"
+                if tx_type in ("OUTWARD", "ALLOCATION_ISSUE")
+                else "TRANSFER"
+                if tx_type == "TRANSFER"
+                else "ADJUSTMENT"
+            )
+            loc = (
+                f"{wh_map.get(tx.from_warehouse_id, '—')} → {wh_map.get(tx.to_warehouse_id, '—')}"
+                if tx_type == "TRANSFER"
+                else (wh_map.get(tx.to_warehouse_id) or wh_map.get(tx.from_warehouse_id) or tx.purchase_location or "External")
+            )
+            events.append({
+                "id": f"tx-{tx.id}",
+                "category": category,
+                "type": tx_type,
+                "material": mat.name,
+                "quantity": f"{_to_float(tx.quantity)} {mat.unit}",
+                "location": loc,
+                "employee": tx.performed_by_name or "System",
+                "jobNumber": tx.job_number or "",
+                "referenceNo": tx.reference_no or "",
+                "status": "COMPLETED",
+                "timestamp": tx.created_at.isoformat() if tx.created_at else None,
+            })
 
-    events = []
-    for tx, mat in tx_rows:
-        loc = (
-            f"{wh_map.get(tx.from_warehouse_id, '—')} → {wh_map.get(tx.to_warehouse_id, '—')}"
-            if tx.transaction_type == "TRANSFER"
-            else (wh_map.get(tx.to_warehouse_id) or wh_map.get(tx.from_warehouse_id) or "")
-        )
-        events.append({
-            "id": f"tx-{tx.id}",
-            "type": tx.transaction_type,
-            "material": mat.name,
-            "quantity": f"{_to_float(tx.quantity)} {mat.unit}",
-            "location": loc,
-            "employee": tx.performed_by_name or "System",
-            "jobNumber": tx.job_number,
-            "timestamp": tx.created_at.isoformat() if tx.created_at else None,
-        })
+    # 2. Material Requests
+    if norm_filter in ("ALL", "REQUEST"):
+        req_stmt = select(MaterialRequest).order_by(desc(MaterialRequest.created_at))
+        if warehouseId is not None:
+            req_stmt = req_stmt.where(MaterialRequest.warehouse_id == warehouseId)
+        req_rows = (await db.execute(req_stmt.limit(fetch_limit))).scalars().all()
+        for r in req_rows:
+            items = r.items_json or []
+            first_item = items[0] if items else {}
+            events.append({
+                "id": f"req-{r.id}",
+                "category": "REQUEST",
+                "type": f"REQUEST_{r.status}",
+                "material": first_item.get("materialName", f"{len(items)} items"),
+                "quantity": f"{first_item.get('requiredQty', '')} {first_item.get('unit', '')}".strip(),
+                "location": wh_map.get(r.warehouse_id, "—"),
+                "employee": r.requested_by_name or r.department or "Department",
+                "jobNumber": r.job_number or "",
+                "referenceNo": r.request_number or "",
+                "status": r.status or "PENDING",
+                "timestamp": r.updated_at.isoformat() if r.updated_at else (r.created_at.isoformat() if r.created_at else None),
+            })
 
-    for r in req_rows:
-        first_item = (r.items_json or [{}])[0]
-        events.append({
-            "id": f"req-{r.id}",
-            "type": f"REQUEST_{r.status}",
-            "material": first_item.get("materialName", f"{len(r.items_json or [])} items"),
-            "quantity": f"{first_item.get('requiredQty', '')} {first_item.get('unit', '')}".strip(),
-            "location": wh_map.get(r.warehouse_id, ""),
-            "employee": r.requested_by_name or "Department",
-            "jobNumber": r.job_number,
-            "timestamp": r.created_at.isoformat() if r.created_at else None,
-        })
+    # 3. Warehouse Transfers (WH1 -> WH2 workflow)
+    if norm_filter in ("ALL", "TRANSFER"):
+        tr_stmt = (
+            select(WarehouseTransfer, Material)
+            .join(Material, WarehouseTransfer.material_id == Material.id)
+            .order_by(desc(WarehouseTransfer.created_at))
+        )
+        if warehouseId is not None:
+            tr_stmt = tr_stmt.where(
+                or_(
+                    WarehouseTransfer.from_warehouse_id == warehouseId,
+                    WarehouseTransfer.to_warehouse_id == warehouseId,
+                )
+            )
+        tr_rows = (await db.execute(tr_stmt.limit(fetch_limit))).all()
+        for tr, mat in tr_rows:
+            qty_val = float(tr.received_qty or tr.dispatched_qty or tr.requested_qty or 0)
+            events.append({
+                "id": f"wf-tr-{tr.id}",
+                "category": "TRANSFER",
+                "type": f"TRANSFER_{tr.status}",
+                "material": mat.name,
+                "quantity": f"{qty_val} {mat.unit}",
+                "location": f"{wh_map.get(tr.from_warehouse_id, '—')} → {wh_map.get(tr.to_warehouse_id, '—')}",
+                "employee": tr.received_by or tr.dispatched_by or tr.requested_by or "System",
+                "jobNumber": tr.job_number or "",
+                "referenceNo": tr.transfer_ref or "",
+                "status": tr.status or "REQUESTED",
+                "timestamp": (
+                    tr.received_at.isoformat()
+                    if tr.received_at
+                    else (tr.dispatched_at.isoformat() if tr.dispatched_at else (tr.created_at.isoformat() if tr.created_at else None))
+                ),
+            })
+
+    # 4. Material Returns & QC (WH2 -> WH1)
+    if norm_filter in ("ALL", "RETURN"):
+        ret_stmt = (
+            select(MaterialReturn, Material)
+            .join(Material, MaterialReturn.material_id == Material.id)
+            .order_by(desc(MaterialReturn.updated_at))
+        )
+        if warehouseId is not None:
+            ret_stmt = ret_stmt.where(
+                or_(
+                    MaterialReturn.from_warehouse_id == warehouseId,
+                    MaterialReturn.to_warehouse_id == warehouseId,
+                )
+            )
+        ret_rows = (await db.execute(ret_stmt.limit(fetch_limit))).all()
+        for ret, mat in ret_rows:
+            events.append({
+                "id": f"ret-{ret.id}",
+                "category": "RETURN",
+                "type": f"RETURN_{ret.status}",
+                "material": mat.name,
+                "quantity": f"{_to_float(ret.return_qty)} {mat.unit}",
+                "location": f"{wh_map.get(ret.from_warehouse_id, '—')} → {wh_map.get(ret.to_warehouse_id, '—')}",
+                "employee": ret.qc_inspected_by or ret.received_by or ret.verified_by or ret.requested_by or "System",
+                "jobNumber": ret.job_number or "",
+                "referenceNo": ret.return_ref or "",
+                "status": ret.status or "REQUESTED",
+                "timestamp": ret.updated_at.isoformat() if ret.updated_at else (ret.created_at.isoformat() if ret.created_at else None),
+            })
+
+    # 5. Material Imports (Excel / CSV)
+    if norm_filter in ("ALL", "IMPORT") and warehouseId is None:
+        imp_rows = (
+            await db.execute(
+                select(MaterialImport).order_by(desc(MaterialImport.created_at)).limit(fetch_limit)
+            )
+        ).scalars().all()
+        for imp in imp_rows:
+            events.append({
+                "id": f"imp-{imp.id}",
+                "category": "IMPORT",
+                "type": f"IMPORT_{imp.status}",
+                "material": imp.file_name,
+                "quantity": f"{imp.success_rows}/{imp.total_rows} rows",
+                "location": "Material Master",
+                "employee": imp.approved_by_name or imp.uploaded_by_name or "System",
+                "jobNumber": "",
+                "referenceNo": f"IMP-{imp.id:04d}",
+                "status": imp.status or "PREVIEW",
+                "timestamp": imp.approved_at.isoformat() if imp.approved_at else (imp.created_at.isoformat() if imp.created_at else None),
+            })
+
+    # 6. Production Consumption entries
+    if norm_filter in ("ALL", "OUTWARD"):
+        cons_stmt = (
+            select(ProductionConsumption, Material)
+            .join(Material, ProductionConsumption.material_id == Material.id)
+            .order_by(desc(ProductionConsumption.created_at))
+        )
+        if warehouseId is not None:
+            cons_stmt = cons_stmt.where(ProductionConsumption.warehouse_id == warehouseId)
+        cons_rows = (await db.execute(cons_stmt.limit(fetch_limit))).all()
+        for c, mat in cons_rows:
+            events.append({
+                "id": f"cons-{c.id}",
+                "category": "OUTWARD",
+                "type": "PRODUCTION_CONSUMPTION",
+                "material": mat.name,
+                "quantity": f"{_to_float(c.consumed_qty)} {mat.unit}",
+                "location": wh_map.get(c.warehouse_id, "Production"),
+                "employee": c.recorded_by or "Production",
+                "jobNumber": c.job_number or "",
+                "referenceNo": "",
+                "status": "RECORDED",
+                "timestamp": c.created_at.isoformat() if c.created_at else None,
+            })
+
+    if norm_filter != "ALL":
+        events = [e for e in events if e.get("category") == norm_filter or e.get("type") == norm_filter]
 
     events.sort(key=lambda x: x["timestamp"] or "", reverse=True)
     return events[:limit]

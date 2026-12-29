@@ -59,6 +59,7 @@ class Material(Base):
     default_purchase_location = Column(String(255), default="")
     barcode = Column(String(120), unique=True, nullable=True, index=True)
     is_raw_material = Column(Boolean, default=True, nullable=False)
+    specification = Column(Text, default="")
     description = Column(Text, default="")
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -156,6 +157,11 @@ class MaterialAllocation(Base):
     allocated_qty = Column(Numeric(14, 2), nullable=False, default=0)
     issued_qty = Column(Numeric(14, 2), nullable=False, default=0)
     remaining_qty = Column(Numeric(14, 2), nullable=False, default=0)
+    panel_type = Column(String(150), default="", index=True)
+    required_qty = Column(Numeric(14, 2), nullable=False, default=0)
+    shortage_qty = Column(Numeric(14, 2), nullable=False, default=0)
+    import_id = Column(Integer, ForeignKey("material_imports.id", ondelete="SET NULL"), nullable=True, index=True)
+    reservation_status = Column(String(30), nullable=False, default="RESERVED", index=True)  # RESERVED, PARTIAL, SHORTAGE, RELEASED
     status = Column(String(40), nullable=False, default="ALLOCATED", index=True)
     allocated_by = Column(String(200), default="")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -181,6 +187,12 @@ class MaterialImport(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     file_name = Column(String(255), nullable=False)
+    file_hash = Column(String(64), nullable=True, index=True)
+    import_type = Column(String(30), nullable=False, default="BOM")  # MASTER, BOM
+    job_id = Column(Integer, ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True, index=True)
+    job_number = Column(String(100), default="", index=True)
+    panel_type = Column(String(150), default="")
+    warehouse_id = Column(Integer, ForeignKey("warehouses.id", ondelete="SET NULL"), nullable=True)
     status = Column(String(30), nullable=False, default="PREVIEW", index=True)  # PREVIEW, APPROVED, REJECTED
     total_rows = Column(Integer, nullable=False, default=0)
     success_rows = Column(Integer, nullable=False, default=0)
@@ -198,12 +210,13 @@ class MaterialImport(Base):
 class JobBom(Base):
     __tablename__ = "job_boms"
     __table_args__ = (
-        UniqueConstraint("job_id", "material_id", name="uq_job_bom_material"),
+        UniqueConstraint("job_id", "panel_type", "material_id", name="uq_job_bom_panel_material"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     job_id = Column(Integer, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, index=True)
     job_number = Column(String(100), nullable=False, index=True)
+    panel_type = Column(String(150), nullable=False, default="GENERAL", index=True)
     material_id = Column(Integer, ForeignKey("materials.id", ondelete="RESTRICT"), nullable=False, index=True)
     required_qty = Column(Numeric(14, 2), nullable=False, default=0)
     source_file_name = Column(String(255), default="")
@@ -303,3 +316,47 @@ class JobReconciliation(Base):
     approved_by = Column(String(200), default="")
     approval_notes = Column(Text, default="")
     closed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class PurchaseRequirement(Base):
+    __tablename__ = "purchase_requirements"
+
+    id = Column(Integer, primary_key=True, index=True)
+    req_ref = Column(String(80), unique=True, nullable=False, index=True)
+    allocation_id = Column(Integer, ForeignKey("material_allocations.id", ondelete="SET NULL"), nullable=True, index=True)
+    import_id = Column(Integer, ForeignKey("material_imports.id", ondelete="SET NULL"), nullable=True, index=True)
+    job_id = Column(Integer, ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True, index=True)
+    job_number = Column(String(100), default="", index=True)
+    panel_type = Column(String(150), default="")
+    warehouse_id = Column(Integer, ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False, index=True)
+    material_id = Column(Integer, ForeignKey("materials.id", ondelete="RESTRICT"), nullable=False, index=True)
+    required_qty = Column(Numeric(14, 2), nullable=False, default=0)
+    available_qty = Column(Numeric(14, 2), nullable=False, default=0)
+    reserved_qty = Column(Numeric(14, 2), nullable=False, default=0)
+    shortage_qty = Column(Numeric(14, 2), nullable=False, default=0)
+    status = Column(String(30), nullable=False, default="PENDING", index=True)  # PENDING, ORDERED, FULFILLED, CANCELLED
+    created_by = Column(String(200), default="")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MaterialActivityLog(Base):
+    __tablename__ = "material_activity_logs"
+    __table_args__ = (
+        Index("ix_mat_act_created_desc", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_type = Column(String(50), nullable=False, index=True)  # EXCEL_UPLOADED, MATERIAL_CREATED, MATERIAL_RESERVED, RESERVATION_RELEASED, SHORTAGE_GENERATED, STOCK_TRANSFERRED
+    entity_type = Column(String(50), default="")
+    entity_id = Column(Integer, nullable=True)
+    job_number = Column(String(100), default="", index=True)
+    panel_type = Column(String(150), default="")
+    warehouse_id = Column(Integer, ForeignKey("warehouses.id", ondelete="SET NULL"), nullable=True, index=True)
+    material_id = Column(Integer, ForeignKey("materials.id", ondelete="SET NULL"), nullable=True, index=True)
+    quantity = Column(Numeric(14, 2), nullable=True)
+    description = Column(Text, default="")
+    actor_user_id = Column(Integer, nullable=True)
+    actor_name = Column(String(200), default="")
+    metadata_json = Column(JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
