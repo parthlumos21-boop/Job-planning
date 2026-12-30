@@ -63,15 +63,18 @@ export default function DashboardView() {
   };
 
   const cards = [
-    ['Total Material Items', k.totalMaterialItems ?? 0],
-    ['Total Available Quantity', (k.totalAvailableQty ?? 0).toLocaleString()],
-    ['Total Reserved Quantity', (k.totalReservedQty ?? 0).toLocaleString()],
-    ['Total Used Quantity', (k.totalUsedQty ?? 0).toLocaleString()],
-    ['Total Unused Quantity', (k.totalUnusedQty ?? 0).toLocaleString()],
-    ['Total Material in Warehouse 1', (k.totalInWh1 ?? 0).toLocaleString()],
-    ['Total Material in Warehouse 2', (k.totalInWh2 ?? 0).toLocaleString()],
-    ['Pending Material Returns', k.pendingReturnsCount ?? 0],
+    ['W1 Physical Stock', (k.totalInWh1 ?? 0).toLocaleString()],
+    ['W1 Available', (k.totalWh1Available ?? 0).toLocaleString()],
+    ['W2 Received', (k.totalInWh2 ?? 0).toLocaleString()],
+    ['W2 Available', (k.totalWh2Available ?? 0).toLocaleString()],
+    ['Total Reserved', (k.totalReservedQty ?? 0).toLocaleString()],
+    ['Total Used', (k.totalUsedQty ?? 0).toLocaleString()],
+    ['Total Unused', (k.totalUnusedQty ?? 0).toLocaleString()],
+    ['In-Transit Qty', (k.inTransitQty ?? 0).toLocaleString()],
+    ['Pending Returns', k.pendingReturnsCount ?? 0],
+    ['Low-Stock Alerts', k.lowStockAlertsCount ?? 0],
   ];
+  const lowStockItems = ws?.lowStockItems || [];
 
   return (
     <div className="space-y-4">
@@ -88,7 +91,7 @@ export default function DashboardView() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-5 xl:grid-cols-10 gap-2">
         {cards.map(([label, val]) => (
           <div key={label} className="bg-white rounded-lg border border-slate-200 px-3 py-2.5">
             <div className="text-[10px] font-semibold text-slate-500 leading-tight truncate" title={label}>{label}</div>
@@ -126,6 +129,33 @@ export default function DashboardView() {
           />
         )}
       </WmMapProvider>
+
+      {lowStockItems.length > 0 && (
+        <div className="bg-white rounded-lg border border-rose-200 overflow-hidden">
+          <div className="px-4 py-2.5 bg-rose-50 border-b border-rose-200 flex items-center justify-between">
+            <h2 className="text-sm font-bold text-rose-900">Low-Stock Alerts ({lowStockItems.length})</h2>
+            <Link to="/wm/warehouse-1" className="text-xs font-semibold text-rose-700 hover:underline">Manage Stock</Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200">
+                <tr><th className="py-2 px-3">Material</th><th className="py-2 px-2 text-right">Min Stock</th><th className="py-2 px-2 text-right">W1 Avail</th><th className="py-2 px-2 text-right">W2 Avail</th><th className="py-2 px-3 text-right">Severity</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {lowStockItems.slice(0, 8).map((item) => (
+                  <tr key={item.id}>
+                    <td className="py-2 px-3 font-semibold text-slate-900">{item.name}</td>
+                    <td className="py-2 px-2 text-right tabular-nums text-slate-600">{item.minimumStock} {item.unit}</td>
+                    <td className="py-2 px-2 text-right tabular-nums font-bold text-amber-700">{item.w1AvailableQty}</td>
+                    <td className="py-2 px-2 text-right tabular-nums font-bold text-slate-700">{item.w2AvailableQty}</td>
+                    <td className="py-2 px-3 text-right font-bold text-rose-700">{item.severity === 'OUT_OF_STOCK' ? 'Out of Stock' : 'Low'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">

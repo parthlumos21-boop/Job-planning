@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, RefreshCw, Search } from 'lucide-react';
+import { CheckCircle2, RefreshCw, Search, PackageCheck } from 'lucide-react';
 import { wmApi } from '../services/wmApi';
 import { useWmToast } from './WmToast';
+import WmPartialReceiveModal from './WmPartialReceiveModal';
+import WmStatusBadge from './WmStatusBadge';
 
 export default function HandoversView() {
   const toast = useWmToast();
@@ -9,6 +11,7 @@ export default function HandoversView() {
   const [status, setStatus] = useState('ALL');
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
+  const [receiveTarget, setReceiveTarget] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -39,17 +42,21 @@ export default function HandoversView() {
 
   const counts = useMemo(() => {
     let inTransit = 0;
+    let partial = 0;
     let inTransitQty = 0;
     let received = 0;
     for (const h of allHandovers) {
       if (h.status === 'In Transit') {
         inTransit += 1;
-        inTransitQty += Number(h.quantity || 0);
+        inTransitQty += Number(h.remainingQty ?? h.quantity ?? 0);
+      } else if (h.status === 'Partially Received') {
+        partial += 1;
+        inTransitQty += Number(h.remainingQty ?? 0);
       } else {
         received += 1;
       }
     }
-    return { all: allHandovers.length, inTransit, inTransitQty, received };
+    return { all: allHandovers.length, inTransit, partial, inTransitQty, received };
   }, [allHandovers]);
 
   const rows = useMemo(
@@ -70,7 +77,7 @@ export default function HandoversView() {
   );
 
   const selectableIds = useMemo(
-    () => rows.filter((h) => h.status === 'In Transit').map((h) => h.id),
+    () => rows.filter((h) => h.status === 'In Transit' || h.status === 'Partially Received').map((h) => h.id),
     [rows]
   );
 
@@ -116,9 +123,24 @@ export default function HandoversView() {
     }
   };
 
+  const handlePartialReceive = async (payload) => {
+    setBusy(true);
+    try {
+      await wmApi.receiveHandover(receiveTarget.id, payload);
+      toast('Transfer receipt recorded.');
+      setReceiveTarget(null);
+      await load();
+    } catch (e) {
+      toast(e?.response?.data?.detail || 'Receive failed.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const filterTabs = [
     ['ALL', `All (${counts.all})`],
-    ['In Transit', `In Transit (${counts.inTransit}${counts.inTransitQty > 0 ? ` · ${counts.inTransitQty} qty` : ''})`],
+    ['In Transit', `In Transit (${counts.inTransit}${counts.inTransitQty > 0 ? ` · ${counts.inTransitQty} rem` : ''})`],
+    ['Partially Received', `Partially Received (${counts.partial})`],
     ['Received', `Received (${counts.received})`],
   ];
 
@@ -189,7 +211,9 @@ export default function HandoversView() {
                 )}
                 <th className="py-2.5 px-3">Date</th>
                 <th className="py-2.5 px-2">Material</th>
-                <th className="py-2.5 px-2 text-right">Qty</th>
+                <th className="py-2.5 px-2 text-right">Dispatched</th>
+                <th className="py-2.5 px-2 text-right">Received</th>
+                <th className="py-2.5 px-2 text-right">Remaining</th>
                 <th className="py-2.5 px-2">From → To</th>
                 <th className="py-2.5 px-2">Sent By</th>
                 <th className="py-2.5 px-2">Received By</th>
@@ -200,16 +224,18 @@ export default function HandoversView() {
             <tbody className="divide-y divide-slate-100">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={canConfirm ? 9 : 8} className="py-8 text-center text-slate-400">
+                  <td colSpan={canConfirm ? 11 : 10} className="py-8 text-center text-slate-400">
                     No handovers found.
                   </td>
                 </tr>
               ) : (
-                rows.map((h) => (
+                rows.map((h) => {
+                  const isOpen = h.status === 'In Transit' || h.status === 'Partially Received';
+                  return (
                   <tr key={h.id} className="hover:bg-slate-50">
                     {canConfirm && (
                       <td className="py-2 px-3">
-                        {h.status === 'In Transit' ? (
+                        {isOpen ? (
                           <input
                             type="checkbox"
                             checked={selectedIds.includes(h.id)}
@@ -224,45 +250,48 @@ export default function HandoversView() {
                       <div>{h.materialName}</div>
                       {h.transferRef && <div className="text-[10px] font-mono text-slate-400">{h.transferRef}</div>}
                     </td>
-                    <td className="py-2 px-2 text-right tabular-nums font-bold">
-                      {h.quantity} {h.unit}
-                    </td>
-                    <td className="py-2 px-2 text-slate-600">
-                      {h.fromWarehouse} → {h.toWarehouse}
-                    </td>
+                    <td className="py-2 px-2 text-right tabular-nums font-bold">{h.dispatchedQty ?? h.quantity} {h.unit}</td>
+                    <td className="py-2 px-2 text-right tabular-nums text-emerald-700 font-semibold">{h.receivedQty ?? 0}</td>
+                    <td className="py-2 px-2 text-right tabular-nums text-amber-700 font-bold">{h.remainingQty ?? (h.status === 'Received' ? 0 : h.quantity)}</td>
+                    <td className="py-2 px-2 text-slate-600">{h.fromWarehouse} → {h.toWarehouse}</td>
                     <td className="py-2 px-2 text-slate-700">{h.sentByName}</td>
                     <td className="py-2 px-2 text-slate-700">{h.receivedByName}</td>
                     <td className="py-2 px-2 tabular-nums text-slate-500">{h.receivedDate || '—'}</td>
                     <td className="py-2 px-3 text-right whitespace-nowrap">
-                      {h.status === 'In Transit' ? (
-                        <div className="inline-flex items-center gap-2">
-                          <span className="inline-flex items-center rounded px-2 py-0.5 text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                            In Transit
-                          </span>
-                          {canConfirm && (
+                      <div className="inline-flex items-center gap-2">
+                        <WmStatusBadge status={h.status} />
+                        {isOpen && canConfirm && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setReceiveTarget(h)}
+                              className="inline-flex items-center gap-1 font-bold text-sky-700 hover:underline cursor-pointer disabled:opacity-50"
+                            >
+                              <PackageCheck size={13} /> Receive
+                            </button>
                             <button
                               type="button"
                               disabled={busy}
                               onClick={() => handleConfirm(h.id)}
                               className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline cursor-pointer disabled:opacity-50"
                             >
-                              <CheckCircle2 size={13} /> Confirm Receipt
+                              <CheckCircle2 size={13} /> Full
                             </button>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="inline-flex items-center rounded px-2 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          Received
-                        </span>
-                      )}
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
+
+      <WmPartialReceiveModal open={Boolean(receiveTarget)} handover={receiveTarget} busy={busy} onClose={() => setReceiveTarget(null)} onSubmit={handlePartialReceive} />
     </div>
   );
 }

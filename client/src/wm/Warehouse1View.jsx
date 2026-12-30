@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Upload, Send, Trash2, Search, CheckCircle2, X, RefreshCw } from 'lucide-react';
+import { Upload, Send, Trash2, Search, CheckCircle2, X, RefreshCw, Calculator } from 'lucide-react';
 import { wmApi } from '../services/wmApi';
 import { useWmToast } from './WmToast';
 import { DeleteConfirmModal, ExcelImportModal } from './WmModals';
+import WmFormulaAuditModal from './WmFormulaAuditModal';
+import WmMaterialBreakdownDrawer from './WmMaterialBreakdownDrawer';
+import WmStatusBadge from './WmStatusBadge';
 
 export default function Warehouse1View() {
   const toast = useWmToast();
@@ -17,6 +20,9 @@ export default function Warehouse1View() {
   const [recvName, setRecvName] = useState('');
   const [hDate, setHDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [remarks, setRemarks] = useState('');
+  const [directTransfer, setDirectTransfer] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [breakdownId, setBreakdownId] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -52,8 +58,9 @@ export default function Warehouse1View() {
     setBusy(true);
     try {
       const items = handoverModal.map((m) => ({ materialId: m.id, quantity: Number(qtys[m.id] || 0) })).filter((i) => i.quantity > 0);
-      await wmApi.createHandoverBulk({ items, receivedByName: recvName, handoverDate: hDate, remarks, confirmImmediately: true });
-      toast(`Transferred ${items.length} material(s) directly to Warehouse 2.`);
+      const isDirect = role === 'Warehouse Admin' && directTransfer;
+      await wmApi.createHandoverBulk({ items, receivedByName: recvName, handoverDate: hDate, remarks, confirmImmediately: isDirect });
+      toast(isDirect ? `Transferred ${items.length} material(s) directly to Warehouse 2.` : `Dispatched ${items.length} material(s) (In Transit to Warehouse 2).`);
       setHandoverModal(null);
       setSelected([]);
       await load();
@@ -106,6 +113,7 @@ export default function Warehouse1View() {
               <button type="button" onClick={() => setDelModal((ws?.materials || []).filter((m) => selected.includes(m.id)))} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold cursor-pointer"><Trash2 size={13} /> Bulk Delete ({selected.length})</button>
             </>
           )}
+          <button type="button" onClick={() => setAuditOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-800 text-xs font-bold cursor-pointer"><Calculator size={13} /> Formula &amp; Audit</button>
           {canImport && <button type="button" onClick={() => setImportOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold cursor-pointer"><Upload size={13} /> Import Excel</button>}
           <button type="button" onClick={load} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold cursor-pointer"><RefreshCw size={13} /> Refresh</button>
         </div>
@@ -132,12 +140,12 @@ export default function Warehouse1View() {
                 <th className="py-2.5 px-2">Material Name</th>
                 <th className="py-2.5 px-2">Description</th>
                 <th className="py-2.5 px-2">Unit</th>
-                <th className="py-2.5 px-2 text-right">Total Qty</th>
-                <th className="py-2.5 px-2 text-right">Reserved</th>
+                <th className="py-2.5 px-2 text-right">Physical Total</th>
+                <th className="py-2.5 px-2 text-right">In Transit</th>
                 <th className="py-2.5 px-2 text-right">Available</th>
-                <th className="py-2.5 px-2 text-right">Transferred</th>
-                <th className="py-2.5 px-2 text-right">Used</th>
-                <th className="py-2.5 px-2 text-right">Unused</th>
+                <th className="py-2.5 px-2 text-right">Gross Trf</th>
+                <th className="py-2.5 px-2 text-right">Returned</th>
+                <th className="py-2.5 px-2 text-right">Net Trf</th>
                 <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
@@ -146,25 +154,21 @@ export default function Warehouse1View() {
                 <tr key={m.id} className="hover:bg-slate-50">
                   <td className="py-2 px-3"><input type="checkbox" disabled={!canAct} checked={selected.includes(m.id)} onChange={(e) => setSelected((p) => e.target.checked ? [...p, m.id] : p.filter((x) => x !== m.id))} /></td>
                   <td className="py-2 px-2">
-                    <div className="font-semibold text-slate-900">{m.name}</div>
-                    {m.w1PendingTransferQty > 0 ? (
-                      <div className="text-[10px] font-bold text-amber-700">In Transit: {m.w1PendingTransferQty} {m.unit}</div>
-                    ) : (
-                      <div className="text-[10px] font-semibold text-emerald-700">{m.status || 'Available'}</div>
-                    )}
+                    <button type="button" onClick={() => setBreakdownId(m.id)} className="text-left font-semibold text-blue-700 hover:underline cursor-pointer">{m.name}</button>
+                    <div className="mt-0.5"><WmStatusBadge status={m.status} /></div>
                   </td>
                   <td className="py-2 px-2 text-slate-500">{m.description || '—'}</td>
                   <td className="py-2 px-2 text-slate-600">{m.unit}</td>
                   <td className="py-2 px-2 text-right tabular-nums font-bold">{m.w1CurrentQty}</td>
-                  <td className="py-2 px-2 text-right tabular-nums text-blue-700">{m.w2ReservedQty}</td>
+                  <td className="py-2 px-2 text-right tabular-nums text-amber-700 font-semibold">{m.w1PendingTransferQty}</td>
                   <td className="py-2 px-2 text-right tabular-nums font-bold text-emerald-700">{m.w1AvailableQty}</td>
-                  <td className="py-2 px-2 text-right tabular-nums text-slate-700">{m.w1TransferredTotalQty}</td>
-                  <td className="py-2 px-2 text-right tabular-nums text-amber-700">{m.w2UsedQty}</td>
-                  <td className="py-2 px-2 text-right tabular-nums text-violet-700">{m.w2UnusedQty}</td>
+                  <td className="py-2 px-2 text-right tabular-nums text-slate-700">{m.w1GrossTransferredQty ?? m.w1TransferredTotalQty}</td>
+                  <td className="py-2 px-2 text-right tabular-nums text-violet-700">{m.w1ReturnedReceivedQty ?? 0}</td>
+                  <td className="py-2 px-2 text-right tabular-nums font-semibold text-blue-700">{m.w1NetTransferredQty ?? m.w1TransferredTotalQty}</td>
                   <td className="py-2 px-3 text-right space-x-2 whitespace-nowrap">
                     {canAct && (
                       <>
-                        <button type="button" disabled={m.w1AvailableQty <= 0} onClick={() => openHandover([m])} className="font-bold text-blue-700 hover:underline disabled:opacity-40 cursor-pointer">Handover</button>
+                        <button type="button" disabled={m.w1AvailableQty <= 0} onClick={() => openHandover([m])} className="font-bold text-blue-700 hover:underline disabled:opacity-40 cursor-pointer">Dispatch</button>
                         <button type="button" onClick={() => setDelModal([m])} className="font-bold text-red-600 hover:underline cursor-pointer">Delete</button>
                       </>
                     )}
@@ -221,13 +225,21 @@ export default function Warehouse1View() {
               <select value={recvName} onChange={(e) => setRecvName(e.target.value)} className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white">{(ws?.employees || []).map((e) => <option key={e.id} value={e.name}>{e.name} ({e.role})</option>)}</select>
               <input type="date" value={hDate} onChange={(e) => setHDate(e.target.value)} className="w-full px-2.5 py-1.5 rounded border border-slate-300" />
               <textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Remarks..." className="w-full px-2.5 py-1.5 rounded border border-slate-300" />
-              <div className="rounded bg-blue-50 border border-blue-200 px-3 py-2 text-[11px] text-blue-900 font-medium">
-                Direct Transfer: Stock will be deducted from Warehouse 1 and added directly into Warehouse 2.
-              </div>
+              {role === 'Warehouse Admin' && (
+                <label className="flex items-center gap-2 rounded bg-blue-50 border border-blue-200 px-3 py-2 text-[11px] text-blue-900 font-medium cursor-pointer">
+                  <input type="checkbox" checked={directTransfer} onChange={(e) => setDirectTransfer(e.target.checked)} />
+                  <span>Direct Dispatch (skip In Transit — deduct W1 and credit W2 immediately)</span>
+                </label>
+              )}
+              {!directTransfer && (
+                <div className="rounded bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900 font-medium">
+                  Two-Step Dispatch: Stock is locked as In Transit until Warehouse 2 confirms partial or full receipt.
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2 px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs">
               <button type="button" onClick={() => setHandoverModal(null)} className="px-3 py-1.5 rounded border border-slate-300 bg-white cursor-pointer">Cancel</button>
-              <button type="submit" disabled={busy} className="px-4 py-1.5 rounded bg-blue-700 text-white font-bold cursor-pointer disabled:opacity-50">{busy ? 'Transferring...' : 'Transfer to Warehouse 2'}</button>
+              <button type="submit" disabled={busy} className="px-4 py-1.5 rounded bg-blue-700 text-white font-bold cursor-pointer disabled:opacity-50">{busy ? 'Processing...' : (role === 'Warehouse Admin' && directTransfer ? 'Direct Transfer to W2' : 'Dispatch to Warehouse 2')}</button>
             </div>
           </form>
         </div>
@@ -236,12 +248,15 @@ export default function Warehouse1View() {
       <DeleteConfirmModal
         open={Boolean(delModal)}
         title="Delete Warehouse 1 Material(s)"
-        message="This permanently removes the selected material(s) and all linked handovers, reservations, returns, and transactions."
+        message="Materials with historical transfers, returns, or consumptions cannot be permanently deleted to protect audit history. Admin can deactivate them instead."
         itemNames={(delModal || []).map((m) => m.name)}
         busy={busy}
         onCancel={() => setDelModal(null)}
         onConfirm={confirmDelete}
       />
+
+      <WmFormulaAuditModal open={auditOpen} warehouse="W1" onClose={() => setAuditOpen(false)} />
+      <WmMaterialBreakdownDrawer materialId={breakdownId} onClose={() => setBreakdownId(null)} />
 
       <ExcelImportModal
         open={importOpen}

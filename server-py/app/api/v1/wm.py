@@ -28,6 +28,19 @@ from app.models.warehouse import (
     WarehouseTransfer,
 )
 from app.schemas import UserPayload
+from app.services.wm_math import (
+    ZERO,
+    calc_job_returnable,
+    calc_job_unused,
+    calc_net_transferred,
+    calc_w1_available,
+    calc_w2_available,
+    calc_w2_unused,
+    is_balanced,
+    normalize_material_name,
+    round_qty,
+    to_float,
+)
 
 router = APIRouter(prefix="/wm", tags=["Warehouse Management Tools"])
 
@@ -37,12 +50,7 @@ router = APIRouter(prefix="/wm", tags=["Warehouse Management Tools"])
 # ---------------------------------------------------------------------------
 
 def _f(val: Any) -> float:
-    if val is None:
-        return 0.0
-    try:
-        return float(Decimal(str(val)))
-    except Exception:
-        return 0.0
+    return to_float(val)
 
 
 def _sku(name: str) -> str:
@@ -151,6 +159,17 @@ class HandoverSingleIn(BaseModel):
     receivedByName: str = ""
     handoverDate: str = ""
     remarks: str = ""
+    confirmImmediately: bool = True
+
+
+class HandoverReceiveIn(BaseModel):
+    receivedQty: float = Field(..., gt=0)
+    storageLocation: str = ""
+    notes: str = ""
+
+
+class ReturnVerifyIn(BaseModel):
+    notes: str = ""
 
 
 class HandoverBulkItemIn(BaseModel):
@@ -272,13 +291,23 @@ async def get_workspace(
         await db.execute(
             select(
                 WarehouseTransfer.material_id,
-                func.coalesce(func.sum(WarehouseTransfer.requested_qty), 0),
+                func.coalesce(
+                    func.sum(
+                        func.greatest(
+                            func.coalesce(WarehouseTransfer.dispatched_qty, WarehouseTransfer.requested_qty, 0)
+                            - func.coalesce(WarehouseTransfer.received_qty, 0),
+                            0,
+                        )
+                    ),
+                    0,
+                ),
                 func.count(WarehouseTransfer.id),
             )
             .where(
                 and_(
                     WarehouseTransfer.from_warehouse_id == w1.id,
-                    WarehouseTransfer.status.in_(["REQUESTED", "IN_TRANSIT"]),
+                    WarehouseTransfer.direction == "MAIN_TO_PROD",
+                    WarehouseTransfer.status.in_(["REQUESTED", "IN_TRANSIT", "PARTIALLY_RECEIVED"]),
                 )
             )
             .group_by(WarehouseTransfer.material_id)
@@ -288,12 +317,13 @@ async def get_workspace(
         await db.execute(
             select(
                 WarehouseTransfer.material_id,
-                func.coalesce(func.sum(func.coalesce(WarehouseTransfer.received_qty, WarehouseTransfer.dispatched_qty)), 0),
+                func.coalesce(func.sum(func.coalesce(WarehouseTransfer.received_qty, 0)), 0),
             )
             .where(
                 and_(
                     WarehouseTransfer.from_warehouse_id == w1.id,
-                    WarehouseTransfer.status == "RECEIVED",
+                    WarehouseTransfer.direction == "MAIN_TO_PROD",
+                    func.coalesce(WarehouseTransfer.received_qty, 0) > 0,
                 )
             )
             .group_by(WarehouseTransfer.material_id)
@@ -327,13 +357,13 @@ async def get_workspace(
     wh_map = {w1.id: w1.name, w2.id: w2.name}
 
     pending_out_by_mat: dict[int, Decimal] = {
-        int(mid): Decimal(str(q or 0)) for mid, q, _ in pending_rows
+        int(mid): round_qty(q or 0) for mid, q, _ in pending_rows
     }
     transferred_by_mat: dict[int, Decimal] = {
-        int(mid): Decimal(str(q or 0)) for mid, q in transferred_rows
+        int(mid): round_qty(q or 0) for mid, q in transferred_rows
     }
     in_transit_count = sum(int(cnt or 0) for _, _, cnt in pending_rows)
-    in_transit_qty = float(sum(pending_out_by_mat.values(), Decimal("0")))
+    in_transit_qty = to_float(sum(pending_out_by_mat.values(), ZERO))
 
     used_by_mat: dict[int, Decimal] = {}
     used_by_job_mat: dict[tuple[str, int], Decimal] = {}
@@ -358,31 +388,39 @@ async def get_workspace(
             ret_pend_by_job_mat[key] = ret_pend_by_job_mat.get(key, Decimal("0")) + q
 
     materials_out = []
-    tot_w1 = Decimal("0")
-    tot_w1_avail = Decimal("0")
-    tot_w2 = Decimal("0")
-    tot_w2_avail = Decimal("0")
-    tot_res = Decimal("0")
-    tot_used = Decimal("0")
-    tot_unused = Decimal("0")
+    low_stock_items = []
+    tot_w1 = ZERO
+    tot_w1_avail = ZERO
+    tot_w2 = ZERO
+    tot_w2_avail = ZERO
+    tot_res = ZERO
+    tot_used = ZERO
+    tot_unused = ZERO
 
     for m in mats:
-        q1 = Decimal(str(i1_map[m.id].quantity)) if m.id in i1_map else Decimal("0")
-        p1 = pending_out_by_mat.get(m.id, Decimal("0"))
-        w1_avail = max(Decimal("0"), q1 - p1)
-        tr1 = transferred_by_mat.get(m.id, Decimal("0"))
-        q2 = Decimal(str(i2_map[m.id].quantity)) if m.id in i2_map else Decimal("0")
-        r2 = Decimal(str(i2_map[m.id].reserved_quantity)) if m.id in i2_map else Decimal("0")
-        u2 = used_by_mat.get(m.id, Decimal("0"))
-        rd = ret_done_by_mat.get(m.id, Decimal("0"))
-        w2_avail = max(Decimal("0"), q2 - r2 - u2)
-        unused_m = max(Decimal("0"), r2 - u2 - rd)
+        q1 = round_qty(i1_map[m.id].quantity) if m.id in i1_map else ZERO
+        p1 = round_qty(pending_out_by_mat.get(m.id, ZERO))
+        w1_avail = calc_w1_available(q1, p1)
+        gross_tr = round_qty(transferred_by_mat.get(m.id, ZERO))
+        rd = round_qty(ret_done_by_mat.get(m.id, ZERO))
+        net_tr = calc_net_transferred(gross_tr, rd)
+        q2 = round_qty(i2_map[m.id].quantity) if m.id in i2_map else ZERO
+        r2 = round_qty(i2_map[m.id].reserved_quantity) if m.id in i2_map else ZERO
+        u2 = round_qty(used_by_mat.get(m.id, ZERO))
+        w2_avail = calc_w2_available(q2, r2)
+        unused_m = calc_w2_unused(r2, u2)
+        min_stock = round_qty(m.minimum_stock or 0)
+        is_low_w1 = min_stock > ZERO and w1_avail <= min_stock
+        is_low_w2 = min_stock > ZERO and q2 > ZERO and w2_avail <= min_stock
+        is_low = is_low_w1 or is_low_w2
 
-        if p1 > 0:
+        if p1 > ZERO:
             mat_status = "In Transit"
-        elif w1_avail > 0:
+        elif is_low:
+            mat_status = "Low Stock"
+        elif w1_avail > ZERO:
             mat_status = "Available"
-        elif r2 > 0:
+        elif r2 > ZERO:
             mat_status = "Reserved"
         else:
             mat_status = "Available"
@@ -395,15 +433,34 @@ async def get_workspace(
         tot_used += u2
         tot_unused += unused_m
 
+        if is_low:
+            low_stock_items.append({
+                "id": m.id,
+                "name": m.name,
+                "sku": m.sku,
+                "unit": m.unit or "PCS",
+                "minimumStock": _f(min_stock),
+                "w1AvailableQty": _f(w1_avail),
+                "w2AvailableQty": _f(w2_avail),
+                "severity": "OUT_OF_STOCK" if (w1_avail == ZERO and w2_avail == ZERO) else "LOW",
+            })
+
         materials_out.append({
             "id": m.id,
+            "sku": m.sku,
             "name": m.name,
             "description": m.description or m.specification or "",
             "unit": m.unit or "PCS",
+            "isActive": bool(m.is_active),
+            "minimumStock": _f(min_stock),
+            "isLowStock": is_low,
             "w1CurrentQty": _f(q1),
             "w1PendingTransferQty": _f(p1),
             "w1AvailableQty": _f(w1_avail),
-            "w1TransferredTotalQty": _f(tr1),
+            "w1TransferredTotalQty": _f(gross_tr),
+            "w1GrossTransferredQty": _f(gross_tr),
+            "w1ReturnedReceivedQty": _f(rd),
+            "w1NetTransferredQty": _f(net_tr),
             "w2ReceivedQty": _f(q2),
             "w2ReservedQty": _f(r2),
             "w2UsedQty": _f(u2),
@@ -412,26 +469,40 @@ async def get_workspace(
             "status": mat_status,
         })
 
-    handovers_out = [
-        {
+    handovers_out = []
+    for t in transfers:
+        if t.material_id not in mat_map:
+            continue
+        disp_q = round_qty(t.dispatched_qty or t.requested_qty or 0)
+        rcv_q = round_qty(t.received_qty or 0)
+        rem_q = max(ZERO, round_qty(disp_q - rcv_q))
+        if t.status == "RECEIVED":
+            h_status = "Received"
+        elif t.status == "PARTIALLY_RECEIVED" or (rcv_q > ZERO and rem_q > ZERO):
+            h_status = "Partially Received"
+        else:
+            h_status = "In Transit"
+        handovers_out.append({
             "id": t.id,
             "transferRef": t.transfer_ref or "",
             "materialId": t.material_id,
-            "materialName": mat_map[t.material_id].name if t.material_id in mat_map else "Material",
-            "unit": mat_map[t.material_id].unit if t.material_id in mat_map else "PCS",
-            "quantity": _f(t.requested_qty),
+            "materialName": mat_map[t.material_id].name,
+            "unit": mat_map[t.material_id].unit or "PCS",
+            "quantity": _f(disp_q),
+            "dispatchedQty": _f(disp_q),
+            "receivedQty": _f(rcv_q),
+            "remainingQty": _f(rem_q),
+            "storageLocation": t.storage_location or "",
+            "receiptHistory": t.receipt_history_json or [],
             "fromWarehouse": w1.name,
             "toWarehouse": w2.name,
             "sentByName": t.requested_by or "—",
             "receivedByName": t.received_by or "—",
             "handoverDate": t.created_at.date().isoformat() if t.created_at else "",
             "receivedDate": t.received_at.date().isoformat() if t.received_at else "",
-            "status": "Received" if t.status == "RECEIVED" else "In Transit",
+            "status": h_status,
             "remarks": t.notes or "",
-        }
-        for t in transfers
-        if t.material_id in mat_map
-    ]
+        })
 
     reservations_out = []
     for a in allocs:
@@ -439,12 +510,12 @@ async def get_workspace(
             continue
         m = mat_map[a.material_id]
         key = (str(a.job_number or ""), a.material_id)
-        res_q = Decimal(str(a.allocated_qty or 0))
-        used_q = used_by_job_mat.get(key, Decimal("0"))
-        ret_q = ret_done_by_job_mat.get(key, Decimal("0"))
-        pend_q = ret_pend_by_job_mat.get(key, Decimal("0"))
-        unused_q = max(Decimal("0"), res_q - used_q - ret_q)
-        ret_able = max(Decimal("0"), unused_q - pend_q)
+        res_q = round_qty(a.allocated_qty or 0)
+        used_q = round_qty(used_by_job_mat.get(key, ZERO))
+        ret_q = round_qty(ret_done_by_job_mat.get(key, ZERO))
+        pend_q = round_qty(ret_pend_by_job_mat.get(key, ZERO))
+        unused_q = calc_job_unused(res_q, used_q, ret_q)
+        ret_able = calc_job_returnable(unused_q, pend_q)
         if pend_q > 0:
             st = "Return Pending"
         elif ret_q > 0 and unused_q == 0:
@@ -475,22 +546,34 @@ async def get_workspace(
             "status": st,
         })
 
+    def _ret_status_label(raw: str) -> str:
+        if raw == "RECEIVED":
+            return "Returned"
+        if raw == "VERIFIED_WH2":
+            return "Verified"
+        return "Return Pending"
+
     returns_out = [
         {
             "id": r.id,
+            "returnRef": r.return_ref or "",
             "materialId": r.material_id,
             "materialName": mat_map[r.material_id].name if r.material_id in mat_map else "Material",
             "unit": mat_map[r.material_id].unit if r.material_id in mat_map else "PCS",
             "jobNumber": r.job_number or "—",
-            "reservedQtySnapshot": _f(used_by_job_mat.get((str(r.job_number or ""), r.material_id), 0) + r.return_qty),
-            "usedQtySnapshot": _f(used_by_job_mat.get((str(r.job_number or ""), r.material_id), 0)),
+            "reservedQtySnapshot": _f(round_qty(used_by_job_mat.get((str(r.job_number or ""), r.material_id), ZERO)) + round_qty(r.return_qty)),
+            "usedQtySnapshot": _f(used_by_job_mat.get((str(r.job_number or ""), r.material_id), ZERO)),
             "unusedQtySnapshot": _f(r.return_qty),
             "returnQty": _f(r.return_qty),
             "returnedByName": r.requested_by or "—",
+            "verifiedByName": r.verified_by or "—",
+            "verifiedDate": r.verified_at.date().isoformat() if r.verified_at else "",
+            "verificationNotes": r.verification_notes or "",
             "receivedByName": r.received_by or "—",
             "returnDate": r.created_at.date().isoformat() if r.created_at else "",
-            "confirmedDate": r.updated_at.date().isoformat() if (r.status == "RECEIVED" and r.updated_at) else "",
-            "status": "Returned" if r.status == "RECEIVED" else "Return Pending",
+            "confirmedDate": (r.received_at or r.updated_at).date().isoformat() if (r.status == "RECEIVED" and (r.received_at or r.updated_at)) else "",
+            "status": _ret_status_label(r.status),
+            "rawStatus": r.status,
             "remarks": r.return_reason or "",
         }
         for r in returns
@@ -505,8 +588,12 @@ async def get_workspace(
         ref = str(tx.reference_no or "")
         if ref.startswith("IMP"):
             tt, st = "Excel Import", "Received"
+        elif ref.startswith("PRCV"):
+            tt, st = "Partial Receipt", "Partially Received"
         elif ref.startswith("RCV"):
             tt, st = "Material Received", "Received"
+        elif ref.startswith("VRET"):
+            tt, st = "Return Verified", "Verified"
         elif ref.startswith("RET"):
             tt, st = "Unused Material Return", "Returned"
         elif ref == "RSV":
@@ -519,6 +606,7 @@ async def get_workspace(
             tt, st = "Excel Import", "Received"
         transactions_out.append({
             "id": tx.id,
+            "referenceNo": ref,
             "transactionDate": tx.created_at.date().isoformat() if tx.created_at else "",
             "materialName": m.name,
             "unit": m.unit or "PCS",
@@ -533,7 +621,8 @@ async def get_workspace(
             "remarks": tx.notes or "",
         })
 
-    pending_returns_count = sum(1 for r in returns_out if r["status"] == "Return Pending")
+    pending_returns_count = sum(1 for r in returns_out if r["rawStatus"] in ("REQUESTED", "VERIFIED_WH2", "RETURN_PENDING"))
+    pending_returns_qty = _f(sum(round_qty(r["returnQty"]) for r in returns_out if r["rawStatus"] in ("REQUESTED", "VERIFIED_WH2", "RETURN_PENDING")))
 
     def _ser_wh_loc(key: str, wh: Warehouse):
         loc = wh_loc_map.get(key)
@@ -635,9 +724,16 @@ async def get_workspace(
             "totalUsedQty": _f(tot_used),
             "totalUnusedQty": _f(tot_unused),
             "totalInWh1": _f(tot_w1),
+            "totalWh1Available": _f(tot_w1_avail),
             "totalInWh2": _f(tot_w2),
+            "totalWh2Available": _f(tot_w2_avail),
+            "inTransitQty": in_transit_qty,
+            "inTransitCount": in_transit_count,
+            "pendingReturnsQty": pending_returns_qty,
             "pendingReturnsCount": pending_returns_count,
+            "lowStockAlertsCount": len(low_stock_items),
         },
+        "lowStockItems": low_stock_items,
         "materials": materials_out,
         "handovers": handovers_out,
         "reservations": reservations_out,
@@ -693,26 +789,33 @@ async def import_materials(
     added = 0
     updated = 0
 
+    seen_in_batch: set[str] = set()
     for row in payload.rows:
-        nm = row.name.strip()
+        nm = " ".join((row.name or "").strip().split())
         if not nm:
             continue
-        mat = (await db.execute(select(Material).where(func.lower(Material.name) == nm.lower()))).scalars().first()
+        norm_nm = normalize_material_name(nm)
+        if norm_nm in seen_in_batch:
+            raise HTTPException(status_code=400, detail=f"Duplicate material '{nm}' found inside Excel batch.")
+        seen_in_batch.add(norm_nm)
+        mat = (await db.execute(select(Material).where(func.lower(func.trim(Material.name)) == norm_nm))).scalars().first()
         if not mat:
             mat = Material(
                 sku=_sku(nm), name=nm, category="Others", unit=row.unit.strip() or "PCS",
                 description=row.description.strip(), specification=row.description.strip(),
-                minimum_stock=Decimal("0"), reorder_quantity=Decimal("0"), is_active=True,
+                minimum_stock=ZERO, reorder_quantity=ZERO, is_active=True,
             )
             db.add(mat)
             await db.flush()
             added += 1
         else:
+            if not mat.is_active:
+                mat.is_active = True
             updated += 1
 
         inv = await _lock_inv(db, target.id, mat.id, create=True)
-        qty = Decimal(str(row.openingQty))
-        inv.quantity = Decimal(str(inv.quantity or 0)) + qty
+        qty = round_qty(row.openingQty)
+        inv.quantity = round_qty(round_qty(inv.quantity) + qty)
         inv.last_movement_at = now
         db.add(MaterialTransaction(
             transaction_type="INWARD", material_id=mat.id, to_warehouse_id=target.id, quantity=qty,
@@ -735,13 +838,61 @@ async def import_materials(
 # 3. Safe Transactional Delete Semantics
 # ---------------------------------------------------------------------------
 
+@router.get("/materials/{mat_id}/delete-impact")
+async def get_material_delete_impact(
+    mat_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    mat = (await db.execute(select(Material).where(Material.id == mat_id))).scalars().first()
+    if not mat:
+        raise HTTPException(status_code=404, detail="Material not found.")
+    transfers = (await db.execute(select(func.count(WarehouseTransfer.id)).where(WarehouseTransfer.material_id == mat_id))).scalar() or 0
+    in_transit = (await db.execute(select(func.count(WarehouseTransfer.id)).where(and_(WarehouseTransfer.material_id == mat_id, WarehouseTransfer.status.in_(["REQUESTED", "IN_TRANSIT", "PARTIALLY_RECEIVED"]))))).scalar() or 0
+    allocs = (await db.execute(select(func.count(MaterialAllocation.id)).where(MaterialAllocation.material_id == mat_id))).scalar() or 0
+    consumptions = (await db.execute(select(func.count(ProductionConsumption.id)).where(ProductionConsumption.material_id == mat_id))).scalar() or 0
+    returns = (await db.execute(select(func.count(MaterialReturn.id)).where(MaterialReturn.material_id == mat_id))).scalar() or 0
+    txs = (await db.execute(select(func.count(MaterialTransaction.id)).where(MaterialTransaction.material_id == mat_id))).scalar() or 0
+    has_history = (transfers + returns + consumptions + allocs) > 0
+    return {
+        "materialId": mat.id,
+        "name": mat.name,
+        "transfers": int(transfers),
+        "inTransit": int(in_transit),
+        "allocations": int(allocs),
+        "consumptions": int(consumptions),
+        "returns": int(returns),
+        "transactions": int(txs),
+        "canHardDelete": (not has_history and in_transit == 0),
+        "recommendDeactivate": has_history,
+    }
+
+
+@router.post("/materials/{mat_id}/deactivate")
+async def deactivate_material(
+    mat_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    _require_role(user, {"Warehouse Admin"})
+    mat = (await db.execute(select(Material).where(Material.id == mat_id))).scalars().first()
+    if not mat:
+        raise HTTPException(status_code=404, detail="Material not found.")
+    in_transit = (await db.execute(select(func.count(WarehouseTransfer.id)).where(and_(WarehouseTransfer.material_id == mat_id, WarehouseTransfer.status.in_(["REQUESTED", "IN_TRANSIT", "PARTIALLY_RECEIVED"]))))).scalar() or 0
+    if in_transit > 0:
+        raise HTTPException(status_code=400, detail="Cannot deactivate material with pending In Transit transfers.")
+    mat.is_active = False
+    await db.commit()
+    return {"ok": True, "materialId": mat.id, "isActive": False}
+
+
 @router.post("/materials/delete")
 async def delete_w1_materials(
     payload: IdsIn,
     db: AsyncSession = Depends(get_db),
     user: UserPayload = Depends(get_current_user),
 ):
-    _require_role(user, {"Warehouse Admin", "Warehouse 1 User"})
+    _require_role(user, {"Warehouse Admin"})
     ids = list({int(x) for x in payload.ids})
     if not ids:
         raise HTTPException(status_code=400, detail="No material IDs provided.")
@@ -750,7 +901,7 @@ async def delete_w1_materials(
             select(func.count(WarehouseTransfer.id)).where(
                 and_(
                     WarehouseTransfer.material_id.in_(ids),
-                    WarehouseTransfer.status.in_(["REQUESTED", "IN_TRANSIT"]),
+                    WarehouseTransfer.status.in_(["REQUESTED", "IN_TRANSIT", "PARTIALLY_RECEIVED"]),
                 )
             )
         )
@@ -760,11 +911,16 @@ async def delete_w1_materials(
             status_code=400,
             detail="Cannot delete materials with pending In Transit handovers. Confirm or resolve transfers first.",
         )
-    await db.execute(delete(MaterialReturn).where(MaterialReturn.material_id.in_(ids)))
+    has_transfers = (await db.execute(select(func.count(WarehouseTransfer.id)).where(WarehouseTransfer.material_id.in_(ids)))).scalar() or 0
+    has_returns = (await db.execute(select(func.count(MaterialReturn.id)).where(MaterialReturn.material_id.in_(ids)))).scalar() or 0
+    has_consumptions = (await db.execute(select(func.count(ProductionConsumption.id)).where(ProductionConsumption.material_id.in_(ids)))).scalar() or 0
+    if has_transfers > 0 or has_returns > 0 or has_consumptions > 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Historical transfers, returns, or consumptions exist for one or more selected materials. Use Deactivate instead to preserve audit history.",
+        )
     await db.execute(delete(PurchaseRequirement).where(PurchaseRequirement.material_id.in_(ids)))
     await db.execute(delete(MaterialAllocation).where(MaterialAllocation.material_id.in_(ids)))
-    await db.execute(delete(ProductionConsumption).where(ProductionConsumption.material_id.in_(ids)))
-    await db.execute(delete(WarehouseTransfer).where(WarehouseTransfer.material_id.in_(ids)))
     await db.execute(delete(StockAlert).where(StockAlert.material_id.in_(ids)))
     await db.execute(delete(JobReconciliation).where(JobReconciliation.material_id.in_(ids)))
     await db.execute(delete(JobBom).where(JobBom.material_id.in_(ids)))
@@ -860,20 +1016,35 @@ async def _do_send_handover(db: AsyncSession, w1: Warehouse, w2: Warehouse, mat_
     if not mat:
         raise HTTPException(status_code=404, detail="Material not found.")
     inv1, inv2 = await _lock_pair(db, w1.id, w2.id, mat.id, create_b=direct)
-    q1 = Decimal(str(inv1.quantity)) if inv1 else Decimal("0")
-    pending = (
-        await db.execute(
-            select(func.coalesce(func.sum(WarehouseTransfer.requested_qty), 0)).where(
-                and_(
-                    WarehouseTransfer.from_warehouse_id == w1.id,
-                    WarehouseTransfer.material_id == mat.id,
-                    WarehouseTransfer.status.in_(["REQUESTED", "IN_TRANSIT"]),
+    q1 = round_qty(inv1.quantity) if inv1 else ZERO
+    pending = round_qty(
+        (
+            await db.execute(
+                select(
+                    func.coalesce(
+                        func.sum(
+                            func.greatest(
+                                func.coalesce(WarehouseTransfer.dispatched_qty, WarehouseTransfer.requested_qty, 0)
+                                - func.coalesce(WarehouseTransfer.received_qty, 0),
+                                0,
+                            )
+                        ),
+                        0,
+                    )
+                ).where(
+                    and_(
+                        WarehouseTransfer.from_warehouse_id == w1.id,
+                        WarehouseTransfer.material_id == mat.id,
+                        WarehouseTransfer.direction == "MAIN_TO_PROD",
+                        WarehouseTransfer.status.in_(["REQUESTED", "IN_TRANSIT", "PARTIALLY_RECEIVED"]),
+                    )
                 )
             )
-        )
-    ).scalar() or 0
-    available = max(Decimal("0"), q1 - Decimal(str(pending)))
-    qty = Decimal(str(qty_f))
+        ).scalar()
+        or 0
+    )
+    available = calc_w1_available(q1, pending)
+    qty = round_qty(qty_f)
     if qty > available:
         raise HTTPException(
             status_code=400,
@@ -883,16 +1054,18 @@ async def _do_send_handover(db: AsyncSession, w1: Warehouse, w2: Warehouse, mat_
     actor = user.name or user.username
     ref = f"HND-{now.strftime('%y%m%d')}-{uuid.uuid4().hex[:5].upper()}"
     if direct:
-        # Skip In Transit: deduct W1 and credit W2 in one atomic transaction
-        inv1.quantity = q1 - qty
+        # Direct Dispatch: deduct W1 and credit W2 in one atomic transaction (In Transit stays 0)
+        inv1.quantity = round_qty(q1 - qty)
         inv1.last_movement_at = now
-        inv2.quantity = Decimal(str(inv2.quantity)) + qty
+        inv2.quantity = round_qty(round_qty(inv2.quantity) + qty)
         inv2.last_movement_at = now
+        history = [{"qty": _f(qty), "receivedBy": recv_name or actor, "receivedAt": now.isoformat(), "notes": remarks or "Direct dispatch"}]
         tr = WarehouseTransfer(
             transfer_ref=ref, direction="MAIN_TO_PROD", from_warehouse_id=w1.id, to_warehouse_id=w2.id,
             material_id=mat.id, requested_qty=qty, dispatched_qty=qty, received_qty=qty,
             status="RECEIVED", requested_by=actor, dispatched_by=actor, dispatched_at=now,
-            received_by=recv_name or actor, received_by_user_id=user.id, received_at=now, notes=remarks,
+            received_by=recv_name or actor, received_by_user_id=user.id, received_at=now,
+            notes=remarks, receipt_history_json=history,
         )
         db.add(tr)
         db.add(MaterialTransaction(
@@ -902,19 +1075,19 @@ async def _do_send_handover(db: AsyncSession, w1: Warehouse, w2: Warehouse, mat_
             performed_by_user_id=user.id, performed_by_name=actor,
         ))
     else:
-        # Two-step lock: keep w1CurrentQty unchanged until W2 confirms receipt
-        inv1.in_transit_quantity = Decimal(str(inv1.in_transit_quantity or 0)) + qty
+        # Two-step lock: keep w1CurrentQty unchanged until W2 confirms partial/full receipt
+        inv1.in_transit_quantity = round_qty(round_qty(inv1.in_transit_quantity) + qty)
         inv1.last_movement_at = now
         tr = WarehouseTransfer(
             transfer_ref=ref, direction="MAIN_TO_PROD", from_warehouse_id=w1.id, to_warehouse_id=w2.id,
-            material_id=mat.id, requested_qty=qty, dispatched_qty=qty, received_qty=Decimal("0"),
+            material_id=mat.id, requested_qty=qty, dispatched_qty=qty, received_qty=ZERO,
             status="IN_TRANSIT", requested_by=actor, dispatched_by=actor, dispatched_at=now,
-            received_by=recv_name, received_at=None, notes=remarks,
+            received_by=recv_name, received_at=None, notes=remarks, receipt_history_json=[],
         )
         db.add(tr)
         db.add(MaterialTransaction(
             transaction_type="TRANSFER", material_id=mat.id, from_warehouse_id=w1.id, to_warehouse_id=w2.id,
-            quantity=qty, reference_no=ref, notes=f"Handover sent to {recv_name or w2.name}. {remarks}".strip(),
+            quantity=qty, reference_no=ref, notes=f"Handover dispatched to {recv_name or w2.name}. {remarks}".strip(),
             performed_by_user_id=user.id, performed_by_name=actor,
         ))
         await db.flush()
@@ -924,7 +1097,7 @@ async def _do_send_handover(db: AsyncSession, w1: Warehouse, w2: Warehouse, mat_
 async def create_handover(payload: HandoverSingleIn, db: AsyncSession = Depends(get_db), user: UserPayload = Depends(get_current_user)):
     _require_role(user, {"Warehouse Admin", "Warehouse 1 User"})
     w1, w2 = await _get_wh_pair(db)
-    await _do_send_handover(db, w1, w2, payload.materialId, payload.quantity, payload.receivedByName, payload.remarks, user, True)
+    await _do_send_handover(db, w1, w2, payload.materialId, payload.quantity, payload.receivedByName, payload.remarks, user, payload.confirmImmediately)
     await db.commit()
     return {"ok": True}
 
@@ -939,42 +1112,92 @@ async def create_handover_bulk(payload: HandoverBulkIn, db: AsyncSession = Depen
     return {"ok": True, "count": len(payload.items)}
 
 
-async def _do_confirm_handover(db: AsyncSession, tid: int, user: UserPayload):
+async def _do_receive_handover(
+    db: AsyncSession,
+    tid: int,
+    user: UserPayload,
+    receive_qty_f: Optional[float] = None,
+    storage_location: str = "",
+    notes: str = "",
+):
     tr = (await db.execute(select(WarehouseTransfer).where(WarehouseTransfer.id == tid).with_for_update())).scalars().first()
     if not tr or tr.status == "RECEIVED":
-        return False
-    qty = Decimal(str(tr.requested_qty or tr.dispatched_qty or 0))
+        return None
+    disp_q = round_qty(tr.dispatched_qty or tr.requested_qty or 0)
+    prev_rcv = round_qty(tr.received_qty or 0)
+    remaining = max(ZERO, round_qty(disp_q - prev_rcv))
+    if remaining <= ZERO:
+        tr.status = "RECEIVED"
+        return {"id": tr.id, "status": tr.status, "receivedQty": _f(prev_rcv), "remainingQty": 0.0}
+    qty = remaining if receive_qty_f is None else round_qty(receive_qty_f)
+    if qty <= ZERO:
+        raise HTTPException(status_code=400, detail="Received quantity must be greater than zero.")
+    if qty > remaining:
+        raise HTTPException(status_code=400, detail=f"Cannot receive more than remaining qty ({_f(remaining)}).")
+
     inv1, inv2 = await _lock_pair(db, tr.from_warehouse_id, tr.to_warehouse_id, tr.material_id, create_b=True)
-    if not inv1 or Decimal(str(inv1.quantity or 0)) < qty:
+    if not inv1 or round_qty(inv1.quantity) < qty:
         raise HTTPException(status_code=400, detail="Insufficient stock in Warehouse 1 to confirm handover receipt.")
     now = datetime.now(timezone.utc)
     receiver = user.name or user.username
-    inv1.quantity = Decimal(str(inv1.quantity)) - qty
-    inv1.in_transit_quantity = max(Decimal("0"), Decimal(str(inv1.in_transit_quantity or 0)) - qty)
+    inv1.quantity = round_qty(round_qty(inv1.quantity) - qty)
+    inv1.in_transit_quantity = max(ZERO, round_qty(round_qty(inv1.in_transit_quantity) - qty))
     inv1.last_movement_at = now
-    inv2.quantity = Decimal(str(inv2.quantity)) + qty
+    inv2.quantity = round_qty(round_qty(inv2.quantity) + qty)
     inv2.last_movement_at = now
-    tr.received_qty = qty
-    tr.status = "RECEIVED"
+
+    new_rcv = round_qty(prev_rcv + qty)
+    new_rem = max(ZERO, round_qty(disp_q - new_rcv))
+    tr.received_qty = new_rcv
+    tr.status = "RECEIVED" if new_rem == ZERO else "PARTIALLY_RECEIVED"
     tr.received_by = receiver
     tr.received_by_user_id = user.id
     tr.received_at = now
+    if storage_location.strip():
+        tr.storage_location = storage_location.strip()
+    history = list(tr.receipt_history_json or [])
+    history.append({
+        "qty": _f(qty),
+        "receivedBy": receiver,
+        "receivedAt": now.isoformat(),
+        "storageLocation": storage_location.strip(),
+        "notes": notes.strip(),
+        "statusAfter": tr.status,
+    })
+    tr.receipt_history_json = history
+
+    ref_prefix = "RCV" if tr.status == "RECEIVED" else "PRCV"
     db.add(MaterialTransaction(
         transaction_type="INWARD", material_id=tr.material_id, from_warehouse_id=tr.from_warehouse_id,
         to_warehouse_id=tr.to_warehouse_id, quantity=qty, balance_after_from=inv1.quantity,
-        balance_after_to=inv2.quantity, reference_no=f"RCV-{tr.transfer_ref}",
-        notes=f"Material Received by {tr.received_by} (Sent by {tr.requested_by})",
+        balance_after_to=inv2.quantity, reference_no=f"{ref_prefix}-{tr.transfer_ref}-{len(history)}",
+        notes=f"{'Partial receipt' if new_rem > ZERO else 'Material Received'} ({_f(qty)}) by {receiver} (Sent by {tr.requested_by}). {notes}".strip(),
         performed_by_user_id=user.id, performed_by_name=receiver,
     ))
-    return True
+    return {"id": tr.id, "status": tr.status, "receivedQty": _f(new_rcv), "remainingQty": _f(new_rem)}
+
+
+@router.post("/handovers/{tid}/receive")
+async def receive_handover_partial(
+    tid: int,
+    payload: HandoverReceiveIn,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    _require_role(user, {"Warehouse Admin", "Warehouse 2 User"})
+    res = await _do_receive_handover(db, tid, user, payload.receivedQty, payload.storageLocation, payload.notes)
+    if not res:
+        raise HTTPException(status_code=400, detail="Transfer not found or already fully received.")
+    await db.commit()
+    return {"ok": True, **res}
 
 
 @router.post("/handovers/{tid}/confirm")
 async def confirm_handover_single(tid: int, db: AsyncSession = Depends(get_db), user: UserPayload = Depends(get_current_user)):
     _require_role(user, {"Warehouse Admin", "Warehouse 2 User"})
-    ok = await _do_confirm_handover(db, tid, user)
+    res = await _do_receive_handover(db, tid, user, None, "", "")
     await db.commit()
-    return {"ok": ok}
+    return {"ok": bool(res), **(res or {})}
 
 
 @router.post("/handovers/bulk-confirm")
@@ -982,7 +1205,7 @@ async def confirm_handover_bulk(payload: IdsIn, db: AsyncSession = Depends(get_d
     _require_role(user, {"Warehouse Admin", "Warehouse 2 User"})
     cnt = 0
     for tid in payload.ids:
-        if await _do_confirm_handover(db, tid, user):
+        if await _do_receive_handover(db, tid, user, None, "", ""):
             cnt += 1
     await db.commit()
     return {"ok": True, "confirmedCount": cnt}
@@ -997,14 +1220,13 @@ async def _do_reserve(db: AsyncSession, w2: Warehouse, job: Job, mat_id: int, re
     if not mat:
         raise HTTPException(status_code=404, detail="Material not found.")
     inv2 = await _lock_inv(db, w2.id, mat.id, create=False)
-    rec = Decimal(str(inv2.quantity)) if inv2 else Decimal("0")
-    res = Decimal(str(inv2.reserved_quantity)) if inv2 else Decimal("0")
-    used = (await db.execute(select(func.coalesce(func.sum(ProductionConsumption.consumed_qty), 0)).where(ProductionConsumption.material_id == mat.id))).scalar() or 0
-    avail = max(Decimal("0"), rec - res - Decimal(str(used)))
-    qty = Decimal(str(res_q))
+    rec = round_qty(inv2.quantity) if inv2 else ZERO
+    res = round_qty(inv2.reserved_quantity) if inv2 else ZERO
+    avail = calc_w2_available(rec, res)
+    qty = round_qty(res_q)
     if qty > avail:
         raise HTTPException(status_code=400, detail=f"Insufficient W2 stock for {mat.name}. Available: {_f(avail)}.")
-    inv2.reserved_quantity = res + qty
+    inv2.reserved_quantity = round_qty(res + qty)
     db.add(MaterialAllocation(
         job_id=job.id, job_number=job.job_no, panel_type=job.panel_name or "", department="production",
         warehouse_id=w2.id, material_id=mat.id, required_qty=Decimal(str(req_q or res_q)),
@@ -1095,9 +1317,35 @@ async def _do_request_return(db: AsyncSession, w1: Warehouse, w2: Warehouse, res
     db.add(MaterialReturn(
         return_ref=f"RET-{datetime.now(timezone.utc).strftime('%y%m%d')}-{uuid.uuid4().hex[:5].upper()}",
         job_number=alloc.job_number, material_id=alloc.material_id,
-        from_warehouse_id=w2.id, to_warehouse_id=w1.id, return_qty=qty,
-        return_reason=remarks, status="RETURN_PENDING", requested_by=actor, received_by=recv_name,
+        from_warehouse_id=w2.id, to_warehouse_id=w1.id, return_qty=round_qty(qty),
+        return_reason=remarks, status="REQUESTED", requested_by=actor, received_by=recv_name,
     ))
+
+
+@router.post("/returns/{rid}/verify")
+async def verify_return_single(rid: int, payload: ReturnVerifyIn, db: AsyncSession = Depends(get_db), user: UserPayload = Depends(get_current_user)):
+    _require_role(user, {"Warehouse Admin", "Warehouse 2 User", "Warehouse 1 User"})
+    ret = (await db.execute(select(MaterialReturn).where(MaterialReturn.id == rid).with_for_update())).scalars().first()
+    if not ret:
+        raise HTTPException(status_code=404, detail="Return request not found.")
+    if ret.status == "RECEIVED":
+        raise HTTPException(status_code=400, detail="Return is already received.")
+    now = datetime.now(timezone.utc)
+    actor = user.name or user.username
+    ret.status = "VERIFIED_WH2"
+    ret.verified_by = actor
+    ret.verified_by_user_id = user.id
+    ret.verified_at = now
+    ret.verification_notes = payload.notes.strip()
+    db.add(MaterialTransaction(
+        transaction_type="ADJUSTMENT", material_id=ret.material_id, from_warehouse_id=ret.from_warehouse_id,
+        to_warehouse_id=ret.to_warehouse_id, quantity=round_qty(ret.return_qty),
+        job_number=ret.job_number, reference_no=f"VRET-{ret.return_ref}",
+        notes=f"Return physically verified by {actor}. {payload.notes}".strip(),
+        performed_by_user_id=user.id, performed_by_name=actor,
+    ))
+    await db.commit()
+    return {"ok": True, "id": ret.id, "status": "Verified"}
 
 
 @router.post("/returns")
@@ -1123,18 +1371,21 @@ async def _do_confirm_return(db: AsyncSession, rid: int, user: UserPayload):
     ret = (await db.execute(select(MaterialReturn).where(MaterialReturn.id == rid).with_for_update())).scalars().first()
     if not ret or ret.status == "RECEIVED":
         return False
-    qty = Decimal(str(ret.return_qty or 0))
+    qty = round_qty(ret.return_qty or 0)
     inv2, inv1 = await _lock_pair(db, ret.from_warehouse_id, ret.to_warehouse_id, ret.material_id, create_b=True)
     if inv2:
-        inv2.quantity = max(Decimal("0"), Decimal(str(inv2.quantity)) - qty)
-        inv2.reserved_quantity = max(Decimal("0"), Decimal(str(inv2.reserved_quantity)) - qty)
-    inv1.quantity = Decimal(str(inv1.quantity)) + qty
+        inv2.quantity = max(ZERO, round_qty(round_qty(inv2.quantity) - qty))
+        inv2.reserved_quantity = max(ZERO, round_qty(round_qty(inv2.reserved_quantity) - qty))
+    inv1.quantity = round_qty(round_qty(inv1.quantity) + qty)
+    inv1.returned_quantity = round_qty(round_qty(inv1.returned_quantity) + qty)
     now = datetime.now(timezone.utc)
     inv1.last_movement_at = now
     receiver = user.name or user.username
     ret.status = "RECEIVED"
     ret.accepted_reusable_qty = qty
     ret.received_by = ret.received_by or receiver
+    ret.received_by_user_id = user.id
+    ret.received_at = now
     db.add(MaterialTransaction(
         transaction_type="TRANSFER", material_id=ret.material_id, from_warehouse_id=ret.from_warehouse_id,
         to_warehouse_id=ret.to_warehouse_id, quantity=qty, balance_after_to=inv1.quantity,
@@ -1309,3 +1560,338 @@ async def create_warehouse(
     await db.commit()
     await db.refresh(wh)
     return {"ok": True, "id": wh.id, "code": wh.code, "name": wh.name}
+
+
+# ---------------------------------------------------------------------------
+# 9. Read-Only Formula & Audit Transparency + Material Breakdown
+# ---------------------------------------------------------------------------
+
+def _tx_row(tx: MaterialTransaction, wh_map: dict[int, str], mat_name: str = "") -> dict[str, Any]:
+    return {
+        "id": tx.id,
+        "date": tx.created_at.date().isoformat() if tx.created_at else "",
+        "referenceNo": tx.reference_no or "",
+        "type": tx.transaction_type or "",
+        "materialName": mat_name,
+        "fromWarehouse": wh_map.get(tx.from_warehouse_id, "External Supplier"),
+        "toWarehouse": wh_map.get(tx.to_warehouse_id, "Production"),
+        "quantity": _f(tx.quantity),
+        "jobNumber": tx.job_number or "—",
+        "performedBy": tx.performed_by_name or "—",
+        "notes": tx.notes or "",
+    }
+
+
+@router.get("/audit/warehouse-1")
+async def audit_warehouse_1(
+    materialId: Optional[int] = None,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    w1, w2 = await _get_wh_pair(db)
+    wh_map = {w1.id: w1.name, w2.id: w2.name}
+    q_mats = select(Material).where(Material.is_active.is_(True)).order_by(Material.name.asc())
+    if materialId is not None:
+        q_mats = q_mats.where(Material.id == materialId)
+    mats = (await db.execute(q_mats)).scalars().all()
+
+    i1_map = {i.material_id: i for i in (await db.execute(select(WarehouseInventory).where(WarehouseInventory.warehouse_id == w1.id))).scalars().all()}
+    txs = (await db.execute(select(MaterialTransaction).order_by(desc(MaterialTransaction.created_at)))).scalars().all()
+    transfers = (await db.execute(select(WarehouseTransfer).where(and_(WarehouseTransfer.from_warehouse_id == w1.id, WarehouseTransfer.direction == "MAIN_TO_PROD")))).scalars().all()
+    returns = (await db.execute(select(MaterialReturn).where(MaterialReturn.to_warehouse_id == w1.id))).scalars().all()
+
+    imp_w1: dict[int, Decimal] = {}
+    tx_by_mat: dict[int, list[MaterialTransaction]] = {}
+    for tx in txs:
+        tx_by_mat.setdefault(tx.material_id, []).append(tx)
+        if tx.to_warehouse_id == w1.id and str(tx.reference_no or "").startswith("IMP"):
+            imp_w1[tx.material_id] = round_qty(imp_w1.get(tx.material_id, ZERO) + round_qty(tx.quantity))
+
+    gross_by_mat: dict[int, Decimal] = {}
+    in_transit_by_mat: dict[int, Decimal] = {}
+    for tr in transfers:
+        disp = round_qty(tr.dispatched_qty or tr.requested_qty or 0)
+        rcv = round_qty(tr.received_qty or 0)
+        if rcv > ZERO:
+            gross_by_mat[tr.material_id] = round_qty(gross_by_mat.get(tr.material_id, ZERO) + rcv)
+        if tr.status in ("REQUESTED", "IN_TRANSIT", "PARTIALLY_RECEIVED"):
+            rem = max(ZERO, round_qty(disp - rcv))
+            in_transit_by_mat[tr.material_id] = round_qty(in_transit_by_mat.get(tr.material_id, ZERO) + rem)
+
+    ret_by_mat: dict[int, Decimal] = {}
+    for r in returns:
+        if r.status == "RECEIVED":
+            ret_by_mat[r.material_id] = round_qty(ret_by_mat.get(r.material_id, ZERO) + round_qty(r.return_qty))
+
+    items = []
+    balanced_count = 0
+    diff_count = 0
+    for m in mats:
+        stored_total = round_qty(i1_map[m.id].quantity) if m.id in i1_map else ZERO
+        imports = round_qty(imp_w1.get(m.id, ZERO))
+        gross = round_qty(gross_by_mat.get(m.id, ZERO))
+        ret_in = round_qty(ret_by_mat.get(m.id, ZERO))
+        in_tr = round_qty(in_transit_by_mat.get(m.id, ZERO))
+        net_tr = calc_net_transferred(gross, ret_in)
+        expected_total = round_qty(imports + ret_in - gross)
+        stored_avail = calc_w1_available(stored_total, in_tr)
+        expected_avail = calc_w1_available(expected_total, in_tr)
+        diff, status = is_balanced(stored_total, expected_total)
+        if status == "Balanced":
+            balanced_count += 1
+        else:
+            diff_count += 1
+        items.append({
+            "materialId": m.id,
+            "materialName": m.name,
+            "unit": m.unit or "PCS",
+            "importsQty": _f(imports),
+            "grossTransferredQty": _f(gross),
+            "returnedToW1Qty": _f(ret_in),
+            "netTransferredQty": _f(net_tr),
+            "inTransitQty": _f(in_tr),
+            "storedQty": _f(stored_total),
+            "expectedQty": _f(expected_total),
+            "storedAvailableQty": _f(stored_avail),
+            "expectedAvailableQty": _f(expected_avail),
+            "differenceQty": _f(diff),
+            "status": status,
+            "transactions": [_tx_row(tx, wh_map, m.name) for tx in tx_by_mat.get(m.id, [])[:30]],
+        })
+
+    return {
+        "warehouse": "Warehouse 1",
+        "warehouseName": w1.name,
+        "readOnly": True,
+        "formulas": [
+            {"label": "W1 Expected Physical Total", "expression": "Imports to W1 + Confirmed Returns to W1 - Gross Transferred (Received at W2)"},
+            {"label": "W1 Available", "expression": "max(0, W1 Total - In Transit)"},
+            {"label": "Net Transferred", "expression": "max(0, Gross Transferred - Returned to W1)"},
+            {"label": "Audit Difference", "expression": "Stored Qty - Expected Qty (Tolerance: ±0.001)"},
+        ],
+        "summary": {"totalItems": len(items), "balancedCount": balanced_count, "differenceCount": diff_count},
+        "items": items,
+    }
+
+
+@router.get("/audit/warehouse-2")
+async def audit_warehouse_2(
+    materialId: Optional[int] = None,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    w1, w2 = await _get_wh_pair(db)
+    wh_map = {w1.id: w1.name, w2.id: w2.name}
+    q_mats = select(Material).where(Material.is_active.is_(True)).order_by(Material.name.asc())
+    if materialId is not None:
+        q_mats = q_mats.where(Material.id == materialId)
+    mats = (await db.execute(q_mats)).scalars().all()
+
+    i2_map = {i.material_id: i for i in (await db.execute(select(WarehouseInventory).where(WarehouseInventory.warehouse_id == w2.id))).scalars().all()}
+    txs = (await db.execute(select(MaterialTransaction).order_by(desc(MaterialTransaction.created_at)))).scalars().all()
+    transfers = (await db.execute(select(WarehouseTransfer).where(and_(WarehouseTransfer.to_warehouse_id == w2.id, WarehouseTransfer.direction == "MAIN_TO_PROD")))).scalars().all()
+    allocs = (await db.execute(select(MaterialAllocation).where(MaterialAllocation.warehouse_id == w2.id))).scalars().all()
+    uses = (await db.execute(select(ProductionConsumption).where(ProductionConsumption.warehouse_id == w2.id))).scalars().all()
+    returns = (await db.execute(select(MaterialReturn).where(MaterialReturn.from_warehouse_id == w2.id))).scalars().all()
+
+    imp_w2: dict[int, Decimal] = {}
+    tx_by_mat: dict[int, list[MaterialTransaction]] = {}
+    for tx in txs:
+        tx_by_mat.setdefault(tx.material_id, []).append(tx)
+        if tx.to_warehouse_id == w2.id and str(tx.reference_no or "").startswith("IMP"):
+            imp_w2[tx.material_id] = round_qty(imp_w2.get(tx.material_id, ZERO) + round_qty(tx.quantity))
+
+    tr_in_by_mat: dict[int, Decimal] = {}
+    for tr in transfers:
+        rcv = round_qty(tr.received_qty or 0)
+        if rcv > ZERO:
+            tr_in_by_mat[tr.material_id] = round_qty(tr_in_by_mat.get(tr.material_id, ZERO) + rcv)
+
+    alloc_by_mat: dict[int, Decimal] = {}
+    for a in allocs:
+        alloc_by_mat[a.material_id] = round_qty(alloc_by_mat.get(a.material_id, ZERO) + round_qty(a.allocated_qty))
+
+    used_by_mat: dict[int, Decimal] = {}
+    for u in uses:
+        used_by_mat[u.material_id] = round_qty(used_by_mat.get(u.material_id, ZERO) + round_qty(u.consumed_qty))
+
+    ret_done_by_mat: dict[int, Decimal] = {}
+    ret_pend_by_mat: dict[int, Decimal] = {}
+    for r in returns:
+        q = round_qty(r.return_qty)
+        if r.status == "RECEIVED":
+            ret_done_by_mat[r.material_id] = round_qty(ret_done_by_mat.get(r.material_id, ZERO) + q)
+        elif r.status in ("REQUESTED", "VERIFIED_WH2", "RETURN_PENDING"):
+            ret_pend_by_mat[r.material_id] = round_qty(ret_pend_by_mat.get(r.material_id, ZERO) + q)
+
+    items = []
+    balanced_count = 0
+    diff_count = 0
+    for m in mats:
+        stored_rcv = round_qty(i2_map[m.id].quantity) if m.id in i2_map else ZERO
+        stored_res = round_qty(i2_map[m.id].reserved_quantity) if m.id in i2_map else ZERO
+        imports = round_qty(imp_w2.get(m.id, ZERO))
+        tr_in = round_qty(tr_in_by_mat.get(m.id, ZERO))
+        ret_done = round_qty(ret_done_by_mat.get(m.id, ZERO))
+        ret_pend = round_qty(ret_pend_by_mat.get(m.id, ZERO))
+        alloc_tot = round_qty(alloc_by_mat.get(m.id, ZERO))
+        used_tot = round_qty(used_by_mat.get(m.id, ZERO))
+
+        expected_rcv = round_qty(imports + tr_in - ret_done)
+        expected_res = max(ZERO, round_qty(alloc_tot - ret_done))
+        diff_rcv, st_rcv = is_balanced(stored_rcv, expected_rcv)
+        diff_res, st_res = is_balanced(stored_res, expected_res)
+        status = "Balanced" if (st_rcv == "Balanced" and st_res == "Balanced") else "Check Difference"
+        if status == "Balanced":
+            balanced_count += 1
+        else:
+            diff_count += 1
+
+        items.append({
+            "materialId": m.id,
+            "materialName": m.name,
+            "unit": m.unit or "PCS",
+            "importsQty": _f(imports),
+            "transferReceivedQty": _f(tr_in),
+            "returnedOutQty": _f(ret_done),
+            "pendingReturnQty": _f(ret_pend),
+            "reservedQty": _f(stored_res),
+            "expectedReservedQty": _f(expected_res),
+            "reservedDifferenceQty": _f(diff_res),
+            "usedQty": _f(used_tot),
+            "unusedQty": _f(calc_w2_unused(stored_res, used_tot)),
+            "availableQty": _f(calc_w2_available(stored_rcv, stored_res)),
+            "storedQty": _f(stored_rcv),
+            "expectedQty": _f(expected_rcv),
+            "differenceQty": _f(diff_rcv),
+            "status": status,
+            "transactions": [_tx_row(tx, wh_map, m.name) for tx in tx_by_mat.get(m.id, [])[:30]],
+        })
+
+    return {
+        "warehouse": "Warehouse 2",
+        "warehouseName": w2.name,
+        "readOnly": True,
+        "formulas": [
+            {"label": "W2 Expected Received", "expression": "Direct W2 Imports + W1→W2 Received Transfers - Confirmed Returns to W1"},
+            {"label": "W2 Available", "expression": "max(0, W2 Received - W2 Reserved)"},
+            {"label": "W2 Unused", "expression": "max(0, W2 Reserved - W2 Used)"},
+            {"label": "Job Unused / Returnable", "expression": "Unused = max(0, Reserved - Used - Returned); Returnable = max(0, Job Unused - Pending Return)"},
+        ],
+        "summary": {"totalItems": len(items), "balancedCount": balanced_count, "differenceCount": diff_count},
+        "items": items,
+    }
+
+
+@router.get("/materials/{material_id}/breakdown")
+async def get_material_breakdown(
+    material_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    mat = (await db.execute(select(Material).where(Material.id == material_id))).scalars().first()
+    if not mat:
+        raise HTTPException(status_code=404, detail="Material not found.")
+    w1, w2 = await _get_wh_pair(db)
+    wh_map = {w1.id: w1.name, w2.id: w2.name}
+
+    inv1 = (await db.execute(select(WarehouseInventory).where(and_(WarehouseInventory.warehouse_id == w1.id, WarehouseInventory.material_id == material_id)))).scalars().first()
+    inv2 = (await db.execute(select(WarehouseInventory).where(and_(WarehouseInventory.warehouse_id == w2.id, WarehouseInventory.material_id == material_id)))).scalars().first()
+    transfers = (await db.execute(select(WarehouseTransfer).where(WarehouseTransfer.material_id == material_id).order_by(desc(WarehouseTransfer.created_at)))).scalars().all()
+    allocs = (await db.execute(select(MaterialAllocation).where(and_(MaterialAllocation.warehouse_id == w2.id, MaterialAllocation.material_id == material_id)).order_by(desc(MaterialAllocation.created_at)))).scalars().all()
+    uses = (await db.execute(select(ProductionConsumption).where(ProductionConsumption.material_id == material_id))).scalars().all()
+    returns = (await db.execute(select(MaterialReturn).where(MaterialReturn.material_id == material_id).order_by(desc(MaterialReturn.created_at)))).scalars().all()
+    txs = (await db.execute(select(MaterialTransaction).where(MaterialTransaction.material_id == material_id).order_by(desc(MaterialTransaction.created_at)).limit(100))).scalars().all()
+
+    q1 = round_qty(inv1.quantity) if inv1 else ZERO
+    q2 = round_qty(inv2.quantity) if inv2 else ZERO
+    r2 = round_qty(inv2.reserved_quantity) if inv2 else ZERO
+
+    in_transit = ZERO
+    gross_tr = ZERO
+    for tr in transfers:
+        if tr.from_warehouse_id == w1.id and tr.direction == "MAIN_TO_PROD":
+            disp = round_qty(tr.dispatched_qty or tr.requested_qty or 0)
+            rcv = round_qty(tr.received_qty or 0)
+            if rcv > ZERO:
+                gross_tr = round_qty(gross_tr + rcv)
+            if tr.status in ("REQUESTED", "IN_TRANSIT", "PARTIALLY_RECEIVED"):
+                in_transit = round_qty(in_transit + max(ZERO, round_qty(disp - rcv)))
+
+    used_tot = ZERO
+    used_by_job: dict[str, Decimal] = {}
+    for u in uses:
+        uq = round_qty(u.consumed_qty)
+        used_tot = round_qty(used_tot + uq)
+        used_by_job[str(u.job_number or "")] = round_qty(used_by_job.get(str(u.job_number or ""), ZERO) + uq)
+
+    ret_done_tot = ZERO
+    ret_pend_tot = ZERO
+    ret_done_by_job: dict[str, Decimal] = {}
+    ret_pend_by_job: dict[str, Decimal] = {}
+    for r in returns:
+        rq = round_qty(r.return_qty)
+        jn = str(r.job_number or "")
+        if r.status == "RECEIVED":
+            ret_done_tot = round_qty(ret_done_tot + rq)
+            ret_done_by_job[jn] = round_qty(ret_done_by_job.get(jn, ZERO) + rq)
+        elif r.status in ("REQUESTED", "VERIFIED_WH2", "RETURN_PENDING"):
+            ret_pend_tot = round_qty(ret_pend_tot + rq)
+            ret_pend_by_job[jn] = round_qty(ret_pend_by_job.get(jn, ZERO) + rq)
+
+    w1_avail = calc_w1_available(q1, in_transit)
+    net_tr = calc_net_transferred(gross_tr, ret_done_tot)
+    w2_avail = calc_w2_available(q2, r2)
+    w2_unused = calc_w2_unused(r2, used_tot)
+
+    job_rows = []
+    for a in allocs:
+        jn = str(a.job_number or "")
+        res_q = round_qty(a.allocated_qty)
+        u_q = used_by_job.get(jn, ZERO)
+        rd_q = ret_done_by_job.get(jn, ZERO)
+        rp_q = ret_pend_by_job.get(jn, ZERO)
+        un_q = calc_job_unused(res_q, u_q, rd_q)
+        rb_q = calc_job_returnable(un_q, rp_q)
+        job_rows.append({
+            "allocationId": a.id,
+            "jobNumber": jn,
+            "panelName": a.panel_type or "—",
+            "reservedQty": _f(res_q),
+            "usedQty": _f(u_q),
+            "returnedQty": _f(rd_q),
+            "pendingReturnQty": _f(rp_q),
+            "unusedQty": _f(un_q),
+            "returnableQty": _f(rb_q),
+        })
+
+    return {
+        "material": {
+            "id": mat.id,
+            "sku": mat.sku,
+            "name": mat.name,
+            "unit": mat.unit or "PCS",
+            "description": mat.description or mat.specification or "",
+            "minimumStock": _f(mat.minimum_stock),
+        },
+        "warehouse1": {
+            "name": w1.name,
+            "physicalTotal": _f(q1),
+            "inTransit": _f(in_transit),
+            "available": _f(w1_avail),
+            "grossTransferred": _f(gross_tr),
+            "returnedToW1": _f(ret_done_tot),
+            "netTransferred": _f(net_tr),
+        },
+        "warehouse2": {
+            "name": w2.name,
+            "received": _f(q2),
+            "reserved": _f(r2),
+            "available": _f(w2_avail),
+            "used": _f(used_tot),
+            "unused": _f(w2_unused),
+            "pendingReturn": _f(ret_pend_tot),
+        },
+        "jobs": job_rows,
+        "transactions": [_tx_row(tx, wh_map, mat.name) for tx in txs],
+    }
