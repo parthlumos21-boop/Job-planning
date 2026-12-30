@@ -10,7 +10,11 @@ import {
 } from 'lucide-react';
 import { exportRowsToExcel } from '../utils/excelExport';
 import DepartmentsWorkflowTab from './DepartmentsWorkflowTab';
-import { ROLE_PLAIN_SCREENS } from './departmentWorkflowConfig';
+import {
+  ROLE_PLAIN_SCREENS,
+  USER_PERMISSION_ITEMS,
+  resolvePermissionsForUser,
+} from './departmentWorkflowConfig';
 
 const ITEMS_PER_PAGE = 12;
 
@@ -24,6 +28,7 @@ export default function UserManagementPage() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [warehouseFilter, setWarehouseFilter] = useState('all');
   const [activeView, setActiveView] = useState('users'); // 'users' | 'workflow'
   const [overrideNote, setOverrideNote] = useState('');
   const rawDeptParam = searchParams.get('department');
@@ -58,6 +63,8 @@ export default function UserManagementPage() {
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserDepts, setNewUserDepts] = useState(['marketing']);
   const [newUserRole, setNewUserRole] = useState('user');
+  const [newUserWarehouseRole, setNewUserWarehouseRole] = useState('Auto');
+  const [newUserPermissions, setNewUserPermissions] = useState(() => resolvePermissionsForUser('user', {}));
   const [newUserCreateAccount, setNewUserCreateAccount] = useState(true);
   const [newUserPassword, setNewUserPassword] = useState('password123');
   const [showModalPassword, setShowModalPassword] = useState(false);
@@ -136,14 +143,17 @@ export default function UserManagementPage() {
       const roleMatch =
         roleFilter === 'all' ||
         String(u.role || 'user').toLowerCase() === roleFilter;
-      return nameMatch && deptMatch && roleMatch;
+      const whMatch =
+        warehouseFilter === 'all' ||
+        String(u.warehouseRole || 'Management') === warehouseFilter;
+      return nameMatch && deptMatch && roleMatch && whMatch;
     });
-  }, [usersList, searchTerm, deptFilter, roleFilter, DEPT_DISPLAY_NAMES]);
+  }, [usersList, searchTerm, deptFilter, roleFilter, warehouseFilter, DEPT_DISPLAY_NAMES]);
 
   // Reset to page 1 whenever filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, deptFilter, roleFilter]);
+  }, [searchTerm, deptFilter, roleFilter, warehouseFilter]);
 
   // Pagination calculations
   const totalPages = Math.ceil(filteredUsers.length / ITEMS_PER_PAGE) || 1;
@@ -183,6 +193,9 @@ export default function UserManagementPage() {
     setNewUserEmail('');
     setNewUserDepts(['marketing']);
     setNewUserRole('user');
+    setNewUserWarehouseRole('Auto');
+    setNewUserPermissions(resolvePermissionsForUser('user', {}));
+    setOverrideNote('');
     setNewUserPassword('password123');
     setNewUserCreateAccount(true);
     setUserErrorMessage('');
@@ -194,12 +207,56 @@ export default function UserManagementPage() {
     setEditingUserId(user.id);
     setNewUserName(user.name || user.username || '');
     setNewUserEmail(user.email || '');
-    setNewUserDepts(user.departments && user.departments.length > 0 ? [...user.departments] : ['marketing']);
-    setNewUserRole((user.role || 'user').toLowerCase());
+    const cleanJobDepts = (user.departments || []).filter(
+      (d) => !['warehouse 1', 'wh1', 'w1', 'warehouse 2', 'wh2', 'w2'].includes(String(d || '').toLowerCase())
+    );
+    const nextRole = (user.role || 'user').toLowerCase();
+    setNewUserDepts(cleanJobDepts.length > 0 ? cleanJobDepts : ['marketing']);
+    setNewUserRole(nextRole);
+    setNewUserWarehouseRole(user.accessProfile?.warehouseRole || 'Auto');
+    setNewUserPermissions(
+      user.permissions && typeof user.permissions === 'object'
+        ? { ...resolvePermissionsForUser(nextRole, user.accessProfile), ...user.permissions }
+        : resolvePermissionsForUser(nextRole, user.accessProfile)
+    );
+    setOverrideNote(user.accessProfile?.note || '');
     setNewUserPassword(user.password || 'password123');
     setNewUserCreateAccount(true);
     setUserErrorMessage('');
     setAddUserModalOpen(true);
+  };
+
+  // Quick card-wise On/Off toggle handler (Keval Sir only)
+  const handleQuickTogglePermission = async (user, permKey) => {
+    if (!canManageUsers) return;
+    const basePerms = user.permissions || resolvePermissionsForUser(user.role, user.accessProfile);
+    const nextPerms = { ...basePerms, [permKey]: !basePerms[permKey] };
+    const prevList = [...usersList];
+    setUsersList((prev) =>
+      prev.map((u) =>
+        u.id === user.id
+          ? {
+              ...u,
+              permissions: nextPerms,
+              accessProfile: { ...(u.accessProfile || {}), permissions: nextPerms },
+            }
+          : u
+      )
+    );
+    try {
+      await api.put(`/users/${user.id}`, {
+        accessProfile: {
+          ...(user.accessProfile || {}),
+          permissions: nextPerms,
+        },
+      });
+      await fetchUsers();
+      setUserSuccessMessage(`Updated access for '${user.name || user.username}'.`);
+      setTimeout(() => setUserSuccessMessage(''), 3000);
+    } catch (err) {
+      setUsersList(prevList);
+      setUserErrorMessage(err.response?.data?.detail || 'Failed to update permission.');
+    }
   };
 
   // Delete user handler
@@ -243,11 +300,16 @@ export default function UserManagementPage() {
           email: newUserEmail.trim(),
           departments: newUserDepts,
           role: newUserRole,
+          warehouseRole: newUserWarehouseRole,
+          accessProfile: {
+            note: overrideNote.trim(),
+            permissions: newUserPermissions,
+          },
           password: newUserPassword || 'password123'
         });
         const updated = res.data?.user;
         if (updated) {
-          setUsersList(prev => prev.map(u => u.id === editingUserId ? { ...u, ...updated } : u));
+          await fetchUsers();
         }
         setAddUserModalOpen(false);
         setEditingUserId(null);
@@ -300,13 +362,18 @@ export default function UserManagementPage() {
         email: newUserEmail.trim() || undefined,
         departments: newUserDepts,
         role: newUserRole,
+        warehouseRole: newUserWarehouseRole === 'Auto' ? undefined : newUserWarehouseRole,
+        accessProfile: {
+          ...(overrideNote.trim() ? { note: overrideNote.trim() } : {}),
+          permissions: newUserPermissions,
+        },
         createAccount: newUserCreateAccount,
         password: newUserPassword || 'password123'
       });
 
       const confirmedUser = res.data?.user;
       if (confirmedUser) {
-        setUsersList(prev => prev.map(u => u.uniqueKey === tempKey ? { ...confirmedUser, isOptimistic: false } : u));
+        await fetchUsers();
       }
       setUserSuccessMessage(`User '${cleanName}' successfully saved in PostgreSQL!`);
       setTimeout(() => setUserSuccessMessage(''), 5000);
@@ -370,6 +437,8 @@ export default function UserManagementPage() {
                   Email: u.email || '',
                   Departments: (u.departments || []).map((d) => DEPT_DISPLAY_NAMES[String(d).toLowerCase()] || d).join(', '),
                   Role: u.role || 'User',
+                  WarehouseAccess: u.warehouseRole || 'Management',
+                  AccessScope: `${u.accessSummary?.scopePercent ?? 0}% (${u.accessSummary?.level || u.role || 'User'})`,
                   Type: u.userType || 'user',
                 })),
                 'Users_List.xlsx',
@@ -421,6 +490,8 @@ export default function UserManagementPage() {
       {activeView === 'workflow' && (
         <DepartmentsWorkflowTab
           usersList={usersList}
+          canManageUsers={canManageUsers}
+          onEditUser={handleOpenEdit}
           onFilterByDept={(deptKey) => {
             setDeptFilter(deptKey);
             setActiveView('users');
@@ -464,6 +535,17 @@ export default function UserManagementPage() {
             <option value="user">User</option>
             <option value="executive">Executive</option>
             <option value="admin">Admin</option>
+          </select>
+          <select
+            value={warehouseFilter}
+            onChange={(e) => setWarehouseFilter(e.target.value)}
+            className="h-[36px] px-2.5 rounded-[7px] border border-slate-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer focus:outline-none focus:border-[#C8102E]"
+          >
+            <option value="all">All Warehouse Access</option>
+            <option value="Warehouse Admin">Warehouse Admin</option>
+            <option value="Warehouse 1 User">Warehouse 1 User</option>
+            <option value="Warehouse 2 User">Warehouse 2 User</option>
+            <option value="Management">Management (Read-Only)</option>
           </select>
         </div>
 
@@ -563,6 +645,83 @@ export default function UserManagementPage() {
                         </span>
                       )}
                     </div>
+
+                    {/* User-Wise Access Scope */}
+                    <div className="pt-1.5 mt-1 border-t border-slate-100 space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-slate-500">Access Scope:</span>
+                        <span className="font-mono font-bold text-slate-800 tabular-nums">
+                          {user.accessSummary?.scopePercent ?? (String(user.role || '').toLowerCase() === 'admin' ? 90 : 35)}%
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${
+                            (user.accessSummary?.scopePercent ?? 0) >= 90 ? 'bg-[#C8102E]' : 'bg-blue-600'
+                          }`}
+                          style={{ width: `${user.accessSummary?.scopePercent ?? (String(user.role || '').toLowerCase() === 'admin' ? 90 : 35)}%` }}
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                          {user.warehouseRole || 'Management'}
+                        </span>
+                        {user.accessProfile?.note && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-medium truncate max-w-full" title={user.accessProfile.note}>
+                            {user.accessProfile.note}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Card-Wise 7 Access Toggles */}
+                    {(() => {
+                      const cardPerms = user.permissions || resolvePermissionsForUser(user.role, user.accessProfile);
+                      const enabledCnt = USER_PERMISSION_ITEMS.filter((it) => cardPerms[it.key]).length;
+                      const isKevalCard = String(user.name || user.username || '').toLowerCase().includes('keval');
+                      return (
+                        <div className="pt-2 mt-1.5 border-t border-slate-100 space-y-1">
+                          <div className="flex items-center justify-between text-[10px] font-bold uppercase text-slate-500">
+                            <span>Permissions</span>
+                            <span className="font-mono text-slate-700">{enabledCnt}/{USER_PERMISSION_ITEMS.length} ON</span>
+                          </div>
+                          <div className="space-y-1">
+                            {USER_PERMISSION_ITEMS.map((item) => {
+                              const on = Boolean(cardPerms[item.key]);
+                              return (
+                                <div key={item.key} className="flex items-center justify-between gap-2 text-[10px]">
+                                  <span className="text-slate-600 truncate" title={item.label}>{item.label}</span>
+                                  {canManageUsers && !isKevalCard && !user.isOptimistic ? (
+                                    <button
+                                      type="button"
+                                      role="switch"
+                                      aria-checked={on}
+                                      onClick={() => handleQuickTogglePermission(user, item.key)}
+                                      className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                                        on ? 'bg-emerald-600' : 'bg-slate-300'
+                                      }`}
+                                      title={`${item.label}: ${on ? 'ON' : 'OFF'}`}
+                                    >
+                                      <span
+                                        className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${
+                                          on ? 'translate-x-3.5' : 'translate-x-0.5'
+                                        }`}
+                                      />
+                                    </button>
+                                  ) : (
+                                    <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold shrink-0 ${
+                                      on ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-400'
+                                    }`}>
+                                      {on ? 'ON' : 'OFF'}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* Password Field inside Department and Role section */}
                     <div className="flex items-center gap-1 text-slate-600 pt-0.5">
@@ -664,8 +823,8 @@ export default function UserManagementPage() {
       {/* Add / Edit User Modal (Keval V Shah only) */}
       {canManageUsers && addUserModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-150">
-            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 shrink-0 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="p-1.5 rounded-lg bg-[#C8102E] text-white">
                   {editingUserId ? <Pencil size={16} /> : <UserPlus size={16} />}
@@ -690,7 +849,9 @@ export default function UserManagementPage() {
               </button>
             </div>
 
-            <form onSubmit={handleAddUserSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleAddUserSubmit} className="flex flex-col flex-1 min-h-0">
+              <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="space-y-3.5">
               <div>
                 <label className="block text-[12px] font-semibold text-slate-700 mb-1">
                   Full Name / Engineer Name <span className="text-red-600">*</span>
@@ -753,7 +914,11 @@ export default function UserManagementPage() {
                   </label>
                   <select
                     value={newUserRole}
-                    onChange={(e) => setNewUserRole(e.target.value)}
+                    onChange={(e) => {
+                      const nextR = e.target.value;
+                      setNewUserRole(nextR);
+                      setNewUserPermissions(resolvePermissionsForUser(nextR, {}));
+                    }}
                     className="w-full h-[38px] px-3 rounded-[7px] border border-slate-300 text-xs font-semibold text-slate-800 outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E] bg-white cursor-pointer"
                   >
                     <option value="user">User</option>
@@ -785,14 +950,68 @@ export default function UserManagementPage() {
                 </div>
               </div>
 
-              {/* Live Access Preview & Optional Override Notes */}
+              <div>
+                <label className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  Warehouse &amp; Map Access
+                </label>
+                <select
+                  value={newUserWarehouseRole}
+                  onChange={(e) => setNewUserWarehouseRole(e.target.value)}
+                  className="w-full h-[38px] px-3 rounded-[7px] border border-slate-300 text-xs font-semibold text-slate-800 outline-none focus:ring-1 focus:ring-[#C8102E] focus:border-[#C8102E] bg-white cursor-pointer"
+                >
+                  <option value="Auto">Auto (Derived from System Role &amp; Departments)</option>
+                  <option value="Warehouse Admin">Warehouse Admin (Full + Edit Map Locations)</option>
+                  <option value="Warehouse 1 User">Warehouse 1 User (Main Store + Send Handovers)</option>
+                  <option value="Warehouse 2 User">Warehouse 2 User (Production + Confirm Receipt)</option>
+                  <option value="Management">Management (View Only)</option>
+                </select>
+              </div>
+
+              </div>
+
+              <div className="space-y-3.5">
+                {/* User Access Controls (On / Off Switches) */}
               <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2 text-[11px]">
-                <div className="font-bold text-slate-700">Live Access Preview</div>
-                <div className="flex flex-wrap gap-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700">User Access Controls (On / Off)</span>
+                  <button
+                    type="button"
+                    onClick={() => setNewUserPermissions(resolvePermissionsForUser(newUserRole, {}))}
+                    className="text-[10px] font-bold text-[#C8102E] hover:underline cursor-pointer"
+                  >
+                    Reset to Role Default
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  {USER_PERMISSION_ITEMS.map((item) => {
+                    const on = Boolean(newUserPermissions[item.key]);
+                    return (
+                      <div key={item.key} className="flex items-center justify-between gap-2 bg-white rounded border border-slate-200 px-2.5 py-1.5">
+                        <span className="text-slate-700 font-medium">{item.label}</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={on}
+                          onClick={() => setNewUserPermissions((prev) => ({ ...prev, [item.key]: !on }))}
+                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                            on ? 'bg-emerald-600' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                              on ? 'translate-x-4.5' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap gap-1 pt-1">
                   {(ROLE_PLAIN_SCREENS[newUserRole] || ROLE_PLAIN_SCREENS.user).map((scr) => (
                     <span
                       key={scr}
-                      className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700 font-semibold"
+                      className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-semibold text-[10px]"
                     >
                       {scr}
                     </span>
@@ -806,8 +1025,10 @@ export default function UserManagementPage() {
                   className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-[11px] focus:outline-none focus:border-[#C8102E]"
                 />
               </div>
+              </div>
+              </div>
 
-              <div className="pt-2 border-t border-slate-200 flex items-center justify-end gap-2.5">
+              <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 shrink-0 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setAddUserModalOpen(false)}

@@ -87,8 +87,9 @@ function App() {
             <Route path="live-activity" element={<LiveActivityDashboard />} />
             <Route path="warehouse" element={<WarehousePage />} />
             <Route path="wm" element={<WmToastProvider><DashboardView /></WmToastProvider>} />
+            <Route path="wm/dashboard" element={<Navigate to="/wm" replace />} />
             <Route path="wm/warehouse-1" element={<WmToastProvider><Warehouse1View /></WmToastProvider>} />
-            <Route path="wm/handovers" element={<WmToastProvider><HandoversView /></WmToastProvider>} />
+            <Route path="wm/handovers" element={<Navigate to="/wm/warehouse-2" replace />} />
             <Route path="wm/warehouse-2" element={<WmToastProvider><Warehouse2View /></WmToastProvider>} />
             <Route path="wm/returns" element={<WmToastProvider><ReturnsView /></WmToastProvider>} />
             <Route path="wm/transactions" element={<WmToastProvider><TransactionsView /></WmToastProvider>} />

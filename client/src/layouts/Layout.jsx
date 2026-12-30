@@ -102,7 +102,12 @@ export default function Layout() {
     }
     loadStats();
     const interval = setInterval(loadStats, 30000);
-    return () => clearInterval(interval);
+    const onRefreshBadges = () => loadStats();
+    window.addEventListener('wm:refresh-badges', onRefreshBadges);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('wm:refresh-badges', onRefreshBadges);
+    };
   }, [isAdmin]);
 
   const toggleCollapse = () => {
@@ -173,7 +178,6 @@ export default function Layout() {
     { section: 'WAREHOUSE MANAGEMENT TOOLS' },
     { to: '/wm', label: 'Dashboard', icon: <LayoutDashboard size={18} strokeWidth={1.8} /> },
     { to: '/wm/warehouse-1', label: 'Warehouse 1 (Main)', icon: <Factory size={18} strokeWidth={1.8} /> },
-    { to: '/wm/handovers', label: 'Handovers', icon: <ArrowRightLeft size={18} strokeWidth={1.8} />, badge: wmBadges.inTransit },
     { to: '/wm/warehouse-2', label: 'Warehouse 2 (Prod.)', icon: <CheckSquare size={18} strokeWidth={1.8} /> },
     { to: '/wm/returns', label: 'Material Returns', icon: <Inbox size={18} strokeWidth={1.8} />, badge: wmBadges.pendingReturns },
     { to: '/wm/transactions', label: 'Transaction History', icon: <History size={18} strokeWidth={1.8} /> },

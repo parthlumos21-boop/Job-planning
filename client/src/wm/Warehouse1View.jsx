@@ -17,11 +17,13 @@ export default function Warehouse1View() {
   const [recvName, setRecvName] = useState('');
   const [hDate, setHDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [remarks, setRemarks] = useState('');
-  const [direct, setDirect] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try { setWs(await wmApi.getWorkspace()); } catch (e) { toast(e?.response?.data?.detail || 'Load failed.', 'error'); }
+    try {
+      setWs(await wmApi.getWorkspace());
+      window.dispatchEvent(new Event('wm:refresh-badges'));
+    } catch (e) { toast(e?.response?.data?.detail || 'Load failed.', 'error'); }
   }, [toast]);
 
   useEffect(() => { load(); }, [load]);
@@ -31,7 +33,6 @@ export default function Warehouse1View() {
   const canAct = role === 'Warehouse Admin' || role === 'Warehouse 1 User';
   const mats = (ws?.materials || []).filter((m) => {
     if (filter === 'AVAILABLE' && m.w1AvailableQty <= 0) return false;
-    if (filter === 'IN_TRANSIT' && m.w1PendingTransferQty <= 0) return false;
     if (search.trim() && !`${m.name} ${m.description}`.toLowerCase().includes(search.trim().toLowerCase())) return false;
     return true;
   });
@@ -43,7 +44,6 @@ export default function Warehouse1View() {
     setQtys(q);
     setRecvName(ws?.employees?.[0]?.name || '');
     setRemarks('');
-    setDirect(false);
     setHandoverModal(items);
   };
 
@@ -52,17 +52,13 @@ export default function Warehouse1View() {
     setBusy(true);
     try {
       const items = handoverModal.map((m) => ({ materialId: m.id, quantity: Number(qtys[m.id] || 0) })).filter((i) => i.quantity > 0);
-      if (items.length === 1 && !direct) {
-        await wmApi.createHandover({ materialId: items[0].materialId, quantity: items[0].quantity, receivedByName: recvName, handoverDate: hDate, remarks });
-      } else {
-        await wmApi.createHandoverBulk({ items, receivedByName: recvName, handoverDate: hDate, remarks, confirmImmediately: direct });
-      }
-      toast(direct ? 'Direct transfer completed to Warehouse 2.' : `Sent ${items.length} handover(s) to Warehouse 2.`);
+      await wmApi.createHandoverBulk({ items, receivedByName: recvName, handoverDate: hDate, remarks, confirmImmediately: true });
+      toast(`Transferred ${items.length} material(s) directly to Warehouse 2.`);
       setHandoverModal(null);
       setSelected([]);
       await load();
     } catch (err) {
-      toast(err?.response?.data?.detail || 'Handover failed.', 'error');
+      toast(err?.response?.data?.detail || 'Transfer failed.', 'error');
     } finally {
       setBusy(false);
     }
@@ -117,7 +113,7 @@ export default function Warehouse1View() {
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-1.5">
-          {[['ALL', 'All Items'], ['AVAILABLE', 'Available'], ['IN_TRANSIT', 'In Transit']].map(([k, l]) => (
+          {[['ALL', 'All Items'], ['AVAILABLE', 'Available']].map(([k, l]) => (
             <button key={k} type="button" onClick={() => setFilter(k)} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${filter === k ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'}`}>{l}</button>
           ))}
         </div>
@@ -225,11 +221,13 @@ export default function Warehouse1View() {
               <select value={recvName} onChange={(e) => setRecvName(e.target.value)} className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white">{(ws?.employees || []).map((e) => <option key={e.id} value={e.name}>{e.name} ({e.role})</option>)}</select>
               <input type="date" value={hDate} onChange={(e) => setHDate(e.target.value)} className="w-full px-2.5 py-1.5 rounded border border-slate-300" />
               <textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Remarks..." className="w-full px-2.5 py-1.5 rounded border border-slate-300" />
-              <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" checked={direct} onChange={(e) => setDirect(e.target.checked)} /> Confirm Receipt Immediately (Direct Transfer to W2)</label>
+              <div className="rounded bg-blue-50 border border-blue-200 px-3 py-2 text-[11px] text-blue-900 font-medium">
+                Direct Transfer: Stock will be deducted from Warehouse 1 and added directly into Warehouse 2.
+              </div>
             </div>
             <div className="flex justify-end gap-2 px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs">
               <button type="button" onClick={() => setHandoverModal(null)} className="px-3 py-1.5 rounded border border-slate-300 bg-white cursor-pointer">Cancel</button>
-              <button type="submit" disabled={busy} className="px-4 py-1.5 rounded bg-blue-700 text-white font-bold cursor-pointer disabled:opacity-50">{busy ? 'Sending...' : 'Send Handover'}</button>
+              <button type="submit" disabled={busy} className="px-4 py-1.5 rounded bg-blue-700 text-white font-bold cursor-pointer disabled:opacity-50">{busy ? 'Transferring...' : 'Transfer to Warehouse 2'}</button>
             </div>
           </form>
         </div>

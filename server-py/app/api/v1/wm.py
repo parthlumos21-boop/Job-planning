@@ -24,6 +24,7 @@ from app.models.warehouse import (
     StockAlert,
     Warehouse,
     WarehouseInventory,
+    WarehouseLocation,
     WarehouseTransfer,
 )
 from app.schemas import UserPayload
@@ -162,7 +163,7 @@ class HandoverBulkIn(BaseModel):
     receivedByName: str = ""
     handoverDate: str = ""
     remarks: str = ""
-    confirmImmediately: bool = False
+    confirmImmediately: bool = True
 
 
 class ReservationSingleIn(BaseModel):
@@ -222,6 +223,35 @@ class JobCreateIn(BaseModel):
     targetDate: str = ""
 
 
+class WarehouseLocationIn(BaseModel):
+    warehouseKey: str = Field(..., pattern="^(W1|W2)$")
+    label: str = ""
+    addressNote: str = ""
+    latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    longitude: Optional[float] = Field(default=None, ge=-180, le=180)
+    placeId: Optional[str] = None
+    clear: bool = False
+
+
+class JobLocationIn(BaseModel):
+    jobId: int
+    siteLabel: str = ""
+    latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    longitude: Optional[float] = Field(default=None, ge=-180, le=180)
+    sitePlaceId: Optional[str] = None
+    clear: bool = False
+
+
+class WarehouseCreateIn(BaseModel):
+    name: str = Field(..., min_length=2, max_length=200)
+    code: str = ""
+    type: str = "Auxiliary"
+    address: str = ""
+    city: str = ""
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
+
+
 # ---------------------------------------------------------------------------
 # 1. Hydrated Workspace Snapshot
 # ---------------------------------------------------------------------------
@@ -232,29 +262,78 @@ async def get_workspace(
     user: UserPayload = Depends(get_current_user),
 ):
     w1, w2 = await _get_wh_pair(db)
-    mats = (await db.execute(select(Material).where(Material.is_active.is_(True)).order_by(Material.name.asc()))).scalars().all()
+    all_mats = (await db.execute(select(Material).order_by(Material.name.asc()))).scalars().all()
+    mats = [m for m in all_mats if m.is_active]
     i1_map = {i.material_id: i for i in (await db.execute(select(WarehouseInventory).where(WarehouseInventory.warehouse_id == w1.id))).scalars().all()}
     i2_map = {i.material_id: i for i in (await db.execute(select(WarehouseInventory).where(WarehouseInventory.warehouse_id == w2.id))).scalars().all()}
 
-    transfers = (await db.execute(select(WarehouseTransfer).order_by(desc(WarehouseTransfer.created_at)).limit(400))).scalars().all()
+    transfers = (await db.execute(select(WarehouseTransfer).order_by(desc(WarehouseTransfer.created_at)).limit(1000))).scalars().all()
+    pending_rows = (
+        await db.execute(
+            select(
+                WarehouseTransfer.material_id,
+                func.coalesce(func.sum(WarehouseTransfer.requested_qty), 0),
+                func.count(WarehouseTransfer.id),
+            )
+            .where(
+                and_(
+                    WarehouseTransfer.from_warehouse_id == w1.id,
+                    WarehouseTransfer.status.in_(["REQUESTED", "IN_TRANSIT"]),
+                )
+            )
+            .group_by(WarehouseTransfer.material_id)
+        )
+    ).all()
+    transferred_rows = (
+        await db.execute(
+            select(
+                WarehouseTransfer.material_id,
+                func.coalesce(func.sum(func.coalesce(WarehouseTransfer.received_qty, WarehouseTransfer.dispatched_qty)), 0),
+            )
+            .where(
+                and_(
+                    WarehouseTransfer.from_warehouse_id == w1.id,
+                    WarehouseTransfer.status == "RECEIVED",
+                )
+            )
+            .group_by(WarehouseTransfer.material_id)
+        )
+    ).all()
     allocs = (await db.execute(select(MaterialAllocation).where(MaterialAllocation.warehouse_id == w2.id).order_by(desc(MaterialAllocation.created_at)).limit(400))).scalars().all()
     returns = (await db.execute(select(MaterialReturn).order_by(desc(MaterialReturn.created_at)).limit(400))).scalars().all()
     uses = (await db.execute(select(ProductionConsumption).order_by(desc(ProductionConsumption.created_at)))).scalars().all()
     txs = (await db.execute(select(MaterialTransaction).order_by(desc(MaterialTransaction.created_at)).limit(400))).scalars().all()
     jobs = (await db.execute(select(Job).order_by(desc(Job.id)).limit(200))).scalars().all()
     users = (await db.execute(select(User).order_by(User.name.asc()))).scalars().all()
+    wh_locs = (await db.execute(select(WarehouseLocation))).scalars().all()
+    wh_loc_map = {loc.warehouse_key: loc for loc in wh_locs}
+    extra_wh_rows = (
+        await db.execute(
+            select(Warehouse)
+            .where(
+                and_(
+                    Warehouse.is_active.is_(True),
+                    Warehouse.id.notin_([w1.id, w2.id]),
+                    Warehouse.latitude.is_not(None),
+                    Warehouse.longitude.is_not(None),
+                )
+            )
+            .order_by(Warehouse.id.asc())
+        )
+    ).scalars().all()
 
-    mat_map = {m.id: m for m in mats}
+    mat_map = {m.id: m for m in all_mats}
     job_map = {j.id: j for j in jobs}
     wh_map = {w1.id: w1.name, w2.id: w2.name}
 
-    pending_out_by_mat: dict[int, Decimal] = {}
-    transferred_by_mat: dict[int, Decimal] = {}
-    for t in transfers:
-        if t.from_warehouse_id == w1.id and t.status in ("REQUESTED", "IN_TRANSIT"):
-            pending_out_by_mat[t.material_id] = pending_out_by_mat.get(t.material_id, Decimal("0")) + Decimal(str(t.requested_qty or 0))
-        if t.from_warehouse_id == w1.id and t.status == "RECEIVED":
-            transferred_by_mat[t.material_id] = transferred_by_mat.get(t.material_id, Decimal("0")) + Decimal(str(t.received_qty or t.dispatched_qty or 0))
+    pending_out_by_mat: dict[int, Decimal] = {
+        int(mid): Decimal(str(q or 0)) for mid, q, _ in pending_rows
+    }
+    transferred_by_mat: dict[int, Decimal] = {
+        int(mid): Decimal(str(q or 0)) for mid, q in transferred_rows
+    }
+    in_transit_count = sum(int(cnt or 0) for _, _, cnt in pending_rows)
+    in_transit_qty = float(sum(pending_out_by_mat.values(), Decimal("0")))
 
     used_by_mat: dict[int, Decimal] = {}
     used_by_job_mat: dict[tuple[str, int], Decimal] = {}
@@ -336,6 +415,7 @@ async def get_workspace(
     handovers_out = [
         {
             "id": t.id,
+            "transferRef": t.transfer_ref or "",
             "materialId": t.material_id,
             "materialName": mat_map[t.material_id].name if t.material_id in mat_map else "Material",
             "unit": mat_map[t.material_id].unit if t.material_id in mat_map else "PCS",
@@ -446,17 +526,78 @@ async def get_workspace(
             "fromWarehouse": wh_map.get(tx.from_warehouse_id, "External Supplier"),
             "toWarehouse": wh_map.get(tx.to_warehouse_id, "Production"),
             "quantity": _f(tx.quantity),
-            "sentByName": tx.performed_by_name or "—",
-            "receivedByName": "—" if tt in ("Material Used", "Material Reserved") else (tx.performed_by_name or "—"),
+            "sentByName": "—" if tt == "Material Received" else (tx.performed_by_name or "—"),
+            "receivedByName": "—" if tt in ("Material Used", "Material Reserved", "Warehouse Transfer") else (tx.performed_by_name or "—"),
             "jobNumber": tx.job_number or "—",
             "status": st,
             "remarks": tx.notes or "",
         })
 
-    in_transit_rows = [h for h in handovers_out if h["status"] == "In Transit"]
-    in_transit_count = len(in_transit_rows)
-    in_transit_qty = sum(float(h["quantity"] or 0) for h in in_transit_rows)
     pending_returns_count = sum(1 for r in returns_out if r["status"] == "Return Pending")
+
+    def _ser_wh_loc(key: str, wh: Warehouse):
+        loc = wh_loc_map.get(key)
+        if loc and loc.latitude is not None and loc.longitude is not None:
+            return {
+                "warehouseKey": loc.warehouse_key,
+                "label": loc.label or wh.name,
+                "addressNote": loc.address_note or "",
+                "latitude": float(loc.latitude),
+                "longitude": float(loc.longitude),
+                "placeId": loc.place_id or "",
+                "updatedAt": loc.updated_at.isoformat() if loc.updated_at else None,
+            }
+        if wh and wh.latitude is not None and wh.longitude is not None:
+            return {
+                "warehouseKey": key,
+                "label": wh.name,
+                "addressNote": ", ".join(p for p in [wh.address, wh.city, wh.state] if p) or "",
+                "latitude": float(wh.latitude),
+                "longitude": float(wh.longitude),
+                "placeId": "",
+                "updatedAt": wh.updated_at.isoformat() if wh.updated_at else None,
+            }
+        return None
+
+    job_res_agg: dict[int, dict[str, Any]] = {}
+    for r in reservations_out:
+        jid = r.get("jobId")
+        if not jid:
+            continue
+        entry = job_res_agg.setdefault(jid, {"reserved": 0.0, "used": 0.0, "unused": 0.0, "materials": []})
+        entry["reserved"] += float(r.get("reservedQty") or 0)
+        entry["used"] += float(r.get("usedQty") or 0)
+        entry["unused"] += float(r.get("unusedQty") or 0)
+        entry["materials"].append({
+            "materialId": r.get("materialId"),
+            "materialName": r.get("materialName"),
+            "unit": r.get("unit"),
+            "reservedQty": r.get("reservedQty"),
+            "usedQty": r.get("usedQty"),
+            "unusedQty": r.get("unusedQty"),
+        })
+
+    job_sites_out = []
+    for j in jobs:
+        agg = job_res_agg.get(j.id)
+        has_coords = j.site_latitude is not None and j.site_longitude is not None
+        if not has_coords and not agg:
+            continue
+        job_sites_out.append({
+            "jobId": j.id,
+            "jobNumber": j.job_no,
+            "panelName": j.panel_name or j.project_name or "—",
+            "clientName": j.client_name or "—",
+            "status": j.current_workflow_status or "Planned",
+            "siteLabel": j.site_label or "",
+            "latitude": float(j.site_latitude) if has_coords else None,
+            "longitude": float(j.site_longitude) if has_coords else None,
+            "placeId": j.site_place_id or "",
+            "reservedQty": agg["reserved"] if agg else 0.0,
+            "usedQty": agg["used"] if agg else 0.0,
+            "unusedQty": agg["unused"] if agg else 0.0,
+            "materials": agg["materials"] if agg else [],
+        })
 
     return {
         "me": {
@@ -465,6 +606,23 @@ async def get_workspace(
             "warehouseRole": _role_from_payload(user),
         },
         "warehouses": {"wh1Name": w1.name, "wh2Name": w2.name},
+        "locations": {
+            "warehouses": {"w1": _ser_wh_loc("W1", w1), "w2": _ser_wh_loc("W2", w2)},
+            "extraWarehouses": [
+                {
+                    "id": ew.id,
+                    "code": ew.code,
+                    "label": ew.name,
+                    "addressNote": ew.address or "",
+                    "city": ew.city or "",
+                    "warehouseRole": ew.warehouse_role or "AUXILIARY",
+                    "latitude": float(ew.latitude),
+                    "longitude": float(ew.longitude),
+                }
+                for ew in extra_wh_rows
+            ],
+            "jobSites": job_sites_out,
+        },
         "badges": {
             "inTransit": in_transit_count,
             "inTransitQty": in_transit_qty,
@@ -587,6 +745,21 @@ async def delete_w1_materials(
     ids = list({int(x) for x in payload.ids})
     if not ids:
         raise HTTPException(status_code=400, detail="No material IDs provided.")
+    in_transit = (
+        await db.execute(
+            select(func.count(WarehouseTransfer.id)).where(
+                and_(
+                    WarehouseTransfer.material_id.in_(ids),
+                    WarehouseTransfer.status.in_(["REQUESTED", "IN_TRANSIT"]),
+                )
+            )
+        )
+    ).scalar() or 0
+    if in_transit > 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete materials with pending In Transit handovers. Confirm or resolve transfers first.",
+        )
     await db.execute(delete(MaterialReturn).where(MaterialReturn.material_id.in_(ids)))
     await db.execute(delete(PurchaseRequirement).where(PurchaseRequirement.material_id.in_(ids)))
     await db.execute(delete(MaterialAllocation).where(MaterialAllocation.material_id.in_(ids)))
@@ -612,6 +785,21 @@ async def delete_w2_materials(
     ids = list({int(x) for x in payload.ids})
     if not ids:
         raise HTTPException(status_code=400, detail="No material IDs provided.")
+    in_transit = (
+        await db.execute(
+            select(func.count(WarehouseTransfer.id)).where(
+                and_(
+                    WarehouseTransfer.material_id.in_(ids),
+                    WarehouseTransfer.status.in_(["REQUESTED", "IN_TRANSIT"]),
+                )
+            )
+        )
+    ).scalar() or 0
+    if in_transit > 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete materials with pending In Transit handovers. Confirm or resolve transfers first.",
+        )
     w1, w2 = await _get_wh_pair(db)
     fully_deleted = 0
 
@@ -704,7 +892,7 @@ async def _do_send_handover(db: AsyncSession, w1: Warehouse, w2: Warehouse, mat_
             transfer_ref=ref, direction="MAIN_TO_PROD", from_warehouse_id=w1.id, to_warehouse_id=w2.id,
             material_id=mat.id, requested_qty=qty, dispatched_qty=qty, received_qty=qty,
             status="RECEIVED", requested_by=actor, dispatched_by=actor, dispatched_at=now,
-            received_by=recv_name or actor, received_at=now, notes=remarks,
+            received_by=recv_name or actor, received_by_user_id=user.id, received_at=now, notes=remarks,
         )
         db.add(tr)
         db.add(MaterialTransaction(
@@ -715,6 +903,8 @@ async def _do_send_handover(db: AsyncSession, w1: Warehouse, w2: Warehouse, mat_
         ))
     else:
         # Two-step lock: keep w1CurrentQty unchanged until W2 confirms receipt
+        inv1.in_transit_quantity = Decimal(str(inv1.in_transit_quantity or 0)) + qty
+        inv1.last_movement_at = now
         tr = WarehouseTransfer(
             transfer_ref=ref, direction="MAIN_TO_PROD", from_warehouse_id=w1.id, to_warehouse_id=w2.id,
             material_id=mat.id, requested_qty=qty, dispatched_qty=qty, received_qty=Decimal("0"),
@@ -727,13 +917,14 @@ async def _do_send_handover(db: AsyncSession, w1: Warehouse, w2: Warehouse, mat_
             quantity=qty, reference_no=ref, notes=f"Handover sent to {recv_name or w2.name}. {remarks}".strip(),
             performed_by_user_id=user.id, performed_by_name=actor,
         ))
+        await db.flush()
 
 
 @router.post("/handovers")
 async def create_handover(payload: HandoverSingleIn, db: AsyncSession = Depends(get_db), user: UserPayload = Depends(get_current_user)):
     _require_role(user, {"Warehouse Admin", "Warehouse 1 User"})
     w1, w2 = await _get_wh_pair(db)
-    await _do_send_handover(db, w1, w2, payload.materialId, payload.quantity, payload.receivedByName, payload.remarks, user, False)
+    await _do_send_handover(db, w1, w2, payload.materialId, payload.quantity, payload.receivedByName, payload.remarks, user, True)
     await db.commit()
     return {"ok": True}
 
@@ -759,12 +950,14 @@ async def _do_confirm_handover(db: AsyncSession, tid: int, user: UserPayload):
     now = datetime.now(timezone.utc)
     receiver = user.name or user.username
     inv1.quantity = Decimal(str(inv1.quantity)) - qty
+    inv1.in_transit_quantity = max(Decimal("0"), Decimal(str(inv1.in_transit_quantity or 0)) - qty)
     inv1.last_movement_at = now
     inv2.quantity = Decimal(str(inv2.quantity)) + qty
     inv2.last_movement_at = now
     tr.received_qty = qty
     tr.status = "RECEIVED"
-    tr.received_by = tr.received_by or receiver
+    tr.received_by = receiver
+    tr.received_by_user_id = user.id
     tr.received_at = now
     db.add(MaterialTransaction(
         transaction_type="INWARD", material_id=tr.material_id, from_warehouse_id=tr.from_warehouse_id,
@@ -995,3 +1188,124 @@ async def create_job(payload: JobCreateIn, db: AsyncSession = Depends(get_db), u
     db.add(j)
     await db.commit()
     return {"ok": True, "id": j.id}
+
+
+# ---------------------------------------------------------------------------
+# 8. Warehouse & Job Site Locations (Admin Only)
+# ---------------------------------------------------------------------------
+
+@router.post("/locations/warehouse")
+async def save_warehouse_location(
+    payload: WarehouseLocationIn,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    _require_role(user, {"Warehouse Admin"})
+    loc = (
+        await db.execute(
+            select(WarehouseLocation).where(WarehouseLocation.warehouse_key == payload.warehouseKey)
+        )
+    ).scalars().first()
+    actor = user.name or user.username
+    if payload.clear:
+        if loc:
+            loc.latitude = None
+            loc.longitude = None
+            loc.place_id = None
+            loc.address_note = ""
+            loc.updated_by = actor
+        await db.commit()
+        return {"ok": True, "cleared": True}
+
+    if payload.latitude is None or payload.longitude is None:
+        raise HTTPException(status_code=400, detail="Latitude and longitude are required.")
+
+    if not loc:
+        loc = WarehouseLocation(warehouse_key=payload.warehouseKey)
+        db.add(loc)
+    loc.label = payload.label.strip() or ("Warehouse 1" if payload.warehouseKey == "W1" else "Warehouse 2")
+    loc.address_note = payload.addressNote.strip()
+    loc.latitude = float(payload.latitude)
+    loc.longitude = float(payload.longitude)
+    loc.place_id = (payload.placeId or "").strip() or None
+    loc.updated_by = actor
+
+    # Keep matching warehouses row in sync so seeded city/coords (e.g. Vadodara) do not drift
+    w1, w2 = await _get_wh_pair(db)
+    target_wh = w1 if payload.warehouseKey == "W1" else w2
+    if target_wh:
+        target_wh.latitude = float(payload.latitude)
+        target_wh.longitude = float(payload.longitude)
+        if loc.address_note:
+            target_wh.address = loc.address_note
+            if "ahmedabad" in loc.address_note.lower():
+                target_wh.city = "Ahmedabad"
+            elif "vadodara" in loc.address_note.lower():
+                target_wh.city = "Vadodara"
+
+    await db.commit()
+    return {"ok": True, "warehouseKey": loc.warehouse_key}
+
+
+@router.post("/locations/job")
+async def save_job_location(
+    payload: JobLocationIn,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    _require_role(user, {"Warehouse Admin"})
+    j = (await db.execute(select(Job).where(Job.id == payload.jobId))).scalars().first()
+    if not j:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    if payload.clear:
+        j.site_label = None
+        j.site_latitude = None
+        j.site_longitude = None
+        j.site_place_id = None
+        await db.commit()
+        return {"ok": True, "cleared": True}
+
+    if payload.latitude is None or payload.longitude is None:
+        raise HTTPException(status_code=400, detail="Latitude and longitude are required.")
+
+    j.site_label = payload.siteLabel.strip() or j.client_name or j.job_no
+    j.site_latitude = float(payload.latitude)
+    j.site_longitude = float(payload.longitude)
+    j.site_place_id = (payload.sitePlaceId or "").strip() or None
+    await db.commit()
+    return {"ok": True, "jobId": j.id}
+
+
+@router.post("/warehouses")
+async def create_warehouse(
+    payload: WarehouseCreateIn,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    _require_role(user, {"Warehouse Admin"})
+    name = payload.name.strip()
+    code = payload.code.strip().upper() if payload.code.strip() else f"WH-AUX-{uuid.uuid4().hex[:4].upper()}"
+    dup = (await db.execute(select(Warehouse).where(func.upper(Warehouse.code) == code))).scalars().first()
+    if dup:
+        raise HTTPException(status_code=409, detail=f"Warehouse code '{code}' already exists.")
+    addr = payload.address.strip()
+    city = payload.city.strip()
+    if not city and "ahmedabad" in addr.lower():
+        city = "Ahmedabad"
+    wh = Warehouse(
+        code=code,
+        name=name,
+        type=payload.type.strip() or "Auxiliary",
+        address=addr,
+        city=city,
+        latitude=float(payload.latitude),
+        longitude=float(payload.longitude),
+        warehouse_role="AUXILIARY",
+        is_default_main=False,
+        is_default_production=False,
+        is_active=True,
+    )
+    db.add(wh)
+    await db.commit()
+    await db.refresh(wh)
+    return {"ok": True, "id": wh.id, "code": wh.code, "name": wh.name}

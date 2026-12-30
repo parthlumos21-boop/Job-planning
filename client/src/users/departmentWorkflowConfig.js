@@ -65,14 +65,36 @@ export const CORE_DEPT_WORKFLOW = [
   },
 ];
 
+export const USER_PERMISSION_ITEMS = [
+  { key: 'view_dashboard_tasks', label: 'View Dashboard & Own Tasks', defaults: { user: true, executive: true, admin: true } },
+  { key: 'update_workflow_status', label: 'Update Procurement / Production / QC / Dispatch Status', defaults: { user: true, executive: true, admin: true } },
+  { key: 'material_master_stock_view', label: 'Material Master & Stock View', defaults: { user: true, executive: true, admin: true } },
+  { key: 'approve_imports_transfers', label: 'Approve Excel Imports & Bulk Transfers', defaults: { user: false, executive: true, admin: true } },
+  { key: 'release_reservations_delete', label: 'Release Reservations & Bulk Delete', defaults: { user: false, executive: false, admin: true } },
+  { key: 'edit_map_locations', label: 'Edit Warehouse & Job Site Map Locations', defaults: { user: false, executive: false, admin: true } },
+  { key: 'stock_ledger_reports_exports', label: 'Stock Ledger, Reports & Excel Exports', defaults: { user: false, executive: true, admin: true } },
+];
+
+export function resolvePermissionsForUser(role = 'user', accessProfile = {}) {
+  const r = String(role || 'user').trim().toLowerCase();
+  const roleKey = r === 'admin' || r === 'superadmin' ? 'admin' : r === 'executive' ? 'executive' : 'user';
+  const overrides = (accessProfile && typeof accessProfile.permissions === 'object' && accessProfile.permissions) || {};
+  const result = {};
+  for (const item of USER_PERMISSION_ITEMS) {
+    result[item.key] = typeof overrides[item.key] === 'boolean' ? overrides[item.key] : Boolean(item.defaults[roleKey]);
+  }
+  return result;
+}
+
 export const ROLE_PERMISSION_MATRIX = [
   { capability: 'View Dashboard & Own Tasks', user: true, admin: true, executive: true },
   { capability: 'Update Procurement / Production / QC / Dispatch Status', user: true, admin: true, executive: true },
   { capability: 'Material Master & Stock View', user: true, admin: true, executive: true },
   { capability: 'Approve Excel Imports & Bulk Transfers', user: false, admin: true, executive: true },
   { capability: 'Release Reservations & Bulk Delete', user: false, admin: true, executive: false },
+  { capability: 'Edit Warehouse & Job Site Map Locations', user: false, admin: true, executive: false },
   { capability: 'Stock Ledger, Reports & Excel Exports', user: false, admin: true, executive: true },
-  { capability: 'Manage Users & Departments', user: false, admin: true, executive: false },
+  { capability: 'Manage Users & Per-User Access (Keval Sir)', user: false, admin: true, executive: false },
 ];
 
 export const ROLE_PLAIN_SCREENS = {

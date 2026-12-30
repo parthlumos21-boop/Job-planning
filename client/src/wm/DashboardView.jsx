@@ -4,16 +4,25 @@ import { Upload, RefreshCw, CheckCircle2, ArrowRight } from 'lucide-react';
 import { wmApi } from '../services/wmApi';
 import { useWmToast } from './WmToast';
 import { ExcelImportModal } from './WmModals';
+import { WmMapProvider } from './WmMapProvider';
+import WmTrackingMapCard from './WmTrackingMapCard';
+import WmExpandMapModal from './WmExpandMapModal';
+import WmEditLocationsModal from './WmEditLocationsModal';
 
 export default function DashboardView() {
   const toast = useWmToast();
   const [ws, setWs] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [mapLayer, setMapLayer] = useState('all');
+  const [selectedPin, setSelectedPin] = useState(null);
+  const [expandMapOpen, setExpandMapOpen] = useState(false);
+  const [editLocOpen, setEditLocOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
       setWs(await wmApi.getWorkspace());
+      window.dispatchEvent(new Event('wm:refresh-badges'));
     } catch (e) {
       toast(e?.response?.data?.detail || 'Failed to load workspace.', 'error');
     }
@@ -21,28 +30,24 @@ export default function DashboardView() {
 
   useEffect(() => {
     load();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        load();
+      }
+    }, 30000);
+    const onFocus = () => load();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [load]);
 
   const role = ws?.me?.warehouseRole || 'Management';
   const k = ws?.kpis || {};
-  const canImport = role === 'Warehouse Admin' || role === 'Warehouse 2 User';
-  const canConfirmH = role === 'Warehouse Admin' || role === 'Warehouse 2 User';
+  const canImport = role === 'Warehouse Admin';
   const canConfirmR = role === 'Warehouse Admin' || role === 'Warehouse 1 User';
-  const pendingH = (ws?.handovers || []).filter((h) => h.status === 'In Transit');
   const pendingR = (ws?.returns || []).filter((r) => r.status === 'Return Pending');
-
-  const confirmH = async (id) => {
-    setBusy(true);
-    try {
-      await wmApi.confirmHandover(id);
-      toast('Handover receipt confirmed into Warehouse 2.');
-      await load();
-    } catch (e) {
-      toast(e?.response?.data?.detail || 'Failed to confirm.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const confirmR = async (id) => {
     setBusy(true);
@@ -83,61 +88,65 @@ export default function DashboardView() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2">
         {cards.map(([label, val]) => (
-          <div key={label} className="bg-white rounded-lg border border-slate-200 p-4">
-            <div className="text-[11px] font-semibold text-slate-500">{label}</div>
-            <div className="text-2xl font-bold text-slate-900 tabular-nums mt-1">{val}</div>
+          <div key={label} className="bg-white rounded-lg border border-slate-200 px-3 py-2.5">
+            <div className="text-[10px] font-semibold text-slate-500 leading-tight truncate" title={label}>{label}</div>
+            <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">{val}</div>
           </div>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">
-              Pending Incoming Handovers ({pendingH.length}{ws?.badges?.inTransitQty > 0 ? ` · ${ws.badges.inTransitQty} qty` : ''})
-            </h2>
-            <Link to="/wm/handovers" className="text-xs font-semibold text-blue-700 hover:underline">View All</Link>
-          </div>
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200">
-              <tr><th className="py-2 px-3">Material</th><th className="py-2 px-2 text-right">Qty</th><th className="py-2 px-2">Sent By</th><th className="py-2 px-3 text-right">Action</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {pendingH.length === 0 ? <tr><td colSpan={4} className="py-6 text-center text-slate-400">No incoming handovers.</td></tr> : pendingH.slice(0, 6).map((h) => (
-                <tr key={h.id}>
-                  <td className="py-2 px-3 font-semibold">{h.materialName}</td>
-                  <td className="py-2 px-2 text-right tabular-nums font-bold">{h.quantity} {h.unit}</td>
-                  <td className="py-2 px-2 text-slate-600">{h.sentByName}</td>
-                  <td className="py-2 px-3 text-right">{canConfirmH && <button type="button" disabled={busy} onClick={() => confirmH(h.id)} className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline cursor-pointer"><CheckCircle2 size={13} /> Confirm</button>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <WmMapProvider>
+        <WmTrackingMapCard
+          ws={ws}
+          isAdmin={role === 'Warehouse Admin'}
+          onOpenExpand={() => setExpandMapOpen(true)}
+          onOpenEdit={() => setEditLocOpen(true)}
+          layer={mapLayer}
+          onChangeLayer={setMapLayer}
+          selectedPin={selectedPin}
+          onSelectPin={setSelectedPin}
+        />
+        <WmExpandMapModal
+          open={expandMapOpen}
+          onClose={() => setExpandMapOpen(false)}
+          ws={ws}
+          layer={mapLayer}
+          onChangeLayer={setMapLayer}
+          selectedPin={selectedPin}
+          onSelectPin={setSelectedPin}
+        />
+        {role === 'Warehouse Admin' && (
+          <WmEditLocationsModal
+            open={editLocOpen}
+            onClose={() => setEditLocOpen(false)}
+            ws={ws}
+            onSaved={load}
+          />
+        )}
+      </WmMapProvider>
 
-        <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">Pending Material Returns ({pendingR.length})</h2>
-            <Link to="/wm/returns" className="text-xs font-semibold text-blue-700 hover:underline">View All</Link>
-          </div>
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200">
-              <tr><th className="py-2 px-3">Material</th><th className="py-2 px-2">Job No</th><th className="py-2 px-2 text-right">Qty</th><th className="py-2 px-3 text-right">Action</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {pendingR.length === 0 ? <tr><td colSpan={4} className="py-6 text-center text-slate-400">No pending returns.</td></tr> : pendingR.slice(0, 6).map((r) => (
-                <tr key={r.id}>
-                  <td className="py-2 px-3 font-semibold">{r.materialName}</td>
-                  <td className="py-2 px-2 text-slate-600">{r.jobNumber}</td>
-                  <td className="py-2 px-2 text-right tabular-nums font-bold">{r.returnQty} {r.unit}</td>
-                  <td className="py-2 px-3 text-right">{canConfirmR && <button type="button" disabled={busy} onClick={() => confirmR(r.id)} className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline cursor-pointer"><CheckCircle2 size={13} /> Confirm</button>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+          <h2 className="text-sm font-bold text-slate-900">Pending Material Returns ({pendingR.length})</h2>
+          <Link to="/wm/returns" className="text-xs font-semibold text-blue-700 hover:underline">View All</Link>
         </div>
+        <table className="w-full text-left text-xs">
+          <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200">
+            <tr><th className="py-2 px-3">Material</th><th className="py-2 px-2">Job No</th><th className="py-2 px-2 text-right">Qty</th><th className="py-2 px-3 text-right">Action</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {pendingR.length === 0 ? <tr><td colSpan={4} className="py-6 text-center text-slate-400">No pending returns.</td></tr> : pendingR.slice(0, 6).map((r) => (
+              <tr key={r.id}>
+                <td className="py-2 px-3 font-semibold">{r.materialName}</td>
+                <td className="py-2 px-2 text-slate-600">{r.jobNumber}</td>
+                <td className="py-2 px-2 text-right tabular-nums font-bold">{r.returnQty} {r.unit}</td>
+                <td className="py-2 px-3 text-right">{canConfirmR && <button type="button" disabled={busy} onClick={() => confirmR(r.id)} className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline cursor-pointer"><CheckCircle2 size={13} /> Confirm</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
       <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">

@@ -18,4 +18,7 @@ export const wmApi = {
   confirmReturn: (id) => api.post(`/wm/returns/${id}/confirm`).then((r) => r.data),
   confirmReturnsBulk: (ids) => api.post('/wm/returns/bulk-confirm', { ids }).then((r) => r.data),
   createJob: (data) => api.post('/wm/jobs', data).then((r) => r.data),
+  saveWarehouseLocation: (data) => api.post('/wm/locations/warehouse', data).then((r) => r.data),
+  saveJobLocation: (data) => api.post('/wm/locations/job', data).then((r) => r.data),
+  createWarehouse: (data) => api.post('/wm/warehouses', data).then((r) => r.data),
 };

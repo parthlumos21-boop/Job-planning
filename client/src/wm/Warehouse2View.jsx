@@ -17,26 +17,19 @@ export default function Warehouse2View() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try { setWs(await wmApi.getWorkspace()); } catch (e) { toast(e?.response?.data?.detail || 'Load failed.', 'error'); }
+    try {
+      setWs(await wmApi.getWorkspace());
+      window.dispatchEvent(new Event('wm:refresh-badges'));
+    } catch (e) { toast(e?.response?.data?.detail || 'Load failed.', 'error'); }
   }, [toast]);
 
   useEffect(() => { load(); }, [load]);
 
   const role = ws?.me?.warehouseRole || 'Management';
   const canAct = role === 'Warehouse Admin' || role === 'Warehouse 2 User';
-  const incoming = (ws?.handovers || []).filter((h) => h.status === 'In Transit');
+  const receivedTransfers = (ws?.handovers || []).filter((h) => h.status === 'Received');
   const stock = (ws?.materials || []).filter((m) => m.w2ReceivedQty > 0 || m.w2ReservedQty > 0 || m.w2UsedQty > 0);
   const reservations = (ws?.reservations || []).filter((r) => !jobFilter || r.jobNumber === jobFilter);
-
-  const confirmIncoming = async (ids) => {
-    setBusy(true);
-    try {
-      await wmApi.confirmHandoversBulk(ids);
-      toast(`Confirmed ${ids.length} handover(s) into Warehouse 2.`);
-      await load();
-    } catch (e) { toast(e?.response?.data?.detail || 'Confirm failed.', 'error'); }
-    finally { setBusy(false); }
-  };
 
   const openModal = (kind, items) => {
     const q = {};
@@ -96,30 +89,33 @@ export default function Warehouse2View() {
           <p className="text-xs text-slate-500">Available = Received − Reserved − Used • Unused = Reserved − Used − Returned</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {canAct && <button type="button" onClick={() => setImportOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-700 text-white text-xs font-bold cursor-pointer"><Upload size={13} /> Import to W2</button>}
           <button type="button" onClick={load} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold cursor-pointer"><RefreshCw size={13} /> Refresh</button>
         </div>
       </div>
 
-      {incoming.length > 0 && (
-        <div className="bg-white rounded-lg border border-blue-200 overflow-hidden">
-          <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-200 flex items-center justify-between">
-            <span className="text-xs font-bold text-blue-900">Incoming Handovers ({incoming.length})</span>
-            {canAct && <button type="button" disabled={busy} onClick={() => confirmIncoming(incoming.map((h) => h.id))} className="px-3 py-1 rounded bg-emerald-700 text-white text-xs font-bold cursor-pointer">Confirm All Handovers</button>}
+      {receivedTransfers.length > 0 && (
+        <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+          <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-900">Recent Transfers Received from Warehouse 1 ({receivedTransfers.length})</span>
           </div>
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200"><tr><th className="py-2 px-3">Material</th><th className="py-2 px-2 text-right">Qty</th><th className="py-2 px-2">Sent By</th><th className="py-2 px-3 text-right">Action</th></tr></thead>
-            <tbody className="divide-y divide-slate-100">
-              {incoming.map((h) => (
-                <tr key={h.id}>
-                  <td className="py-2 px-3 font-semibold">{h.materialName}</td>
-                  <td className="py-2 px-2 text-right tabular-nums font-bold">{h.quantity} {h.unit}</td>
-                  <td className="py-2 px-2 text-slate-600">{h.sentByName}</td>
-                  <td className="py-2 px-3 text-right">{canAct && <button type="button" disabled={busy} onClick={() => confirmIncoming([h.id])} className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline cursor-pointer"><CheckCircle2 size={13} /> Confirm Receipt</button>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto max-h-44 overflow-y-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200 sticky top-0">
+                <tr><th className="py-2 px-3">Date</th><th className="py-2 px-2">Material</th><th className="py-2 px-2 text-right">Qty</th><th className="py-2 px-2">Sent By</th><th className="py-2 px-3">Received By</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {receivedTransfers.slice(0, 15).map((h) => (
+                  <tr key={h.id}>
+                    <td className="py-1.5 px-3 tabular-nums text-slate-500">{h.receivedDate || h.handoverDate}</td>
+                    <td className="py-1.5 px-2 font-semibold">{h.materialName}</td>
+                    <td className="py-1.5 px-2 text-right tabular-nums font-bold">{h.quantity} {h.unit}</td>
+                    <td className="py-1.5 px-2 text-slate-600">{h.sentByName}</td>
+                    <td className="py-1.5 px-3 text-slate-600">{h.receivedByName}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

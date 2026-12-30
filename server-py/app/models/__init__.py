@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Date, Text, Numeric, func, ForeignKey
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Date, Text, Numeric, Float, func, ForeignKey
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from app.db.base import Base
 
@@ -12,6 +12,7 @@ class Account(Base):
     password = Column(String(255), default="password123")
     role = Column(String(50), default="user")
     departments = Column(ARRAY(String), default=[])
+    access_profile = Column(JSONB, default=dict)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -32,6 +33,7 @@ class User(Base):
     email = Column(String(255), nullable=True)
     password = Column(String(255), default="password123")
     departments = Column(ARRAY(String), default=[])
+    access_profile = Column(JSONB, default=dict)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -129,6 +131,10 @@ class Job(Base):
     current_workflow_status = Column(String(50), default="In Progress", index=True)
     client_status = Column(String(50), default="", index=True)
     expected_date = Column(Date, nullable=True)
+    site_label = Column(String(255), nullable=True)
+    site_latitude = Column(Float, nullable=True)
+    site_longitude = Column(Float, nullable=True)
+    site_place_id = Column(String(255), nullable=True)
 
     # JSONB columns
     fields = Column(JSONB, default=dict)
@@ -613,6 +619,7 @@ from app.models.warehouse import (  # noqa: E402, F401
     JobReconciliation,
     PurchaseRequirement,
     MaterialActivityLog,
+    WarehouseLocation,
 )
 
 

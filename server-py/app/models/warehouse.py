@@ -246,6 +246,7 @@ class WarehouseTransfer(Base):
     dispatched_by = Column(String(200), default="")
     dispatched_at = Column(DateTime(timezone=True), nullable=True)
     received_by = Column(String(200), default="")
+    received_by_user_id = Column(Integer, nullable=True)
     received_at = Column(DateTime(timezone=True), nullable=True)
     storage_location = Column(String(150), default="")
     notes = Column(Text, default="")
@@ -360,3 +361,17 @@ class MaterialActivityLog(Base):
     actor_name = Column(String(200), default="")
     metadata_json = Column(JSONB, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class WarehouseLocation(Base):
+    __tablename__ = "warehouse_locations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    warehouse_key = Column(String(10), unique=True, nullable=False, index=True)  # 'W1' | 'W2'
+    label = Column(String(200), nullable=False, default="")
+    address_note = Column(Text, default="")
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
+    place_id = Column(String(255), nullable=True)
+    updated_by = Column(String(200), default="")
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

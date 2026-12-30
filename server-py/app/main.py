@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import engine, get_db
 from app.db.base import Base
+from app.db.ensure_schema import ensure_schema
 import app.models  # noqa: F401 - register all ORM models before create_all
 from app.api.v1.auth import router as auth_router
 from app.api.v1.departments import router as departments_router
@@ -33,9 +34,7 @@ async def lifespan(_app: FastAPI):
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-            await conn.execute(
-                text("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS client_status VARCHAR(50) DEFAULT ''")
-            )
+            await ensure_schema(conn)
     except Exception as exc:
         print(
             "[STARTUP ERROR] Could not connect to PostgreSQL database. "

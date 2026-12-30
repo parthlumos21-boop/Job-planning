@@ -16,8 +16,10 @@ async def login(req: LoginRequest, db: AsyncSession = Depends(get_db)):
     clean_username = username.replace(" ", "")
     password = req.password.strip()
 
-    # 1. Match direct Account username (exact match first, then stripped variant)
-    stmt = select(Account).where(func.lower(Account.username) == username)
+    # 1. Match direct Account username or email (exact match first, then stripped variant)
+    stmt = select(Account).where(
+        (func.lower(Account.username) == username) | (func.lower(Account.email) == username)
+    )
     result = await db.execute(stmt)
     account: Any = result.scalars().first()
 
