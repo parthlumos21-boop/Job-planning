@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { X, Calculator, CheckCircle2, AlertTriangle, ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
 import { wmApi } from '../services/wmApi';
 import WmStatusBadge from './WmStatusBadge';

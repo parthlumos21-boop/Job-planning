@@ -22,9 +22,6 @@ from app.api.v1.admin_dashboard import router as admin_dashboard_router
 from app.api.v1.marketing_tasks import router as marketing_tasks_router
 from app.api.v1.planning import router as planning_router
 from app.api.v1.job_numbers import router as job_numbers_router
-from app.api.v1.warehouse import router as warehouse_router
-from app.api.v1.warehouse_workflow import router as warehouse_workflow_router
-from app.api.v1.material_management import router as material_management_router
 from app.api.v1.wm import router as wm_router
 from fastapi.staticfiles import StaticFiles
 import os
@@ -82,9 +79,6 @@ app.include_router(admin_dashboard_router, prefix="/api")
 app.include_router(marketing_tasks_router, prefix="/api")
 app.include_router(planning_router, prefix="/api")
 app.include_router(job_numbers_router, prefix="/api")
-app.include_router(warehouse_router, prefix="/api")
-app.include_router(warehouse_workflow_router, prefix="/api")
-app.include_router(material_management_router, prefix="/api")
 app.include_router(wm_router, prefix="/api")
 
 @app.get("/api/health")

@@ -1,4 +1,4 @@
-const STYLES = {
+﻿const STYLES = {
   Available: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   Received: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   Returned: 'bg-emerald-50 text-emerald-700 border-emerald-200',

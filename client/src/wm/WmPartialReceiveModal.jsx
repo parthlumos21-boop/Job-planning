@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { X, PackageCheck } from 'lucide-react';
 
 export default function WmPartialReceiveModal({ open, handover, busy = false, onClose, onSubmit }) {

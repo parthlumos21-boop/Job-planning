@@ -85,16 +85,18 @@ export default function Layout() {
         if (incomingRes.status === 'fulfilled' && incomingRes.value?.data?.count !== undefined) {
           setIncomingJobsCount(incomingRes.value.data.count);
         }
-        try {
-          const wmRes = await api.get('/wm/workspace');
-          if (wmRes.data?.badges) {
-            setWmBadges({
-              inTransit: wmRes.data.badges.inTransit || 0,
-              pendingReturns: wmRes.data.badges.pendingReturns || 0,
-            });
+        if (isAdmin) {
+          try {
+            const wmRes = await api.get('/wm/workspace');
+            if (wmRes.data?.badges) {
+              setWmBadges({
+                inTransit: wmRes.data.badges.inTransit || 0,
+                pendingReturns: wmRes.data.badges.pendingReturns || 0,
+              });
+            }
+          } catch {
+            // quiet
           }
-        } catch {
-          // quiet
         }
       } catch (e) {
         // quiet error
@@ -175,14 +177,17 @@ export default function Layout() {
         ]
       : []),
 
-    { section: 'WAREHOUSE MANAGEMENT TOOLS' },
-    { to: '/wm', label: 'Dashboard', icon: <LayoutDashboard size={18} strokeWidth={1.8} /> },
-    { to: '/wm/warehouse-1', label: 'Warehouse 1 (Main)', icon: <Factory size={18} strokeWidth={1.8} /> },
-    { to: '/wm/warehouse-2', label: 'Warehouse 2 (Prod.)', icon: <CheckSquare size={18} strokeWidth={1.8} /> },
-    { to: '/wm/returns', label: 'Material Returns', icon: <Inbox size={18} strokeWidth={1.8} />, badge: wmBadges.pendingReturns },
-    { to: '/wm/transactions', label: 'Transaction History', icon: <History size={18} strokeWidth={1.8} /> },
-    { to: '/wm/jobs', label: 'Job Planning', icon: <FileText size={18} strokeWidth={1.8} /> },
-    { to: '/wm/employees', label: 'Employees & Roles', icon: <Users size={18} strokeWidth={1.8} /> },
+    ...(isAdmin
+      ? [
+          { section: 'WAREHOUSE MANAGEMENT TOOLS' },
+          { to: '/wm', label: 'Dashboard', icon: <LayoutDashboard size={18} strokeWidth={1.8} /> },
+          { to: '/wm/warehouse-1', label: 'Warehouse 1 (Main)', icon: <Factory size={18} strokeWidth={1.8} /> },
+          { to: '/wm/warehouse-2', label: 'Warehouse 2 (Prod.)', icon: <CheckSquare size={18} strokeWidth={1.8} /> },
+          { to: '/wm/returns', label: 'Material Returns', icon: <Inbox size={18} strokeWidth={1.8} />, badge: wmBadges.pendingReturns },
+          { to: '/wm/transactions', label: 'Transaction History', icon: <History size={18} strokeWidth={1.8} /> },
+          { to: '/wm/employees', label: 'Employees & Roles', icon: <Users size={18} strokeWidth={1.8} /> },
+        ]
+      : []),
 
     { section: 'MY WORKSPACE' },
     { to: isAdmin ? '/admin/my-tasks' : '/my-tasks', label: 'Active Tasks', icon: <CheckSquare size={18} strokeWidth={1.8} /> },

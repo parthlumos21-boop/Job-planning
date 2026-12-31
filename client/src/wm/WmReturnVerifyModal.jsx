@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { X, ClipboardCheck } from 'lucide-react';
 
 export default function WmReturnVerifyModal({ open, item, busy = false, onClose, onSubmit }) {

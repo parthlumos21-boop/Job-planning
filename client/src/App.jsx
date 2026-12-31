@@ -17,18 +17,12 @@ import LiveActivityDashboard from './dashboard/LiveActivityDashboard';
 import SearchJobsPage from './jobs/SearchJobsPage';
 import DepartmentMyTasksPage from './jobs/DepartmentMyTasksPage';
 import RecordsHistoryPage from './jobs/RecordsHistoryPage';
-import WarehousePage from './pages/WarehousePage';
-import MaterialManagementPage from './pages/MaterialManagementPage';
-import StockLedgerPage from './pages/StockLedgerPage';
-import AlertsReportsPage from './pages/AlertsReportsPage';
 import { WmToastProvider } from './wm/WmToast';
 import DashboardView from './wm/DashboardView';
 import Warehouse1View from './wm/Warehouse1View';
-import HandoversView from './wm/HandoversView';
 import Warehouse2View from './wm/Warehouse2View';
 import ReturnsView from './wm/ReturnsView';
 import TransactionsView from './wm/TransactionsView';
-import JobsView from './wm/JobsView';
 import EmployeesView from './wm/EmployeesView';
 import UserManagementPage from './users/UserManagementPage';
 import JobNumberAllocationPage from './pages/JobNumberAllocationPage';
@@ -85,23 +79,20 @@ function App() {
             <Route path="jobs/:id" element={<JobDetail />} />
             <Route path="search-jobs" element={<SearchJobsPage />} />
             <Route path="live-activity" element={<LiveActivityDashboard />} />
-            <Route path="warehouse" element={<WarehousePage />} />
-            <Route path="wm" element={<WmToastProvider><DashboardView /></WmToastProvider>} />
-            <Route path="wm/dashboard" element={<Navigate to="/wm" replace />} />
-            <Route path="wm/warehouse-1" element={<WmToastProvider><Warehouse1View /></WmToastProvider>} />
-            <Route path="wm/handovers" element={<WmToastProvider><HandoversView /></WmToastProvider>} />
-            <Route path="wm/warehouse-2" element={<WmToastProvider><Warehouse2View /></WmToastProvider>} />
-            <Route path="wm/returns" element={<WmToastProvider><ReturnsView /></WmToastProvider>} />
-            <Route path="wm/transactions" element={<WmToastProvider><TransactionsView /></WmToastProvider>} />
-            <Route path="wm/jobs" element={<WmToastProvider><JobsView /></WmToastProvider>} />
-            <Route path="wm/employees" element={<WmToastProvider><EmployeesView /></WmToastProvider>} />
+
+            {/* Admin-Only Warehouse Management Tools (/wm/*) */}
+            <Route path="wm" element={<AdminOnlyRoute><WmToastProvider><DashboardView /></WmToastProvider></AdminOnlyRoute>} />
+            <Route path="wm/dashboard" element={<AdminOnlyRoute><Navigate to="/wm" replace /></AdminOnlyRoute>} />
+            <Route path="wm/warehouse-1" element={<AdminOnlyRoute><WmToastProvider><Warehouse1View /></WmToastProvider></AdminOnlyRoute>} />
+            <Route path="wm/handovers" element={<AdminOnlyRoute><Navigate to="/wm/warehouse-2" replace /></AdminOnlyRoute>} />
+            <Route path="wm/warehouse-2" element={<AdminOnlyRoute><WmToastProvider><Warehouse2View /></WmToastProvider></AdminOnlyRoute>} />
+            <Route path="wm/returns" element={<AdminOnlyRoute><WmToastProvider><ReturnsView /></WmToastProvider></AdminOnlyRoute>} />
+            <Route path="wm/transactions" element={<AdminOnlyRoute><WmToastProvider><TransactionsView /></WmToastProvider></AdminOnlyRoute>} />
+            <Route path="wm/jobs" element={<AdminOnlyRoute><Navigate to="/wm" replace /></AdminOnlyRoute>} />
+            <Route path="wm/employees" element={<AdminOnlyRoute><WmToastProvider><EmployeesView /></WmToastProvider></AdminOnlyRoute>} />
 
             {/* Canonical Admin Routes (/admin/*) */}
             <Route path="admin/dashboard" element={<AdminOnlyRoute><Dashboard /></AdminOnlyRoute>} />
-            <Route path="admin/warehouse" element={<AdminOnlyRoute><WarehousePage /></AdminOnlyRoute>} />
-            <Route path="admin/material-management" element={<AdminOnlyRoute><MaterialManagementPage /></AdminOnlyRoute>} />
-            <Route path="admin/material-management/stock-ledger" element={<AdminOnlyRoute><StockLedgerPage /></AdminOnlyRoute>} />
-            <Route path="admin/material-management/alerts-reports" element={<AdminOnlyRoute><AlertsReportsPage /></AdminOnlyRoute>} />
             <Route path="admin/incoming-jobs" element={<AdminOnlyRoute><Navigate to="/admin/my-tasks" replace /></AdminOnlyRoute>} />
             <Route path="admin/my-tasks" element={<AdminOnlyRoute><DepartmentMyTasksPage /></AdminOnlyRoute>} />
             <Route path="admin/jobs" element={<AdminOnlyRoute><JobsRoute /></AdminOnlyRoute>} />

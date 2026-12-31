@@ -105,6 +105,33 @@ WAREHOUSE_STATEMENTS = [
     "ALTER TABLE material_returns ADD COLUMN IF NOT EXISTS verification_notes TEXT DEFAULT ''",
     "ALTER TABLE material_returns ADD COLUMN IF NOT EXISTS received_by_user_id INTEGER",
     "ALTER TABLE material_returns ADD COLUMN IF NOT EXISTS received_at TIMESTAMPTZ",
+    # Warehouse 1 Internal Work & Dispatch Log
+    """
+    CREATE TABLE IF NOT EXISTS warehouse1_internal_logs (
+        id SERIAL PRIMARY KEY,
+        log_ref VARCHAR(80) UNIQUE NOT NULL,
+        warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+        material_id INTEGER NOT NULL REFERENCES materials(id) ON DELETE RESTRICT,
+        job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+        job_number VARCHAR(100) DEFAULT '',
+        panel_name VARCHAR(255) DEFAULT '',
+        entry_type VARCHAR(30) NOT NULL DEFAULT 'INTERNAL_USE',
+        quantity NUMERIC(14,3) NOT NULL CHECK (quantity > 0),
+        site_recipient VARCHAR(255) DEFAULT '',
+        invoice_ref_no VARCHAR(120) DEFAULT '',
+        amount NUMERIC(14,2),
+        remarks TEXT DEFAULT '',
+        status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+        recorded_by_user_id INTEGER,
+        recorded_by_name VARCHAR(200) DEFAULT '',
+        reversed_by_name VARCHAR(200) DEFAULT '',
+        reversed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_w1_logs_created_desc ON warehouse1_internal_logs (created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_w1_logs_entry_type ON warehouse1_internal_logs (entry_type)",
+    "CREATE INDEX IF NOT EXISTS ix_w1_logs_status ON warehouse1_internal_logs (status)",
 ]
 
 

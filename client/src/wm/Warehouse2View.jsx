@@ -1,21 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Upload, CheckCircle2, Trash2, RefreshCw, X, Calculator } from 'lucide-react';
+import { Upload, CheckCircle2, Trash2, RefreshCw, X } from 'lucide-react';
 import { wmApi } from '../services/wmApi';
 import { useWmToast } from './WmToast';
 import { DeleteConfirmModal, ExcelImportModal } from './WmModals';
-import WmFormulaAuditModal from './WmFormulaAuditModal';
-import WmMaterialBreakdownDrawer from './WmMaterialBreakdownDrawer';
 import WmStatusBadge from './WmStatusBadge';
+
+const fmtQty = (v) => {
+  const n = Math.round(Number(v || 0) * 1000) / 1000;
+  return Number.isFinite(n) ? String(n) : '0';
+};
 
 export default function Warehouse2View() {
   const toast = useWmToast();
   const [ws, setWs] = useState(null);
   const [selStock, setSelStock] = useState([]);
-  const [selRes, setSelRes] = useState([]);
-  const [jobFilter, setJobFilter] = useState('');
   const [importOpen, setImportOpen] = useState(false);
-  const [auditOpen, setAuditOpen] = useState(false);
-  const [breakdownId, setBreakdownId] = useState(null);
   const [delState, setDelState] = useState(null); // { kind: 'stock'|'res', items: [] }
   const [modal, setModal] = useState(null); // { kind: 'reserve'|'usage'|'return', items: [] }
   const [form, setForm] = useState({ jobId: '', person: '', remarks: '', qtys: {} });
@@ -32,13 +31,26 @@ export default function Warehouse2View() {
 
   const role = ws?.me?.warehouseRole || 'Management';
   const canAct = role === 'Warehouse Admin' || role === 'Warehouse 2 User';
-  const receivedTransfers = (ws?.handovers || []).filter((h) => h.status === 'Received');
+  const incomingTransfers = (ws?.handovers || []).filter((h) => h.status === 'In Transit' || h.status === 'Partially Received');
   const stock = (ws?.materials || []).filter((m) => m.w2ReceivedQty > 0 || m.w2ReservedQty > 0 || m.w2UsedQty > 0);
-  const reservations = (ws?.reservations || []).filter((r) => !jobFilter || r.jobNumber === jobFilter);
+
+  const confirmIncoming = async (ids) => {
+    if (!ids.length) return;
+    setBusy(true);
+    try {
+      await wmApi.confirmHandoversBulk(ids);
+      toast(`Confirmed receipt of ${ids.length} transfer(s) into Warehouse 2.`);
+      await load();
+    } catch (err) {
+      toast(err?.response?.data?.detail || 'Confirm receipt failed.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const openModal = (kind, items) => {
     const q = {};
-    items.forEach((it) => { q[it.id] = kind === 'reserve' ? String(it.w2AvailableQty || '') : String(it.returnableQty || it.unusedQty || ''); });
+    items.forEach((it) => { q[it.id] = (kind === 'reserve' || kind === 'stockReturn') ? String(it.w2AvailableQty || '') : String(it.returnableQty || it.unusedQty || ''); });
     setForm({ jobId: String(ws?.jobs?.[0]?.id || ''), person: ws?.employees?.[0]?.name || '', remarks: '', qtys: q });
     setModal({ kind, items });
   };
@@ -52,6 +64,11 @@ export default function Warehouse2View() {
         await wmApi.createReservationBulk({ jobId: Number(form.jobId), responsibleName: form.person, remarks: form.remarks, items });
         toast(`Reserved ${items.length} material(s).`);
         setSelStock([]);
+      } else if (modal.kind === 'stockReturn') {
+        const items = modal.items.map((m) => ({ materialId: m.id, returnQty: Number(form.qtys[m.id] || 0) })).filter((x) => x.returnQty > 0);
+        await wmApi.createW2StockReturnBulk({ items, receivedByName: form.person, remarks: form.remarks });
+        toast(`Requested return of ${items.length} material(s) to Warehouse 1.`);
+        setSelStock([]);
       } else if (modal.kind === 'usage') {
         const r = modal.items[0];
         await wmApi.recordUsage(r.id, { usedQty: Number(form.qtys[r.id] || 0), remarks: form.remarks });
@@ -60,7 +77,6 @@ export default function Warehouse2View() {
         const items = modal.items.map((r) => ({ reservationId: r.id, returnQty: Number(form.qtys[r.id] || 0) }));
         await wmApi.createReturnBulk({ items, receivedByName: form.person, remarks: form.remarks });
         toast(`Requested ${items.length} return(s) to Warehouse 1.`);
-        setSelRes([]);
       }
       setModal(null);
       await load();
@@ -77,7 +93,6 @@ export default function Warehouse2View() {
         toast(`Cleared ${delState.items.length} Warehouse 2 stock item(s).`);
       } else {
         await wmApi.deleteReservations(delState.items.map((x) => x.id));
-        setSelRes([]);
         toast(`Deleted ${delState.items.length} reservation(s).`);
       }
       setDelState(null);
@@ -91,33 +106,69 @@ export default function Warehouse2View() {
       <div className="bg-white rounded-lg border border-slate-200 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-bold text-slate-900">Warehouse 2 — Production Stock</h1>
-          <p className="text-xs text-slate-500">Available = Received − Reserved • Unused = Reserved − Used • Job Returnable = Job Unused − Pending Return</p>
+          <p className="text-xs text-slate-500">Unused = Reserved − Used • Job Returnable = Job Unused − Pending Return</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => setAuditOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-800 text-xs font-bold cursor-pointer"><Calculator size={13} /> Formula &amp; Audit</button>
           {canAct && <button type="button" onClick={() => setImportOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold cursor-pointer"><Upload size={13} /> Import Excel</button>}
           <button type="button" onClick={load} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold cursor-pointer"><RefreshCw size={13} /> Refresh</button>
         </div>
       </div>
 
-      {receivedTransfers.length > 0 && (
-        <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-          <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-900">Recent Transfers Received from Warehouse 1 ({receivedTransfers.length})</span>
+      {incomingTransfers.length > 0 && (
+        <div className="bg-white rounded-lg border border-amber-200 overflow-hidden">
+          <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-amber-900">Incoming Transfers from Warehouse 1 ({incomingTransfers.length})</span>
+            {canAct && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => confirmIncoming(incomingTransfers.map((h) => h.id))}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                <CheckCircle2 size={13} /> Confirm All ({incomingTransfers.length})
+              </button>
+            )}
           </div>
-          <div className="overflow-x-auto max-h-44 overflow-y-auto">
+          <div className="overflow-x-auto max-h-60 overflow-y-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200 sticky top-0">
-                <tr><th className="py-2 px-3">Date</th><th className="py-2 px-2">Material</th><th className="py-2 px-2 text-right">Qty</th><th className="py-2 px-2">Sent By</th><th className="py-2 px-3">Received By</th></tr>
+                <tr>
+                  <th className="py-2 px-3">Date / Ref</th>
+                  <th className="py-2 px-2">Material</th>
+                  <th className="py-2 px-2 text-right">Dispatched</th>
+                  <th className="py-2 px-2 text-right">Received</th>
+                  <th className="py-2 px-2 text-right">Remaining</th>
+                  <th className="py-2 px-2">Sent By</th>
+                  <th className="py-2 px-2">Received By</th>
+                  <th className="py-2 px-3 text-right">Status / Action</th>
+                </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {receivedTransfers.slice(0, 15).map((h) => (
-                  <tr key={h.id}>
-                    <td className="py-1.5 px-3 tabular-nums text-slate-500">{h.receivedDate || h.handoverDate}</td>
-                    <td className="py-1.5 px-2 font-semibold">{h.materialName}</td>
-                    <td className="py-1.5 px-2 text-right tabular-nums font-bold">{h.quantity} {h.unit}</td>
-                    <td className="py-1.5 px-2 text-slate-600">{h.sentByName}</td>
-                    <td className="py-1.5 px-3 text-slate-600">{h.receivedByName}</td>
+                {incomingTransfers.map((h) => (
+                  <tr key={h.id} className="hover:bg-amber-50/40">
+                    <td className="py-2 px-3 whitespace-nowrap">
+                      <div className="font-mono tabular-nums text-slate-500">{h.handoverDate}</div>
+                      {h.transferRef && <div className="font-mono text-[10px] text-slate-400">{h.transferRef}</div>}
+                    </td>
+                    <td className="py-2 px-2 font-semibold text-slate-900">{h.materialName}</td>
+                    <td className="py-2 px-2 text-right font-mono tabular-nums font-bold">{h.dispatchedQty ?? h.quantity} {h.unit}</td>
+                    <td className="py-2 px-2 text-right font-mono tabular-nums text-emerald-700">{h.receivedQty ?? 0}</td>
+                    <td className="py-2 px-2 text-right font-mono tabular-nums font-bold text-amber-700">{h.remainingQty ?? h.quantity}</td>
+                    <td className="py-2 px-2 text-slate-600">{h.sentByName}</td>
+                    <td className="py-2 px-2 text-slate-600">{h.receivedByName}</td>
+                    <td className="py-2 px-3 text-right whitespace-nowrap space-x-2">
+                      <WmStatusBadge status={h.status} />
+                      {canAct && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => confirmIncoming([h.id])}
+                          className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline cursor-pointer disabled:opacity-50"
+                        >
+                          <CheckCircle2 size={13} /> Confirm Receipt
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -129,10 +180,11 @@ export default function Warehouse2View() {
       {/* Received Material Stock */}
       <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-slate-900">Received Material Stock</h2>
+          <h2 className="text-sm font-bold text-slate-900">Received Material Stock ({stock.length})</h2>
           {canAct && selStock.length > 0 && (
-            <div className="flex gap-2">
-              <button type="button" onClick={() => openModal('reserve', stock.filter((s) => selStock.includes(s.id) && s.w2AvailableQty > 0))} className="px-3 py-1 rounded bg-blue-700 text-white text-xs font-bold cursor-pointer">Bulk Reserve ({selStock.length})</button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => openModal('reserve', stock.filter((s) => selStock.includes(s.id) && Math.max(0, Number(s.w2ReceivedQty || 0) - Number(s.w2ReservedQty || 0)) > 0))} className="px-3 py-1 rounded bg-blue-700 text-white text-xs font-bold cursor-pointer">Bulk Reserve ({selStock.length})</button>
+              <button type="button" onClick={() => openModal('stockReturn', stock.filter((s) => selStock.includes(s.id) && Math.max(0, Number(s.w2ReceivedQty || 0) - Number(s.w2ReservedQty || 0)) > 0))} className="px-3 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer">Bulk Return ({selStock.length})</button>
               <button type="button" onClick={() => setDelState({ kind: 'stock', items: stock.filter((s) => selStock.includes(s.id)) })} className="px-3 py-1 rounded bg-red-600 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1"><Trash2 size={12} /> Bulk Delete ({selStock.length})</button>
             </div>
           )}
@@ -140,72 +192,40 @@ export default function Warehouse2View() {
         <div className="overflow-x-auto max-h-64 overflow-y-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200 sticky top-0">
-              <tr><th className="py-2 px-3 w-8"><input type="checkbox" disabled={!canAct} checked={stock.length > 0 && stock.every((s) => selStock.includes(s.id))} onChange={(e) => setSelStock(e.target.checked ? stock.map((s) => s.id) : [])} /></th><th className="py-2 px-2">Material</th><th className="py-2 px-2 text-right">Received</th><th className="py-2 px-2 text-right">Reserved</th><th className="py-2 px-2 text-right">Used</th><th className="py-2 px-2 text-right">Unused</th><th className="py-2 px-2 text-right">Available</th><th className="py-2 px-3 text-right">Action</th></tr>
+              <tr><th className="py-2 px-3 w-8"><input type="checkbox" disabled={!canAct} checked={stock.length > 0 && stock.every((s) => selStock.includes(s.id))} onChange={(e) => setSelStock(e.target.checked ? stock.map((s) => s.id) : [])} /></th><th className="py-2 px-2">Material</th><th className="py-2 px-2 text-right">Received</th><th className="py-2 px-2 text-right">Reserved</th><th className="py-2 px-2 text-right">Used</th><th className="py-2 px-2 text-right">Unused</th><th className="py-2 px-2 text-right">Returned</th><th className="py-2 px-3 text-right">Action</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {stock.map((s) => (
+              {stock.length === 0 ? (
+                <tr><td colSpan={8} className="py-8 text-center text-slate-400">No received material stock yet.</td></tr>
+              ) : stock.map((s) => {
+                const rec = Number(s.w2ReceivedQty || 0);
+                const res = Number(s.w2ReservedQty || 0);
+                const used = Number(s.w2UsedQty || 0);
+                const unused = Math.max(0, Math.round((res - used) * 1000) / 1000);
+                const avail = Math.max(0, Math.round((rec - res) * 1000) / 1000);
+                return (
                 <tr key={s.id} className="hover:bg-slate-50">
                   <td className="py-2 px-3"><input type="checkbox" disabled={!canAct} checked={selStock.includes(s.id)} onChange={(e) => setSelStock((p) => e.target.checked ? [...p, s.id] : p.filter((x) => x !== s.id))} /></td>
                   <td className="py-2 px-2">
-                    <button type="button" onClick={() => setBreakdownId(s.id)} className="font-semibold text-blue-700 hover:underline cursor-pointer">{s.name}</button>{' '}
+                    <span className="font-semibold text-slate-900">{s.name}</span>{' '}
                     <span className="text-slate-400 font-normal">({s.unit})</span>
                   </td>
-                  <td className="py-2 px-2 text-right tabular-nums font-bold">{s.w2ReceivedQty}</td>
-                  <td className="py-2 px-2 text-right tabular-nums text-blue-700">{s.w2ReservedQty}</td>
-                  <td className="py-2 px-2 text-right tabular-nums text-amber-700">{s.w2UsedQty}</td>
-                  <td className="py-2 px-2 text-right tabular-nums text-violet-700">{s.w2UnusedQty}</td>
-                  <td className="py-2 px-2 text-right tabular-nums font-bold text-emerald-700">{s.w2AvailableQty}</td>
-                  <td className="py-2 px-3 text-right">{canAct && <button type="button" onClick={() => setDelState({ kind: 'stock', items: [s] })} className="font-bold text-red-600 hover:underline cursor-pointer">Delete</button>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Job Reservations */}
-      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-slate-900">Job Reservations &amp; Actual Usage</h2>
-          <div className="flex flex-wrap items-center gap-2">
-            {canAct && selRes.length > 0 && (
-              <>
-                <button type="button" onClick={() => openModal('return', reservations.filter((r) => selRes.includes(r.id) && r.returnableQty > 0))} className="px-3 py-1 rounded bg-blue-700 text-white text-xs font-bold cursor-pointer">Bulk Return Unused ({selRes.length})</button>
-                <button type="button" onClick={() => setDelState({ kind: 'res', items: reservations.filter((r) => selRes.includes(r.id)) })} className="px-3 py-1 rounded bg-red-600 text-white text-xs font-bold cursor-pointer">Bulk Delete ({selRes.length})</button>
-              </>
-            )}
-            <select value={jobFilter} onChange={(e) => setJobFilter(e.target.value)} className="px-2.5 py-1 rounded border border-slate-300 text-xs bg-white"><option value="">All Jobs</option>{(ws?.jobs || []).map((j) => <option key={j.id} value={j.jobNumber}>{j.jobNumber}</option>)}</select>
-          </div>
-        </div>
-        <div className="overflow-x-auto max-h-72 overflow-y-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200 sticky top-0">
-              <tr><th className="py-2 px-3 w-8" /><th className="py-2 px-2">Job / Panel</th><th className="py-2 px-2">Material</th><th className="py-2 px-2 text-right">Reserved</th><th className="py-2 px-2 text-right">Used</th><th className="py-2 px-2 text-right">Returned</th><th className="py-2 px-2 text-right">Pending Ret</th><th className="py-2 px-2 text-right">Unused</th><th className="py-2 px-2 text-right">Returnable</th><th className="py-2 px-2">Status</th><th className="py-2 px-3 text-right">Actions</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {reservations.map((r) => (
-                <tr key={r.id} className="hover:bg-slate-50">
-                  <td className="py-2 px-3"><input type="checkbox" disabled={!canAct} checked={selRes.includes(r.id)} onChange={(e) => setSelRes((p) => e.target.checked ? [...p, r.id] : p.filter((x) => x !== r.id))} /></td>
-                  <td className="py-2 px-2"><div className="font-semibold">{r.jobNumber}</div><div className="text-[10px] text-slate-400">{r.panelName}</div></td>
-                  <td className="py-2 px-2 font-semibold">{r.materialName}</td>
-                  <td className="py-2 px-2 text-right tabular-nums text-blue-700">{r.reservedQty}</td>
-                  <td className="py-2 px-2 text-right tabular-nums text-amber-700">{r.usedQty}</td>
-                  <td className="py-2 px-2 text-right tabular-nums text-slate-600">{r.returnedQty}</td>
-                  <td className="py-2 px-2 text-right tabular-nums text-rose-700">{r.pendingReturnQty ?? 0}</td>
-                  <td className="py-2 px-2 text-right tabular-nums font-bold text-violet-700">{r.unusedQty}</td>
-                  <td className="py-2 px-2 text-right tabular-nums font-bold text-emerald-700">{r.returnableQty ?? 0}</td>
-                  <td className="py-2 px-2"><WmStatusBadge status={r.status} /></td>
+                  <td className="py-2 px-2 text-right font-mono tabular-nums font-bold">{fmtQty(rec)}</td>
+                  <td className="py-2 px-2 text-right font-mono tabular-nums text-blue-700">{fmtQty(res)}</td>
+                  <td className="py-2 px-2 text-right font-mono tabular-nums text-amber-700">{fmtQty(used)}</td>
+                  <td className="py-2 px-2 text-right font-mono tabular-nums text-violet-700">{fmtQty(unused)}</td>
+                  <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-700 font-semibold">{fmtQty(s.w1ReturnedReceivedQty ?? 0)}</td>
                   <td className="py-2 px-3 text-right space-x-2 whitespace-nowrap">
                     {canAct && (
                       <>
-                        {r.returnableQty > 0 && <button type="button" onClick={() => openModal('usage', [r])} className="font-bold text-amber-700 hover:underline cursor-pointer">Usage</button>}
-                        {r.returnableQty > 0 && <button type="button" onClick={() => openModal('return', [r])} className="font-bold text-blue-700 hover:underline cursor-pointer">Return</button>}
-                        <button type="button" onClick={() => setDelState({ kind: 'res', items: [r] })} className="font-bold text-red-600 hover:underline cursor-pointer">Delete</button>
+                        <button type="button" disabled={avail <= 0} onClick={() => openModal('stockReturn', [s])} className="font-bold text-amber-700 hover:underline disabled:opacity-40 cursor-pointer">Return</button>
+                        <button type="button" onClick={() => setDelState({ kind: 'stock', items: [s] })} className="font-bold text-red-600 hover:underline cursor-pointer">Delete</button>
                       </>
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -215,7 +235,7 @@ export default function Warehouse2View() {
         <div className="fixed inset-0 z-[70] bg-slate-900/50 flex items-center justify-center p-4">
           <form onSubmit={submitModal} className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-lg overflow-hidden">
             <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
-              <h3 className="text-sm font-bold">{modal.kind === 'reserve' ? 'Reserve Material' : modal.kind === 'usage' ? 'Record Actual Used Qty' : 'Return Unused Material'}</h3>
+              <h3 className="text-sm font-bold">{modal.kind === 'reserve' ? 'Reserve Material' : modal.kind === 'stockReturn' ? 'Return Material to Warehouse 1' : modal.kind === 'usage' ? 'Record Actual Used Qty' : 'Return Unused Material'}</h3>
               <button type="button" onClick={() => setModal(null)} className="text-slate-400 cursor-pointer"><X size={16} /></button>
             </div>
             <div className="p-4 space-y-3 text-xs">
@@ -227,8 +247,8 @@ export default function Warehouse2View() {
               <div className="space-y-2 max-h-48 overflow-y-auto">
                 {modal.items.map((it) => (
                   <div key={it.id} className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded px-3 py-2">
-                    <div><div className="font-bold">{it.name || it.materialName}</div><div className="text-[10px] text-slate-500">Max: {modal.kind === 'reserve' ? it.w2AvailableQty : it.returnableQty} {it.unit}</div></div>
-                    <input type="number" min="0.01" max={modal.kind === 'reserve' ? it.w2AvailableQty : it.returnableQty} step="any" required value={form.qtys[it.id] || ''} onChange={(e) => setForm({ ...form, qtys: { ...form.qtys, [it.id]: e.target.value } })} className="w-24 px-2 py-1 text-right rounded border border-slate-300 bg-white tabular-nums font-bold" />
+                    <div><div className="font-bold">{it.name || it.materialName}</div><div className="text-[10px] text-slate-500">Max: {(modal.kind === 'reserve' || modal.kind === 'stockReturn') ? it.w2AvailableQty : it.returnableQty} {it.unit}</div></div>
+                    <input type="number" min="0.001" max={(modal.kind === 'reserve' || modal.kind === 'stockReturn') ? it.w2AvailableQty : it.returnableQty} step="any" required value={form.qtys[it.id] || ''} onChange={(e) => setForm({ ...form, qtys: { ...form.qtys, [it.id]: e.target.value } })} className="w-24 px-2 py-1 text-right rounded border border-slate-300 bg-white tabular-nums font-bold" />
                   </div>
                 ))}
               </div>
@@ -262,8 +282,6 @@ export default function Warehouse2View() {
         onDone={(res) => { toast(`Imported into ${res.destination}: ${res.added} added, ${res.updated} updated.`); load(); }}
         onError={(m) => toast(m, 'error')}
       />
-      <WmFormulaAuditModal open={auditOpen} warehouse="W2" onClose={() => setAuditOpen(false)} />
-      <WmMaterialBreakdownDrawer materialId={breakdownId} onClose={() => setBreakdownId(null)} />
     </div>
   );
 }

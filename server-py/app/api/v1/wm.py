@@ -23,6 +23,7 @@ from app.models.warehouse import (
     PurchaseRequirement,
     StockAlert,
     Warehouse,
+    Warehouse1InternalLog,
     WarehouseInventory,
     WarehouseLocation,
     WarehouseTransfer,
@@ -170,6 +171,35 @@ class HandoverReceiveIn(BaseModel):
 
 class ReturnVerifyIn(BaseModel):
     notes: str = ""
+
+
+class W1LogCreateIn(BaseModel):
+    materialId: int
+    jobId: Optional[int] = None
+    jobNumber: str = ""
+    panelName: str = ""
+    entryType: str = Field(default="INTERNAL_USE", pattern="^(INTERNAL_USE|DISPATCH)$")
+    quantity: float = Field(..., gt=0)
+    siteRecipient: str = ""
+    invoiceRefNo: str = ""
+    amount: Optional[float] = Field(default=None, ge=0)
+    remarks: str = ""
+
+
+class W1LogDispatchIn(BaseModel):
+    siteRecipient: str = ""
+    invoiceRefNo: str = ""
+    amount: Optional[float] = Field(default=None, ge=0)
+    remarks: str = ""
+
+
+class W1LogReverseIn(BaseModel):
+    reason: str = ""
+
+
+class W1ReservedUpdateIn(BaseModel):
+    materialId: int
+    reservedQty: float = Field(..., ge=0)
 
 
 class HandoverBulkItemIn(BaseModel):
@@ -332,6 +362,18 @@ async def get_workspace(
     allocs = (await db.execute(select(MaterialAllocation).where(MaterialAllocation.warehouse_id == w2.id).order_by(desc(MaterialAllocation.created_at)).limit(400))).scalars().all()
     returns = (await db.execute(select(MaterialReturn).order_by(desc(MaterialReturn.created_at)).limit(400))).scalars().all()
     uses = (await db.execute(select(ProductionConsumption).order_by(desc(ProductionConsumption.created_at)))).scalars().all()
+    try:
+        w1_logs = (
+            await db.execute(
+                select(Warehouse1InternalLog)
+                .where(Warehouse1InternalLog.warehouse_id == w1.id)
+                .order_by(desc(Warehouse1InternalLog.created_at))
+                .limit(500)
+            )
+        ).scalars().all()
+    except Exception:
+        await db.rollback()
+        w1_logs = []
     txs = (await db.execute(select(MaterialTransaction).order_by(desc(MaterialTransaction.created_at)).limit(400))).scalars().all()
     jobs = (await db.execute(select(Job).order_by(desc(Job.id)).limit(200))).scalars().all()
     users = (await db.execute(select(User).order_by(User.name.asc()))).scalars().all()
@@ -387,6 +429,17 @@ async def get_workspace(
             ret_pend_by_mat[r.material_id] = ret_pend_by_mat.get(r.material_id, Decimal("0")) + q
             ret_pend_by_job_mat[key] = ret_pend_by_job_mat.get(key, Decimal("0")) + q
 
+    w1_used_by_mat: dict[int, Decimal] = {}
+    w1_dispatched_by_mat: dict[int, Decimal] = {}
+    for lg in w1_logs:
+        if lg.status != "ACTIVE":
+            continue
+        lq = round_qty(lg.quantity)
+        if lg.entry_type == "DISPATCH":
+            w1_dispatched_by_mat[lg.material_id] = round_qty(w1_dispatched_by_mat.get(lg.material_id, ZERO) + lq)
+        else:
+            w1_used_by_mat[lg.material_id] = round_qty(w1_used_by_mat.get(lg.material_id, ZERO) + lq)
+
     materials_out = []
     low_stock_items = []
     tot_w1 = ZERO
@@ -400,8 +453,10 @@ async def get_workspace(
     for m in mats:
         q1 = round_qty(i1_map[m.id].quantity) if m.id in i1_map else ZERO
         p1 = round_qty(pending_out_by_mat.get(m.id, ZERO))
-        w1_avail = calc_w1_available(q1, p1)
+        w1_u = round_qty(w1_used_by_mat.get(m.id, ZERO))
+        w1_d = round_qty(w1_dispatched_by_mat.get(m.id, ZERO))
         gross_tr = round_qty(transferred_by_mat.get(m.id, ZERO))
+        w1_avail = max(ZERO, round_qty(q1 - w1_u - w1_d - gross_tr - p1))
         rd = round_qty(ret_done_by_mat.get(m.id, ZERO))
         net_tr = calc_net_transferred(gross_tr, rd)
         q2 = round_qty(i2_map[m.id].quantity) if m.id in i2_map else ZERO
@@ -409,10 +464,13 @@ async def get_workspace(
         u2 = round_qty(used_by_mat.get(m.id, ZERO))
         w2_avail = calc_w2_available(q2, r2)
         unused_m = calc_w2_unused(r2, u2)
+        w1_res_q = round_qty(i1_map[m.id].reserved_quantity) if m.id in i1_map else ZERO
         min_stock = round_qty(m.minimum_stock or 0)
-        is_low_w1 = min_stock > ZERO and w1_avail <= min_stock
-        is_low_w2 = min_stock > ZERO and q2 > ZERO and w2_avail <= min_stock
-        is_low = is_low_w1 or is_low_w2
+        threshold = min_stock if min_stock > ZERO else Decimal("10.000")
+        combined_avail = max(ZERO, round_qty(w1_avail + w2_avail - w1_res_q))
+        is_out = combined_avail <= ZERO
+        is_low = is_out or (combined_avail < threshold)
+        low_status = "OUT_OF_STOCK" if is_out else ("LOW" if is_low else "OK")
 
         if p1 > ZERO:
             mat_status = "In Transit"
@@ -453,8 +511,14 @@ async def get_workspace(
             "unit": m.unit or "PCS",
             "isActive": bool(m.is_active),
             "minimumStock": _f(min_stock),
+            "minThreshold": _f(threshold),
+            "combinedAvailableQty": _f(combined_avail),
+            "lowStockStatus": low_status,
             "isLowStock": is_low,
             "w1CurrentQty": _f(q1),
+            "w1ReservedQty": _f(round_qty(i1_map[m.id].reserved_quantity) if m.id in i1_map else ZERO),
+            "w1UsedQty": _f(w1_u),
+            "w1DispatchedQty": _f(w1_d),
             "w1PendingTransferQty": _f(p1),
             "w1AvailableQty": _f(w1_avail),
             "w1TransferredTotalQty": _f(gross_tr),
@@ -557,6 +621,7 @@ async def get_workspace(
         {
             "id": r.id,
             "returnRef": r.return_ref or "",
+            "route": "W2 → W1",
             "materialId": r.material_id,
             "materialName": mat_map[r.material_id].name if r.material_id in mat_map else "Material",
             "unit": mat_map[r.material_id].unit if r.material_id in mat_map else "PCS",
@@ -734,6 +799,33 @@ async def get_workspace(
             "lowStockAlertsCount": len(low_stock_items),
         },
         "lowStockItems": low_stock_items,
+        "w1Logs": [
+            {
+                "id": lg.id,
+                "logRef": lg.log_ref or "",
+                "date": lg.created_at.strftime("%d %b %Y") if lg.created_at else "",
+                "isoDate": lg.created_at.date().isoformat() if lg.created_at else "",
+                "materialId": lg.material_id,
+                "materialName": mat_map[lg.material_id].name if lg.material_id in mat_map else "Material",
+                "unit": mat_map[lg.material_id].unit if lg.material_id in mat_map else "PCS",
+                "entryType": lg.entry_type,
+                "typeLabel": "Dispatch" if lg.entry_type == "DISPATCH" else "Internal Use",
+                "jobId": lg.job_id,
+                "jobNumber": lg.job_number or "—",
+                "panelName": lg.panel_name or "",
+                "quantity": _f(lg.quantity),
+                "siteRecipient": lg.site_recipient or "—",
+                "invoiceRefNo": lg.invoice_ref_no or "—",
+                "amount": float(lg.amount) if lg.amount is not None else None,
+                "recordedByName": lg.recorded_by_name or "—",
+                "remarks": lg.remarks or "—",
+                "status": lg.status,
+                "reversedByName": lg.reversed_by_name or "",
+                "reversedDate": lg.reversed_at.strftime("%d %b %Y") if lg.reversed_at else "",
+            }
+            for lg in w1_logs
+            if lg.material_id in mat_map
+        ],
         "materials": materials_out,
         "handovers": handovers_out,
         "reservations": reservations_out,
@@ -776,7 +868,7 @@ async def import_materials(
     user: UserPayload = Depends(get_current_user),
 ):
     dest_is_w2 = payload.destination == "Warehouse 2"
-    _require_role(user, {"Warehouse Admin", "Warehouse 2 User"} if dest_is_w2 else {"Warehouse Admin"})
+    _require_role(user, {"Warehouse Admin", "Warehouse 2 User"} if dest_is_w2 else {"Warehouse Admin", "Warehouse 1 User"})
     if not payload.rows:
         raise HTTPException(status_code=400, detail="No rows to import.")
     if len(payload.rows) > 500:
@@ -852,8 +944,9 @@ async def get_material_delete_impact(
     allocs = (await db.execute(select(func.count(MaterialAllocation.id)).where(MaterialAllocation.material_id == mat_id))).scalar() or 0
     consumptions = (await db.execute(select(func.count(ProductionConsumption.id)).where(ProductionConsumption.material_id == mat_id))).scalar() or 0
     returns = (await db.execute(select(func.count(MaterialReturn.id)).where(MaterialReturn.material_id == mat_id))).scalar() or 0
+    w1_log_count = (await db.execute(select(func.count(Warehouse1InternalLog.id)).where(Warehouse1InternalLog.material_id == mat_id))).scalar() or 0
     txs = (await db.execute(select(func.count(MaterialTransaction.id)).where(MaterialTransaction.material_id == mat_id))).scalar() or 0
-    has_history = (transfers + returns + consumptions + allocs) > 0
+    has_history = (transfers + returns + consumptions + allocs + w1_log_count) > 0
     return {
         "materialId": mat.id,
         "name": mat.name,
@@ -862,6 +955,7 @@ async def get_material_delete_impact(
         "allocations": int(allocs),
         "consumptions": int(consumptions),
         "returns": int(returns),
+        "w1Logs": int(w1_log_count),
         "transactions": int(txs),
         "canHardDelete": (not has_history and in_transit == 0),
         "recommendDeactivate": has_history,
@@ -874,7 +968,7 @@ async def deactivate_material(
     db: AsyncSession = Depends(get_db),
     user: UserPayload = Depends(get_current_user),
 ):
-    _require_role(user, {"Warehouse Admin"})
+    _require_role(user, {"Warehouse Admin", "Warehouse 1 User"})
     mat = (await db.execute(select(Material).where(Material.id == mat_id))).scalars().first()
     if not mat:
         raise HTTPException(status_code=404, detail="Material not found.")
@@ -892,35 +986,19 @@ async def delete_w1_materials(
     db: AsyncSession = Depends(get_db),
     user: UserPayload = Depends(get_current_user),
 ):
-    _require_role(user, {"Warehouse Admin"})
+    _require_role(user, {"Warehouse Admin", "Warehouse 1 User"})
     ids = list({int(x) for x in payload.ids})
     if not ids:
         raise HTTPException(status_code=400, detail="No material IDs provided.")
-    in_transit = (
-        await db.execute(
-            select(func.count(WarehouseTransfer.id)).where(
-                and_(
-                    WarehouseTransfer.material_id.in_(ids),
-                    WarehouseTransfer.status.in_(["REQUESTED", "IN_TRANSIT", "PARTIALLY_RECEIVED"]),
-                )
-            )
-        )
-    ).scalar() or 0
-    if in_transit > 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot delete materials with pending In Transit handovers. Confirm or resolve transfers first.",
-        )
-    has_transfers = (await db.execute(select(func.count(WarehouseTransfer.id)).where(WarehouseTransfer.material_id.in_(ids)))).scalar() or 0
-    has_returns = (await db.execute(select(func.count(MaterialReturn.id)).where(MaterialReturn.material_id.in_(ids)))).scalar() or 0
-    has_consumptions = (await db.execute(select(func.count(ProductionConsumption.id)).where(ProductionConsumption.material_id.in_(ids)))).scalar() or 0
-    if has_transfers > 0 or has_returns > 0 or has_consumptions > 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Historical transfers, returns, or consumptions exist for one or more selected materials. Use Deactivate instead to preserve audit history.",
-        )
+    try:
+        await db.execute(delete(Warehouse1InternalLog).where(Warehouse1InternalLog.material_id.in_(ids)))
+    except Exception:
+        await db.rollback()
+    await db.execute(delete(MaterialReturn).where(MaterialReturn.material_id.in_(ids)))
     await db.execute(delete(PurchaseRequirement).where(PurchaseRequirement.material_id.in_(ids)))
     await db.execute(delete(MaterialAllocation).where(MaterialAllocation.material_id.in_(ids)))
+    await db.execute(delete(ProductionConsumption).where(ProductionConsumption.material_id.in_(ids)))
+    await db.execute(delete(WarehouseTransfer).where(WarehouseTransfer.material_id.in_(ids)))
     await db.execute(delete(StockAlert).where(StockAlert.material_id.in_(ids)))
     await db.execute(delete(JobReconciliation).where(JobReconciliation.material_id.in_(ids)))
     await db.execute(delete(JobBom).where(JobBom.material_id.in_(ids)))
@@ -1357,6 +1435,71 @@ async def create_return_single(payload: ReturnSingleIn, db: AsyncSession = Depen
     return {"ok": True}
 
 
+class W2StockReturnItemIn(BaseModel):
+    materialId: int
+    returnQty: float = Field(..., gt=0)
+
+
+class W2StockReturnBulkIn(BaseModel):
+    items: List[W2StockReturnItemIn] = Field(default_factory=list)
+    receivedByName: str = ""
+    remarks: str = ""
+
+
+@router.post("/warehouse2/returns/bulk")
+async def create_w2_stock_return_bulk(
+    payload: W2StockReturnBulkIn,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    _require_role(user, {"Warehouse Admin", "Warehouse 2 User"})
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Select at least one material to return.")
+    w1, w2 = await _get_wh_pair(db)
+    actor = user.name or user.username
+    now = datetime.now(timezone.utc)
+    for item in payload.items:
+        mat = (await db.execute(select(Material).where(Material.id == item.materialId))).scalars().first()
+        if not mat:
+            raise HTTPException(status_code=404, detail="Material not found.")
+        inv2 = await _lock_inv(db, w2.id, mat.id, create=False)
+        rec = round_qty(inv2.quantity) if inv2 else ZERO
+        res = round_qty(inv2.reserved_quantity) if inv2 else ZERO
+        pend_direct = round_qty(
+            (await db.execute(
+                select(func.coalesce(func.sum(MaterialReturn.return_qty), 0)).where(
+                    and_(
+                        MaterialReturn.material_id == mat.id,
+                        MaterialReturn.from_warehouse_id == w2.id,
+                        MaterialReturn.job_number == "W2-STOCK",
+                        MaterialReturn.status.in_(["REQUESTED", "VERIFIED_WH2", "RETURN_PENDING"]),
+                    )
+                )
+            )).scalar() or 0
+        )
+        max_ret = max(ZERO, round_qty(rec - res - pend_direct))
+        qty = round_qty(item.returnQty)
+        if qty > max_ret:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Exceeds returnable W2 stock for {mat.name}. Max: {_f(max_ret)}.",
+            )
+        db.add(MaterialReturn(
+            return_ref=f"RET-{now.strftime('%y%m%d')}-{uuid.uuid4().hex[:5].upper()}",
+            job_number="W2-STOCK",
+            material_id=mat.id,
+            from_warehouse_id=w2.id,
+            to_warehouse_id=w1.id,
+            return_qty=qty,
+            return_reason=payload.remarks.strip(),
+            status="RETURN_PENDING",
+            requested_by=actor,
+            received_by=payload.receivedByName.strip(),
+        ))
+    await db.commit()
+    return {"ok": True, "count": len(payload.items)}
+
+
 @router.post("/returns/bulk")
 async def create_return_bulk(payload: ReturnBulkIn, db: AsyncSession = Depends(get_db), user: UserPayload = Depends(get_current_user)):
     _require_role(user, {"Warehouse Admin", "Warehouse 2 User"})
@@ -1375,7 +1518,8 @@ async def _do_confirm_return(db: AsyncSession, rid: int, user: UserPayload):
     inv2, inv1 = await _lock_pair(db, ret.from_warehouse_id, ret.to_warehouse_id, ret.material_id, create_b=True)
     if inv2:
         inv2.quantity = max(ZERO, round_qty(round_qty(inv2.quantity) - qty))
-        inv2.reserved_quantity = max(ZERO, round_qty(round_qty(inv2.reserved_quantity) - qty))
+        if ret.job_number != "W2-STOCK":
+            inv2.reserved_quantity = max(ZERO, round_qty(round_qty(inv2.reserved_quantity) - qty))
     inv1.quantity = round_qty(round_qty(inv1.quantity) + qty)
     inv1.returned_quantity = round_qty(round_qty(inv1.returned_quantity) + qty)
     now = datetime.now(timezone.utc)
@@ -1895,3 +2039,336 @@ async def get_material_breakdown(
         "jobs": job_rows,
         "transactions": [_tx_row(tx, wh_map, mat.name) for tx in txs],
     }
+
+
+# ---------------------------------------------------------------------------
+# 10. Warehouse 1 Internal Work & Dispatch Log (Reversible)
+# ---------------------------------------------------------------------------
+
+async def _w1_available_locked(db: AsyncSession, w1_id: int, mat_id: int) -> Decimal:
+    inv1 = await _lock_inv(db, w1_id, mat_id, create=False)
+    q1 = round_qty(inv1.quantity) if inv1 else ZERO
+    w1_logs_sum = round_qty(
+        (await db.execute(
+            select(func.coalesce(func.sum(Warehouse1InternalLog.quantity), 0)).where(
+                and_(
+                    Warehouse1InternalLog.warehouse_id == w1_id,
+                    Warehouse1InternalLog.material_id == mat_id,
+                    Warehouse1InternalLog.status == "ACTIVE",
+                )
+            )
+        )).scalar() or 0
+    )
+    transferred = round_qty(
+        (await db.execute(
+            select(func.coalesce(func.sum(func.coalesce(WarehouseTransfer.received_qty, 0)), 0)).where(
+                and_(
+                    WarehouseTransfer.from_warehouse_id == w1_id,
+                    WarehouseTransfer.material_id == mat_id,
+                    WarehouseTransfer.direction == "MAIN_TO_PROD",
+                    func.coalesce(WarehouseTransfer.received_qty, 0) > 0,
+                )
+            )
+        )).scalar() or 0
+    )
+    in_transit = round_qty(
+        (await db.execute(
+            select(
+                func.coalesce(
+                    func.sum(
+                        func.greatest(
+                            func.coalesce(WarehouseTransfer.dispatched_qty, WarehouseTransfer.requested_qty, 0)
+                            - func.coalesce(WarehouseTransfer.received_qty, 0),
+                            0,
+                        )
+                    ),
+                    0,
+                )
+            ).where(
+                and_(
+                    WarehouseTransfer.from_warehouse_id == w1_id,
+                    WarehouseTransfer.material_id == mat_id,
+                    WarehouseTransfer.direction == "MAIN_TO_PROD",
+                    WarehouseTransfer.status.in_(["REQUESTED", "IN_TRANSIT", "PARTIALLY_RECEIVED"]),
+                )
+            )
+        )).scalar() or 0
+    )
+    return max(ZERO, round_qty(q1 - w1_logs_sum - transferred - in_transit))
+
+
+@router.post("/w1-logs")
+async def create_w1_log(
+    payload: W1LogCreateIn,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    _require_role(user, {"Warehouse Admin", "Warehouse 1 User"})
+    w1, _ = await _get_wh_pair(db)
+    mat = (await db.execute(select(Material).where(Material.id == payload.materialId))).scalars().first()
+    if not mat:
+        raise HTTPException(status_code=404, detail="Material not found.")
+    avail = await _w1_available_locked(db, w1.id, mat.id)
+    qty = round_qty(payload.quantity)
+    if qty > avail:
+        raise HTTPException(status_code=400, detail=f"Insufficient W1 available stock for {mat.name}. Available: {_f(avail)}.")
+
+    job_no = payload.jobNumber.strip()
+    panel_nm = payload.panelName.strip()
+    if payload.jobId:
+        j = (await db.execute(select(Job).where(Job.id == payload.jobId))).scalars().first()
+        if j:
+            job_no = job_no or j.job_no
+            panel_nm = panel_nm or (j.panel_name or j.project_name or "")
+
+    actor = user.name or user.username
+    prefix = "W1D" if payload.entryType == "DISPATCH" else "W1U"
+    ref = f"{prefix}-{datetime.now(timezone.utc).strftime('%y%m%d')}-{uuid.uuid4().hex[:5].upper()}"
+    log = Warehouse1InternalLog(
+        log_ref=ref,
+        warehouse_id=w1.id,
+        material_id=mat.id,
+        job_id=payload.jobId,
+        job_number=job_no,
+        panel_name=panel_nm,
+        entry_type=payload.entryType,
+        quantity=qty,
+        site_recipient=payload.siteRecipient.strip(),
+        invoice_ref_no=payload.invoiceRefNo.strip(),
+        amount=Decimal(str(payload.amount)) if payload.amount is not None else None,
+        remarks=payload.remarks.strip(),
+        status="ACTIVE",
+        recorded_by_user_id=user.id,
+        recorded_by_name=actor,
+    )
+    db.add(log)
+    db.add(MaterialTransaction(
+        transaction_type="OUTWARD",
+        material_id=mat.id,
+        from_warehouse_id=w1.id,
+        quantity=qty,
+        job_id=payload.jobId,
+        job_number=job_no,
+        reference_no=ref,
+        notes=f"W1 {payload.entryType.replace('_', ' ').title()}: {payload.remarks}".strip(),
+        performed_by_user_id=user.id,
+        performed_by_name=actor,
+    ))
+    await db.commit()
+    return {"ok": True, "id": log.id, "logRef": ref}
+
+
+@router.post("/w1-logs/{log_id}/dispatch")
+async def dispatch_w1_log(
+    log_id: int,
+    payload: W1LogDispatchIn,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    _require_role(user, {"Warehouse Admin", "Warehouse 1 User"})
+    log = (await db.execute(select(Warehouse1InternalLog).where(Warehouse1InternalLog.id == log_id).with_for_update())).scalars().first()
+    if not log:
+        raise HTTPException(status_code=404, detail="Log entry not found.")
+    if log.status != "ACTIVE":
+        raise HTTPException(status_code=400, detail="Cannot dispatch a reversed log entry.")
+    if log.entry_type == "DISPATCH":
+        raise HTTPException(status_code=400, detail="Entry is already marked as Dispatch.")
+    log.entry_type = "DISPATCH"
+    log.site_recipient = payload.siteRecipient.strip()
+    log.invoice_ref_no = payload.invoiceRefNo.strip()
+    if payload.amount is not None:
+        log.amount = Decimal(str(payload.amount))
+    if payload.remarks.strip():
+        log.remarks = payload.remarks.strip()
+    actor = user.name or user.username
+    db.add(MaterialTransaction(
+        transaction_type="OUTWARD",
+        material_id=log.material_id,
+        from_warehouse_id=log.warehouse_id,
+        quantity=round_qty(log.quantity),
+        job_id=log.job_id,
+        job_number=log.job_number,
+        reference_no=f"DSP-{log.log_ref}",
+        notes=f"Converted Internal Use to External Dispatch. Site: {log.site_recipient}. Ref: {log.invoice_ref_no}".strip(),
+        performed_by_user_id=user.id,
+        performed_by_name=actor,
+    ))
+    await db.commit()
+    return {"ok": True, "id": log.id, "entryType": "DISPATCH"}
+
+
+@router.post("/w1-logs/{log_id}/reverse")
+async def reverse_w1_log(
+    log_id: int,
+    payload: W1LogReverseIn,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    _require_role(user, {"Warehouse Admin", "Warehouse 1 User"})
+    log = (await db.execute(select(Warehouse1InternalLog).where(Warehouse1InternalLog.id == log_id).with_for_update())).scalars().first()
+    if not log:
+        raise HTTPException(status_code=404, detail="Log entry not found.")
+    if log.status == "REVERSED":
+        return {"ok": True, "id": log.id, "status": "REVERSED"}
+    now = datetime.now(timezone.utc)
+    actor = user.name or user.username
+    log.status = "REVERSED"
+    log.reversed_by_name = actor
+    log.reversed_at = now
+    db.add(MaterialTransaction(
+        transaction_type="ADJUSTMENT",
+        material_id=log.material_id,
+        to_warehouse_id=log.warehouse_id,
+        quantity=round_qty(log.quantity),
+        job_id=log.job_id,
+        job_number=log.job_number,
+        reference_no=f"REV-{log.log_ref}",
+        notes=f"Reversed W1 {log.entry_type} ({_f(log.quantity)} restored). {payload.reason}".strip(),
+        performed_by_user_id=user.id,
+        performed_by_name=actor,
+    ))
+    await db.commit()
+    return {"ok": True, "id": log.id, "status": "REVERSED"}
+
+
+@router.post("/w1-reserved")
+async def update_w1_reserved(
+    payload: W1ReservedUpdateIn,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    _require_role(user, {"Warehouse Admin", "Warehouse 1 User"})
+    w1, _ = await _get_wh_pair(db)
+    inv1 = await _lock_inv(db, w1.id, payload.materialId, create=True)
+    new_res = round_qty(payload.reservedQty)
+    inv1.reserved_quantity = new_res
+    inv1.last_movement_at = datetime.now(timezone.utc)
+    await db.commit()
+    return {"ok": True, "materialId": payload.materialId, "w1ReservedQty": _f(new_res)}
+
+
+class W1ReserveItemIn(BaseModel):
+    materialId: int
+    reservedQty: float = Field(..., gt=0)
+
+
+class W1ReserveBulkIn(BaseModel):
+    items: List[W1ReserveItemIn] = Field(default_factory=list)
+    jobName: str = Field(..., min_length=1, max_length=200)
+    projectName: str = ""
+    reservationDate: str = ""
+    remarks: str = ""
+
+
+class W1UsageItemIn(BaseModel):
+    materialId: int
+    usedQty: float = Field(..., gt=0)
+
+
+class W1UsageBulkIn(BaseModel):
+    items: List[W1UsageItemIn] = Field(default_factory=list)
+    jobName: str = ""
+    projectName: str = ""
+    usageDate: str = ""
+    remarks: str = ""
+
+
+@router.post("/w1/reserve")
+async def reserve_w1_bulk(
+    payload: W1ReserveBulkIn,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    _require_role(user, {"Warehouse Admin", "Warehouse 1 User"})
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Select at least one material to reserve.")
+    job_name = payload.jobName.strip()
+    if not job_name:
+        raise HTTPException(status_code=400, detail="Job Name is required.")
+    w1, _ = await _get_wh_pair(db)
+    actor = user.name or user.username
+    now = datetime.now(timezone.utc)
+    for item in payload.items:
+        mat = (await db.execute(select(Material).where(Material.id == item.materialId))).scalars().first()
+        if not mat:
+            raise HTTPException(status_code=404, detail="Material not found.")
+        inv1 = await _lock_inv(db, w1.id, mat.id, create=True)
+        avail = await _w1_available_locked(db, w1.id, mat.id)
+        cur_res = round_qty(inv1.reserved_quantity)
+        free_qty = max(ZERO, round_qty(avail - cur_res))
+        qty = round_qty(item.reservedQty)
+        if qty > free_qty:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Insufficient unreserved W1 stock for {mat.name}. Available to reserve: {_f(free_qty)}.",
+            )
+        inv1.reserved_quantity = round_qty(cur_res + qty)
+        inv1.last_movement_at = now
+        db.add(MaterialTransaction(
+            transaction_type="ADJUSTMENT",
+            material_id=mat.id,
+            from_warehouse_id=w1.id,
+            to_warehouse_id=w1.id,
+            quantity=qty,
+            job_number=job_name,
+            project_name=payload.projectName.strip(),
+            reference_no=f"W1RSV-{now.strftime('%y%m%d')}-{uuid.uuid4().hex[:4].upper()}",
+            notes=f"Direct W1 Reserve for {job_name}. {payload.remarks}".strip(),
+            performed_by_user_id=user.id,
+            performed_by_name=actor,
+        ))
+    await db.commit()
+    return {"ok": True, "count": len(payload.items)}
+
+
+@router.post("/w1/usage")
+async def record_w1_usage_bulk(
+    payload: W1UsageBulkIn,
+    db: AsyncSession = Depends(get_db),
+    user: UserPayload = Depends(get_current_user),
+):
+    _require_role(user, {"Warehouse Admin", "Warehouse 1 User"})
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Select at least one material to record usage.")
+    w1, _ = await _get_wh_pair(db)
+    actor = user.name or user.username
+    now = datetime.now(timezone.utc)
+    for item in payload.items:
+        mat = (await db.execute(select(Material).where(Material.id == item.materialId))).scalars().first()
+        if not mat:
+            raise HTTPException(status_code=404, detail="Material not found.")
+        avail = await _w1_available_locked(db, w1.id, mat.id)
+        qty = round_qty(item.usedQty)
+        if qty > avail:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Insufficient W1 stock for {mat.name}. Available: {_f(avail)}.",
+            )
+        ref = f"W1U-{now.strftime('%y%m%d')}-{uuid.uuid4().hex[:5].upper()}"
+        db.add(Warehouse1InternalLog(
+            log_ref=ref,
+            warehouse_id=w1.id,
+            material_id=mat.id,
+            job_number=payload.jobName.strip(),
+            panel_name=payload.projectName.strip(),
+            entry_type="INTERNAL_USE",
+            quantity=qty,
+            remarks=payload.remarks.strip(),
+            status="ACTIVE",
+            recorded_by_user_id=user.id,
+            recorded_by_name=actor,
+        ))
+        db.add(MaterialTransaction(
+            transaction_type="OUTWARD",
+            material_id=mat.id,
+            from_warehouse_id=w1.id,
+            quantity=qty,
+            job_number=payload.jobName.strip(),
+            project_name=payload.projectName.strip(),
+            reference_no=ref,
+            notes=f"Direct W1 Usage. {payload.remarks}".strip(),
+            performed_by_user_id=user.id,
+            performed_by_name=actor,
+        ))
+    await db.commit()
+    return {"ok": True, "count": len(payload.items)}

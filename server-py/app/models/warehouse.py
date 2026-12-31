@@ -381,3 +381,31 @@ class WarehouseLocation(Base):
     place_id = Column(String(255), nullable=True)
     updated_by = Column(String(200), default="")
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class Warehouse1InternalLog(Base):
+    __tablename__ = "warehouse1_internal_logs"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_w1_log_qty_positive"),
+        Index("ix_w1_logs_created_desc", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    log_ref = Column(String(80), unique=True, nullable=False, index=True)
+    warehouse_id = Column(Integer, ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False, index=True)
+    material_id = Column(Integer, ForeignKey("materials.id", ondelete="RESTRICT"), nullable=False, index=True)
+    job_id = Column(Integer, ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True, index=True)
+    job_number = Column(String(100), default="")
+    panel_name = Column(String(255), default="")
+    entry_type = Column(String(30), nullable=False, default="INTERNAL_USE", index=True)  # INTERNAL_USE, DISPATCH
+    quantity = Column(Numeric(14, 3), nullable=False)
+    site_recipient = Column(String(255), default="")
+    invoice_ref_no = Column(String(120), default="")
+    amount = Column(Numeric(14, 2), nullable=True)
+    remarks = Column(Text, default="")
+    status = Column(String(20), nullable=False, default="ACTIVE", index=True)  # ACTIVE, REVERSED
+    recorded_by_user_id = Column(Integer, nullable=True)
+    recorded_by_name = Column(String(200), default="")
+    reversed_by_name = Column(String(200), default="")
+    reversed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
